@@ -1,3 +1,3 @@
-"""cl9 - Opinionated LLM session manager."""
+"""cl9 v2: a project standard for agent-run workspaces."""
 
-__version__ = "0.1.0"
+__version__ = "2.0.0.dev0"

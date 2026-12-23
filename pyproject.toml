@@ -4,38 +4,25 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cl9"
-version = "0.1.0"
-description = "Opinionated LLM session manager - context switching for AI-assisted work"
+version = "2.0.0.dev0"
+description = "Project standard for agent-run workspaces: scaffold and lint projects so a federation of them works the same way"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = {text = "MIT"}
-authors = [
-    {name = "Heinrich Hartmann", email = "heinrich.hartmann@gmail.com"}
-]
-dependencies = [
-    "click>=8.0",
-    "platformdirs>=3.0",
-]
+authors = [{name = "Heinrich Hartmann"}]
+dependencies = ["click>=8.0", "pyyaml>=6.0"]
 
 [project.scripts]
 cl9 = "cl9.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/HeinrichHartmann/cl9"
 Repository = "https://github.com/HeinrichHartmann/cl9"
 
 [dependency-groups]
-dev = [
-    "ruff>=0.6.0",
-    "pytest>=8.0",
-]
-
-[tool.hatch.build]
-include = [
-    "src/cl9/environments/**/*",
-    "src/cl9/profiles/**/*",
-    "src/cl9/scaffold/**/*",
-]
+dev = ["ruff>=0.6.0", "pytest>=8.0"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cl9"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
