@@ -293,8 +293,13 @@ def test_cli_fix_plan_then_yes(repo):
 def test_fix_yes_on_dirty_tree_keeps_uncommitted_changes(repo):
     init(repo)
     (repo / "notes.md").write_text("committed\n")
+    (repo / "AGENTS.md").write_text("committed brief\n")  # without the pointer line
+    (repo / ".gitignore").write_text("build/\n")  # without .cl9/
     commit_all(repo)
+    head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=False, capture_output=True, text=True).stdout
     (repo / "notes.md").write_text("my uncommitted edit\n")  # tracked file modified
+    (repo / "AGENTS.md").write_text("WIP brief\n")
+    (repo / ".gitignore").write_text("build/\nWIP/\n")
     (repo / "junk.txt").write_text("x")  # untracked
     (repo / ".cl9/AGENTS.md").write_text("stale\n")  # outdated: needs repair
     r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
@@ -302,6 +307,14 @@ def test_fix_yes_on_dirty_tree_keeps_uncommitted_changes(repo):
     assert "Reports to" in (repo / ".cl9/AGENTS.md").read_text()
     assert (repo / "notes.md").read_text() == "my uncommitted edit\n"
     assert (repo / "junk.txt").read_text() == "x"
+    brief = (repo / "AGENTS.md").read_text()
+    assert brief.startswith("WIP brief\n") and section.has_pointer(brief)  # edit kept, pointer added
+    ignore = (repo / ".gitignore").read_text()
+    assert ignore.startswith("build/\nWIP/\n") and ".cl9/" in ignore
+    now = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=False, capture_output=True, text=True).stdout
+    assert now == head  # nothing committed
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
+    assert "nothing to fix" in r.output, r.output
 
 
 def test_fix_yes_outside_git(tmp_path):
@@ -343,7 +356,25 @@ def test_bd_init_skipped_when_index_has_staged_changes(repo):
     (repo / "x.txt").write_text("x")
     subprocess.run(["git", "-C", str(repo), "add", "x.txt"], check=True)
     _, acts = plan(repo, name="demo", type="research")
-    assert any(a.path == ".beads/" and a.kind == "skip" and "staged" in a.note for a in acts)
+    assert any(a.path == ".beads/" and a.kind == "skip" and "staged files" in a.note for a in acts)
+
+
+def test_bd_init_skipped_when_its_integration_files_are_dirty(repo):
+    (repo / "AGENTS.md").write_text("committed\n")
+    commit_all(repo)
+    (repo / "AGENTS.md").write_text("committed\nWIP\n")  # unstaged
+    _, acts = plan(repo, name="demo", type="research")
+    skip = [a for a in acts if a.path == ".beads/"]
+    assert len(skip) == 1 and skip[0].kind == "skip" and "uncommitted changes (AGENTS.md)" in skip[0].note, skip
+    assert (repo / "AGENTS.md").read_text().startswith("committed\nWIP\n")
+    assert subprocess.run(["git", "-C", str(repo), "diff", "--quiet", "--", "AGENTS.md"], check=False).returncode == 1  # still uncommitted
+
+
+def test_bd_init_note_says_it_creates_a_git_repo(tmp_path):
+    d = tmp_path / "plain"
+    d.mkdir()
+    _, acts = plan(d, name="demo", type="research")
+    assert any(a.path == ".beads/" and a.kind == "run" and "creates a git repo" in a.note for a in acts)
 
 
 def test_env_defaults_and_overrides(monkeypatch, tmp_path):
