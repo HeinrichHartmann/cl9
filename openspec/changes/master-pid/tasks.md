@@ -26,3 +26,4 @@
 - [ ] 5.2 hook: `TMUX_PANE` before `HC_TERMINAL_ID`
 - [ ] 5.3 when the terminal name is taken (session left with `/clear`, or not yet past its first event), start says so clearly
 - [ ] 5.4 paste buffer named after the sending process, not the pane
+- [ ] 5.5 hook: `Notification` is `blocked` only for `permission_prompt` and `elicitation_dialog`; other types are ignored
