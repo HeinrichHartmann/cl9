@@ -34,9 +34,11 @@ class Target:
     exit: int | None = None
     output: str = ""
 
-    def skip_reason(self) -> str:
+    def skip_reason(self, cmd: str) -> str:
         if self.manifest is None:
             return "manifest missing"
+        if cmd == "doctor":  # the upgrader: runs on every standard
+            return ""
         return "needs `cl9 doctor --fix`" if self.manifest.standard < STANDARD else ""
 
 
@@ -99,7 +101,7 @@ def broadcast(selector: str | None, yes: bool, keep_going: bool, as_json: bool, 
         click.confirm("run?", abort=True)
     stopped = False
     for t in targets:
-        if reason := t.skip_reason():
+        if reason := t.skip_reason(cmd):
             t.state = "skipped"
             say(f"{t.id} {t.name}| skipped: {reason}")
         elif stopped:

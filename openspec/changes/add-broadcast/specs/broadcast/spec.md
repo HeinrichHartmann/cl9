@@ -21,11 +21,16 @@ without the label does not match (kubectl equality semantics).
 
 ### Requirement: Skipped targets
 Targets whose manifest is missing, or whose standard is older than this cl9's (reason: "needs
-`cl9 doctor --fix`"), SHALL be reported as skipped and not run.
+`cl9 doctor --fix`"), SHALL be reported as skipped and not run. `doctor` is the exception: it runs
+on every target with a manifest, so `cl9 broadcast doctor --fix` upgrades all projects.
 
 #### Scenario: Old standard is skipped
-- **WHEN** one target has `standard = 1`
+- **WHEN** one target has `standard = 1` and `cl9 broadcast info` runs
 - **THEN** it is reported as skipped with "needs `cl9 doctor --fix`" and the others still run
+
+#### Scenario: doctor --fix upgrades every project
+- **WHEN** one target has `standard = 1` and `cl9 broadcast --yes doctor --fix --yes` runs
+- **THEN** that project is migrated to the current standard
 
 ### Requirement: Read-only and changing commands
 cl9 SHALL classify commands as read-only (`info`; `doctor` without `--fix`) or changing
