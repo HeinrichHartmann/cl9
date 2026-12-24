@@ -32,6 +32,7 @@ cl9 msg ls|show <id> [--json]                                  # messages sent t
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
 cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
+cl9 ui [--host HOST] [--port PORT] [--no-open]                # (spike) read-only mobile web UI: tasks, wiki, slides/; Python stdlib only, no Node
 cl9 global ls                                                  # the index as stored, removed entries marked (live view: cl9 broadcast info)
 cl9 global doctor [--fix --yes]                                 # index health; --fix tombstones stale entries (index backed up)
 ```
