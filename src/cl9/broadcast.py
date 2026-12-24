@@ -55,7 +55,7 @@ def select(ids: list[int], label: tuple[str, str] | None) -> list[Target]:
     return out
 
 
-def run_one(argv: list[str], root: str, merge: bool) -> subprocess.Popen:
+def run_one(argv: list[str], root: str, merge: bool) -> subprocess.Popen[str]:
     """The child cl9: project as cwd, stdin /dev/null; stderr merged into stdout unless `merge` is false."""
     return subprocess.Popen(argv, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT if merge else None, text=True)
@@ -70,11 +70,11 @@ def run_one(argv: list[str], root: str, merge: bool) -> subprocess.Popen:
 @click.argument("words", nargs=-1, type=click.UNPROCESSED)
 def broadcast(selector: str | None, yes: bool, keep_going: bool, as_json: bool, words: tuple[str, ...]) -> None:
     """Run `cl9 CMD [ARGS]` in every selected project. Options come first, then [IDS] (comma-separated, default all)."""
-    words = list(words)
-    ids = [int(i) for i in words.pop(0).split(",")] if words and re.fullmatch(r"\d+(,\d+)*", words[0]) else []
-    if not words:
+    rest = list(words)
+    ids = [int(i) for i in rest.pop(0).split(",")] if rest and re.fullmatch(r"\d+(,\d+)*", rest[0]) else []
+    if not rest:
         raise click.UsageError("no command given")
-    cmd, args = words[0], words[1:]
+    cmd, args = rest[0], rest[1:]
     if cmd == "broadcast":
         raise click.ClickException("broadcast cannot run broadcast")
     if as_json and cmd not in JSON:
@@ -108,6 +108,7 @@ def broadcast(selector: str | None, yes: bool, keep_going: bool, as_json: bool, 
             argv = env.project_argv(Path(t.path), [*env.cl9_bin(), cmd, *args, *(['--json'] if as_json else [])])
             proc = run_one(argv, t.path, merge=not as_json)
             lines = []
+            assert proc.stdout is not None  # stdout=PIPE
             for line in proc.stdout:
                 lines.append(line)
                 if not as_json:
