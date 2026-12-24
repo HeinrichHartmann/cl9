@@ -545,3 +545,15 @@ def test_command_tree_matches_broadcast_tables():
         has_json = any("--json" in o.opts for o in c.params if isinstance(o, click.Option))
         assert has_json == (name in broadcast.JSON), name
         assert c.help, name
+
+
+def test_activate_deactivate_keep_other_labels(repo, monkeypatch):
+    init(repo)
+    f = repo / ".cl9/project.toml"
+    f.write_text(f.read_text() + "\n[labels]\nteam = \"x\"\n")
+    monkeypatch.chdir(repo)
+    assert CliRunner().invoke(main, ["activate"]).exit_code == 0
+    assert Manifest.load(repo).labels == {"status": "active", "team": "x"}
+    assert CliRunner().invoke(main, ["deactivate"]).exit_code == 0
+    assert Manifest.load(repo).labels == {"status": "inactive", "team": "x"}
+    assert "# cl9 project manifest" in f.read_text()

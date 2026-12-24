@@ -65,3 +65,10 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
     assert len(ls) == 3 and "(manifest missing)" in ls[1] and str(kid.resolve()) in ls[1]
     r = sandbox.cl9("broadcast", "info", check=False)
     assert "2 (manifest missing)| skipped: manifest missing" in r.stdout
+
+
+def test_activate_selects_by_label(sandbox):
+    portfolio(sandbox)
+    sandbox.cl9("broadcast", "--yes", "1,2", "activate")
+    out = json.loads(sandbox.cl9("broadcast", "-l", "status=active", "--json", "info").stdout)
+    assert [e["id"] for e in out] == [1, 2]

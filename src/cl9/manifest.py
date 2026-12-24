@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 import tomllib
 from dataclasses import dataclass, field
@@ -133,6 +134,26 @@ class Manifest:
             f"provider = {q(self.tasks_provider)}\n"
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
         )
+
+
+def set_label(root: Path, key: str, value: str) -> None:
+    """Set one `[labels]` entry by editing the text, so comments and other content survive."""
+    path = root / MANIFEST
+    lines = path.read_text().splitlines(keepends=True)
+    new = f'{key} = "{value}"\n'
+    start = next((i for i, l in enumerate(lines) if l.strip() == "[labels]"), None)
+    if start is None:
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines += ["\n[labels]\n", new]
+    else:
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
+        hit = next((i for i in range(start + 1, end) if re.match(rf'\s*"?{re.escape(key)}"?\s*=', lines[i])), None)
+        if hit is None:
+            lines.insert(start + 1, new)
+        else:
+            lines[hit] = new
+    path.write_text("".join(lines))
 
 
 def find_root(start: Path) -> Path | None:

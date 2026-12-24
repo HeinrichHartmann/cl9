@@ -23,6 +23,7 @@ from .manifest import (
     Manifest,
     ManifestError,
     find_root,
+    set_label,
 )
 
 COLORS = {"error": "red", "warn": "yellow", "info": "cyan", "ok": "green"}
@@ -181,6 +182,26 @@ def info(as_json: bool) -> None:
         return
     labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
     click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  {root}")
+
+
+def _set_status(value: str) -> None:
+    root, m = _require_root()
+    if m.standard < STANDARD:
+        raise click.ClickException("needs `cl9 doctor --fix`")
+    set_label(root, "status", value)
+    click.echo(f"{m.name}: status={value}")
+
+
+@main.command()
+def activate() -> None:
+    """Mark this project active (label status=active): it is restored after a reboot."""
+    _set_status("active")
+
+
+@main.command()
+def deactivate() -> None:
+    """Mark this project inactive (label status=inactive)."""
+    _set_status("inactive")
 
 
 @main.command(context_settings={"ignore_unknown_options": True})
