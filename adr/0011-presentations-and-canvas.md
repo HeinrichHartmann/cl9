@@ -63,5 +63,5 @@ presentations live and how they are labelled removes that mismatch.
 - Option (a) adds Node to cl9's runtime requirements.
 
 ## Implementation status (2026-12-24)
-- **Not built.** Next: OpenSpec changes for `.canvas/` in the standard (with migration), then
+- **Not built.** Next: OpenSpec changes for `presentations/` in the standard (with migration), then
   `cl9 canvas` (project views), then the fleet view.
