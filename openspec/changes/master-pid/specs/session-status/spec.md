@@ -54,6 +54,14 @@ It SHALL be POSIX sh and always exit 0.
 - **WHEN** `master.pid` names a pid that no longer exists and session S has an event
 - **THEN** it now holds S's current pid
 
+### Requirement: Only a question to the user counts as blocked
+For a `Notification` event the hook SHALL record `blocked` only when `notification_type` is
+`permission_prompt` or `elicitation_dialog`. Any other type SHALL change nothing.
+
+#### Scenario: Idle reminder
+- **WHEN** the master finished its turn and Claude sends a `Notification` with `idle_prompt` a minute later
+- **THEN** `master.pid` still says `state=idle` and `cl9 send` delivers
+
 ### Requirement: A second live master does not take over
 When `master.pid` names a different process that is still the running master (next requirement), the
 hook SHALL leave the file unchanged and, on `SessionStart`, print one line to stdout naming that pid
