@@ -1,4 +1,4 @@
-# ADR 0005: Federation, step 1 — project index, restore, fan-out
+# ADR 0005: Federation, step 1 — project index, labels, broadcast
 
 **Date**: 2026-12-24
 **Status**: Proposed
@@ -52,85 +52,86 @@ Label `status = "active" | "inactive"` (see §6). Only active projects are resto
 `cl9 activate` / `cl9 deactivate` set it. (Last-touched time is informational, not a state.)
 
 ### 3. Screen-manager adapter
-A small interface, Herdr first:
+A small interface, Herdr first (tmux and a fake for tests next):
 ```
 running(project) -> Pane | None      # matched by label cl9.project=<name>
 start(project)                       # space/tab from manifest [screen]; argv = [master] resume,
                                      # wrapped in `direnv exec` when the folder has an .envrc
-send(pane, text, only_if_idle)       # for fan-out
-status(pane) -> idle|working|blocked|done
+send(pane, text)
 ```
-The manifest's `[screen]` gets what spaces.toml had: manager, space/tab ids, extra wrappers
-(e.g. caffeinate). spaces.toml is then retired.
+The master session's live state comes from the status files (ADR 0006), not from the adapter.
+The manifest's `[screen]` gets what spaces.toml had (manager, space/tab ids, wrappers such as
+caffeinate); spaces.toml is then retired.
 
-### 4. `cl9 restore` (the reboot story)
-For every active project in the index: if its master session is not running, start it; otherwise
-leave it. Idempotent; `--dry-run` shows the plan. Panes waiting at a trust or login prompt are
-reported, never answered. The boot hook (today `.bin/boot-guardian`) brings up the guardian
-session only; restoring the rest stays the owner's call (`cl9 restore`, or the guardian runs it
-on request).
+### 4. One command set: `cl9 <cmd>` local, `cl9 broadcast [sel] <cmd>` everywhere
+Every command is written once, for **this project**. Acting on many projects is a single
+generic command:
 
-### 5. Messages: send, status, collect (content-agnostic)
+```
+cl9 <cmd> [args]                      # this project (found by walking up to .cl9/)
+cl9 broadcast [IDS] [-l key=value] [--yes] [--keep-going] <cmd> [args]
+```
+`broadcast` resolves the selection from the index (§6), then runs `cl9 <cmd> [args]` in each
+selected project, as a subprocess with the project as working directory and inside its environment
+(`direnv exec` when there is an `.envrc`), one project at a time. Output is prefixed per project;
+`--json` aggregates the commands' JSON output. It confirms once (target list + command, `--yes`),
+stops at the first failure unless `--keep-going`, and prints a summary (ok / failed / skipped).
+
+Local commands (each meaningful alone and under broadcast):
+
+| Local command | Alone | Under `broadcast` |
+|---|---|---|
+| `cl9 info` | one-line summary (id, name, labels, master status) | the portfolio list (replaces `ls`) |
+| `cl9 doctor [--fix --yes]` | check / migrate and repair this project | upgrade all cl9 projects |
+| `cl9 run -- <cmd>` | run a shell command in this project's environment | stewardship, e.g. `git pull --rebase` |
+| `cl9 start` | start the master session if it is not running (only if `status=active`) | the reboot restore |
+| `cl9 send "<text>"` | message this project's master agent | fan-out |
+| `cl9 msg ls / show <id>` | messages sent here and their replies | collect replies across projects |
+| `cl9 msg reply <id>` | the receiving agent writes its reply | (not broadcast) |
+
+Guards live in the local command, so they hold with or without broadcast: `run` and `send` refuse
+when the master agent is `working` (status hook) unless `--force`; `start` never answers trust or
+login prompts. `broadcast` only reports skips.
+
+### 5. Messages: send, show, reply (content-agnostic)
 cl9 owns the **transport**, not the message: it does not know what a briefing is.
-Replies stay where they are written; cl9 stores no copies.
-
-- `cl9 global msg send [sel] "<text>" --yes`: shows the targets (active projects with
-  a running master session), sends the owner's text unchanged plus one fixed instruction: write your
-  reply to **`.cl9/replies/<msg-id>.md` in your own project**, with a YAML header (`project`,
-  `msg`, `date`, `status: done|partial|declined`). Skipped (busy/blocked) panes are reported.
-- `cl9 global msg status <msg-id>`: per target, sent / replied / missing (and pane state).
-- `cl9 global msg collect <msg-id>`: reads the reply files in place and prints them to stdout
-  (`--json` for tools). Rendering (a deck, a digest) is the caller's business.
-- Receiver side, project-local: `cl9 msg reply <msg-id>` (text from stdin or `-f FILE`) writes
-  `.cl9/replies/<msg-id>.md` with the correct header; `cl9 msg ls` lists messages this project
-  received and whether it replied. The instruction `send` appends is just "reply with
-  `cl9 msg reply <msg-id>`"; the `cl9` skill documents it. The file format stays the contract, so a
-  harness without cl9 on PATH can write the file directly.
-- The only global state is the message record `~/.cl9/msgs/<msg-id>.toml` (text, time, targets),
-  so status can tell "no reply" from "not asked". Replies live in the projects (gitignored `.cl9/`).
+- `cl9 send "<text>"` (usually via `cl9 broadcast send …`): delivers the owner's text unchanged to
+  the master session, plus one fixed line: "reply with `cl9 msg reply <msg-id>`". `broadcast`
+  passes one shared msg id to all targets (`CL9_MSG_ID`); alone, `send` creates one.
+- Each project records what it was sent: `.cl9/msgs/<msg-id>.sent` (text, time). The reply goes to
+  `.cl9/msgs/<msg-id>.reply.md` with a YAML header (`project`, `msg`, `date`,
+  `status: done|partial|declined`). `cl9 msg reply <id>` writes it (stdin or `-f FILE`); a harness
+  without cl9 can write the file directly.
+- `cl9 msg show <id>` prints sent / replied / missing and the reply; `cl9 broadcast msg show <id>`
+  is the collection across projects, to stdout. No global copies and no global message store:
+  everything lives in the projects (gitignored `.cl9/`), the index only says where they are.
 - Files first because every harness can write a file; an MCP endpoint can replace the transport
-  later without changing the contract (path + header).
+  later without changing the contract (paths + header).
 
 ### 6. Labels and selection (Kubernetes concepts, minimal syntax)
 Concepts copied from Kubernetes: every project has an **id** and free-form **labels**
-(key = value); commands select projects by id/name or by label. No namespaces.
+(key = value); commands select projects by id or by label. No namespaces.
 
 - **Labels** live in the manifest's `[labels]` table and are free-form; set them by hand (later
   `cl9 label key=value`). `type` becomes a label (suggested values: development, project, domain,
   operations, research, publishing; not enforced). `status` (active/inactive) is a label too.
   The live state of the master session (working/idle/blocked) is not a label; it comes from the
   status files (ADR 0006), so labels change only when the owner changes them.
-  `name` and `parent` stay top-level fields and are also matchable as labels.
-- **Selection** (what is implemented now):
-  - a comma-separated list of ids: `cl9 global ls 3,7,12`;
-  - one label selector: `-l key=value` (equality, a single pair), e.g. `-l type=development`.
-  - Default: **all registered projects**. Commands whose meaning implies it add their own filter
-    (e.g. `restore` only starts projects with `status=active`), and say so in the plan.
+- **Selection** (what is implemented now): a comma-separated list of ids (`3,7,12`) and/or one
+  label selector `-l key=value` (equality, a single pair). Default: **all registered projects**.
+  Commands whose meaning implies a filter apply it themselves (e.g. `start` only acts when
+  `status=active`) and say so.
 - **Growth rule:** further selector forms (`!=`, `in (…)`, `notin`, exists/`!key`, globs, field
-  selectors for live status) are added only when needed, and then with exactly kubectl's syntax and
+  selectors for live state) are added only when needed, and then with exactly kubectl's syntax and
   semantics. Nothing kubectl-like with different meaning.
-- Every command prints the resolved targets (id, name) before acting.
-
-### 7. Acting on projects: `global doctor`, `global run`
-- `cl9 global doctor [sel] [--fix --yes]`: check, or migrate and repair, each selected project
-  ("upgrade all cl9 instances"); mirrors the project-local `doctor --fix`.
-- `cl9 global run [sel] [--yes] -- <cmd>`: run a shell command in each project, inside its
-  environment (`direnv exec <folder>` when there is an `.envrc`), one at a time, output and exit
-  code per project. Stewardship rules: skip projects whose master agent is `working` (status hook)
-  unless `--force`; show the plan and require `--yes`; stop at the first failure unless
-  `--keep-going`; conflicts are reported, never resolved (e.g. `git rebase --abort`).
-
-### 8. Command layout: project-local vs. `cl9 global`
-- `cl9 <cmd>` acts on the current project only: `init`, `doctor [--fix]`, `activate`, `deactivate`,
-  `msg reply|ls` (receiver side), `skill`.
-- `cl9 global <cmd>` acts across the index: `ls`, `doctor [--fix]`, `run`, `restore`,
-  `msg send|status|collect` (sender side), and later `index prune`; all take the selection of §6.
-- Rule: a command that reaches into other projects lives under `global`.
+- `broadcast` prints the resolved targets (id, name) before acting.
 
 ## Consequences
-+ The reboot story becomes one command, with a dry run.
++ The reboot story becomes one command: `cl9 broadcast start`.
++ One implementation per command; `broadcast` is the only cross-project code path, so there is
+  no "global" twin of any command to keep in sync.
 + Replies come back in a fixed, machine-readable place; a board deck or digest can be built on top.
-+ No new store: one index file plus manifests.
++ No new store: one index file plus manifests; messages and replies live in the projects.
 - Session ids change when a master session is replaced (notes, 2026-12-24); `cl9` must update
   `[master] session` when it starts a fresh one, or detect it from `~/.claude/sessions/<pid>.json`.
 - Sending text into running agents is outward action; `--yes` is required every time.

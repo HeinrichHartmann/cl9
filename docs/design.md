@@ -212,25 +212,19 @@ manifests; identity and relations (`name`, `type`, advisory `parent`); read inte
 wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`.
 
 **Step 1 (to build):**
-- Index: `init` registers, `doctor` checks, `doctor --fix` registers; pruning later.
-- Label `status = active|inactive`; `cl9 activate/deactivate`.
-- Screen-manager adapter (Herdr first): running / start / send / status, keyed by `cl9.project` label.
-- `cl9 global restore [--dry-run]`: start the master session of every active project that is not running.
-- `cl9 global msg send|status|collect` (sender) and `cl9 msg reply|ls` (receiver, project-local):
-  content-agnostic fan-out. Agents reply with `cl9 msg reply <id>` into their own
-  `.cl9/replies/<msg-id>.md` (fixed header); `collect` reads them in place to stdout; the only
-  global state is the message record `~/.cl9/msgs/<msg-id>.toml`. cl9 owns the transport, not the
-  meaning (briefings, digests are built on top).
-- Command layout: `cl9 <cmd>` is project-local; `cl9 global <cmd>` works across the index
-  (`ls`, `doctor`, `run`, `restore`, `msg`).
-- Identity: low integer id from the index (increasing, never reused) + unique `name` (defaults to
-  the folder; the local manifest is authoritative). doctor warns if folder, name and GitHub repo differ.
-- Labels (Kubernetes concept): free-form `[labels]` in the manifest; `type` and `status` (active/inactive) are labels.
-  Selection now: comma-separated ids and one `-l key=value`; default all projects.
-  More selector forms only when needed, then with exact kubectl semantics.
-- `cl9 global run [sel] -- <cmd>`: stewardship commands inside each project's environment;
-  skips projects whose master agent is working.
-- `spaces.toml` fields move into manifests (`[screen]`), then it is retired.
+- Index `~/.cl9/index.toml`: low-integer ids (increasing, never reused) + paths; `init` registers,
+  `doctor` checks, `doctor --fix` registers; pruning later.
+- Identity: `name` defaults to the folder; the local manifest is authoritative; doctor warns if
+  folder, name and GitHub repo differ (never renames).
+- Labels: free-form `[labels]` in the manifest; `type` and `status` (active/inactive) are labels.
+- **One command set:** every command is project-local (`cl9 info|doctor|run|start|send|msg`);
+  `cl9 broadcast [ids] [-l key=value] <cmd>` runs it in each selected project, inside its
+  environment, with one confirmation and a summary. Guards live in the local commands.
+- Selection now: comma-separated ids and one `-l key=value`; default all; more selector forms only
+  when needed, with exact kubectl semantics.
+- Messages: `send` delivers text + "reply with `cl9 msg reply <id>`"; sent/reply files in each
+  project's `.cl9/msgs/`; `cl9 broadcast msg show <id>` collects. cl9 owns the transport only.
+- Screen-manager adapter (Herdr, then tmux and a fake); `[screen]` fields replace spaces.toml.
 
 Only master sessions are long-lived and restored; sub-agents are short-lived. Anything that changes
 the contract is a standard bump with a migration (§9).
