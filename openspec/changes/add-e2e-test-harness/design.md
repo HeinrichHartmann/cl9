@@ -63,6 +63,11 @@ a subprocess; the old-project preset writes its outdated v1 layout (no v2 manife
 project are named presets built on it. Real `bd` is used for the playground issues
 (`bd create … --json`); the builder skips the test if `bd` is missing.
 
+**Providers in code, overrides only configure them.** External things (screen manager, harness,
+later beads) sit behind small providers; unit tests inject fakes in-process. End-to-end tests run
+cl9 as a subprocess, where injection cannot reach, so the few env overrides below only configure
+those providers (e.g. `CL9_CLAUDE` = the Claude provider's executable). No per-tool overrides.
+
 **Overrides in one module.** One module reads `CL9_HOME`, `CL9_SKILL_HOME` and `CL9_CLAUDE`;
 nothing else reads them. `skills.py` takes its base from `CL9_SKILL_HOME`; every place that builds a
 Claude command line (resume commands, later `start`) substitutes `CL9_CLAUDE` for `claude`.
