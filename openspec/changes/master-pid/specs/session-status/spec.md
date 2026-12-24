@@ -30,7 +30,7 @@ unknown).
 On every hook event (states as before) the hook SHALL read `[master] session` from
 `.cl9/project.toml` (line match). If it is not the event's `session_id`, it SHALL do nothing.
 Otherwise it SHALL write `.cl9/master.pid` (temp file + rename) with lines
-`session=`, `pid=` (`$PPID`), `started=` (that process's start time), `terminal=` (`herdr:$HC_TERMINAL_ID`, else `tmux:$TMUX_PANE`, else
+`session=`, `pid=` (`$PPID`), `started=` (that process's start time), `terminal=` (`tmux:$TMUX_PANE`, else `herdr:$HC_TERMINAL_ID`, else
 `-`), `state=`, `since=` (UTC).
 It SHALL be POSIX sh and always exit 0.
 

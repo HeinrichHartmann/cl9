@@ -11,7 +11,11 @@ case $cmd in
     [ -f .beads/config.yaml ] || printf 'issue-prefix: "%s"\n' "$(basename "$PWD")" > .beads/config.yaml
     : >> "$store"
     if git rev-parse --git-dir >/dev/null 2>&1; then
-      git add .beads && git -c user.name=fake-bd -c user.email=bd@cl9.invalid commit -q -m "bd init" >/dev/null
+      git add .beads
+      for f in .gitignore AGENTS.md CLAUDE.md .claude .codex .cursor .agents; do
+        if [ -e "$f" ]; then git add "$f"; fi
+      done
+      git -c user.name=fake-bd -c user.email=bd@cl9.invalid commit -q -m "bd init" >/dev/null
     fi ;;
   create)
     [ -d .beads ] || { echo "no .beads here" >&2; exit 1; }

@@ -28,7 +28,6 @@ from . import (
 from . import init as init_mod
 from .actions import Action, execute
 from .broadcast import broadcast
-from .gitstate import GitState
 from .manifest import (
     HARNESSES,
     MANIFEST,
@@ -137,21 +136,13 @@ def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool, as
             m = Manifest.load(root)
         except ManifestError as e:
             raise click.ClickException(f"{e}; run `cl9 init` first") from None
-        def require_clean() -> None:
-            if yes and (why := GitState.unclean_reason(root)):
-                raise click.ClickException(why)
-
-        migrated = False
         if m.standard < STANDARD:
             acts = migrations.plan(root, m.standard)
             _print_plan(acts)
             if not yes:
                 click.echo("plan only: re-run with --fix --yes to migrate; further repairs are planned after that")
                 return
-            if acts:
-                require_clean()
             _apply(root, acts)
-            migrated = bool(acts)
             m = Manifest.load(root)
         try:
             acts = steps.plan(root, m, steps.FIX_STEPS)
@@ -165,8 +156,6 @@ def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool, as
             if not yes:
                 click.echo("plan only: re-run with --fix --yes to apply")
                 return
-            if not migrated:  # after migrations the tree holds our own changes
-                require_clean()
             _apply(root, acts)
         click.echo("")
     findings = doctor.run(root) + doctor.check_skill()

@@ -216,15 +216,27 @@ def wiki(root: Path, m: Manifest) -> list[Action]:
     return out
 
 
+# Files `bd init` commits when they have changes, besides anything staged.
+BD_TOUCHED = (".gitignore", "AGENTS.md", "CLAUDE.md", ".claude", ".codex", ".cursor", ".agents")
+
+
 def beads_store(root: Path, m: Manifest) -> list[Action]:
     if m.tasks_provider == "none" or (root / ".beads").is_dir():
         return []
     if not beads.available():
         return [Action("skip", ".beads/", "`bd` not on PATH: install beads")]
-    if git(root, "diff", "--cached", "--quiet") is None and git(root, "rev-parse", "--git-dir"):
-        # bd init commits everything staged; never sweep the owner's staged work into it
-        return [Action("skip", ".beads/", "staged changes in git: bd init would commit them; commit or unstage first")]
-    return [Action("run", ".beads/", " ".join(beads.init_cmd()) + "; bd commits its config", lambda: beads.init(root))]
+    in_repo = bool(git(root, "rev-parse", "--git-dir"))
+    note = " ".join(beads.init_cmd()) + "; bd commits its config"
+    if in_repo:
+        # bd init commits everything staged, plus changes in its own integration files; never sweep the owner's work into it
+        dirty = [ln.split(None, 1)[1] for ln in (git(root, "status", "--porcelain", "--", *BD_TOUCHED) or "").splitlines()]
+        if git(root, "diff", "--cached", "--quiet") is None:
+            dirty = dirty or ["staged files"]
+        if dirty:
+            return [Action("skip", ".beads/", f"uncommitted changes ({', '.join(dirty)}): bd init would commit them; commit first")]
+    else:
+        note += "; creates a git repo"
+    return [Action("run", ".beads/", note, lambda: beads.init(root))]
 
 
 def beads_hooks(root: Path, m: Manifest) -> list[Action]:
