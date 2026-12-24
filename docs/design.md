@@ -133,7 +133,7 @@ own installers, not per project. `doctor` checks the cl9 skill is present and cu
 | `cl9 init PATH -t TYPE [--parent] [--session] [--resume-args]` | manifest, `.cl9/AGENTS.md` + pointer, wiki skeleton, `.cl9/local`, beads tracker |
 | `cl9 doctor [PATH] [--fix [--yes]]` (`lint`) | compliance report; `--fix` shows a plan of safe repairs, applies with `--yes` |
 | `cl9 skill install / status` | global skill |
-| `cl9 ls [ROOT] [--check]` | portfolio view |
+| `cl9 ls [--check]` | the registered projects (from the index) |
 
 ## 8. Open questions
 
@@ -207,15 +207,18 @@ cl9 owns the task and wiki *systems*, so it is responsible for their data surviv
 
 cl9 owns the contract a federation relies on, and builds its first step.
 
-**Contract (standardized now):** discovery via the project index `~/.cl9/index.toml` plus
-manifests; identity and relations (`name`, `type`, advisory `parent`); read interfaces (beads,
+**Contract (standardized now):** discovery via the project index `$CL9_HOME/index.toml` (default `~/.cl9`) plus
+manifests, with no projects root; identity (`uuid`, index `id`, `path`, label `name`) and relations (`type`, `parent` + `parent_uuid`); read interfaces (beads,
 wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`.
 
 **Step 1 (to build):**
-- Index `~/.cl9/index.toml`: low-integer ids (increasing, never reused) + paths; `init` registers,
-  `doctor` checks, `doctor --fix` registers; pruning later.
-- Identity: `name` defaults to the folder; the local manifest is authoritative; doctor warns if
-  folder, name and GitHub repo differ (never renames).
+- Index `$CL9_HOME/index.toml`: the only source of "all projects" and children. Entries: `id` (low
+  integer, increasing, never reused), `uuid`, resolved `path`. `init` registers and refuses on an
+  initialised folder; `doctor` checks (unregistered / moved / copied, by uuid); `doctor --fix`
+  registers, updates moved paths and runs migrations; pruning later. No backward compatibility.
+- Identity: `uuid` identifies, `id` selects, `path` locates, `name` is a label that may clash (doctor
+  warns); the local manifest is authoritative for the name; doctor warns if folder, name and GitHub
+  repo differ (never renames).
 - Labels: free-form `[labels]` in the manifest; `type` and `status` (active/inactive) are labels.
 - **One command set:** every command is project-local (`cl9 info|doctor|run|start|send|msg`);
   `cl9 broadcast [ids] [-l key=value] <cmd>` runs it in each selected project, inside its

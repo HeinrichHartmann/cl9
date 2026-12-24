@@ -24,28 +24,40 @@ Observations that shape it:
 
 ## Decision
 
-### 1. Project index: `~/.cl9/index.toml`
-A small file listing known projects, nothing more:
+### 1. Project index: `$CL9_HOME/index.toml` (default `~/.cl9`)
+A small file listing known projects, nothing more. **It is the only source** for "all projects" and
+for a project's children: cl9 assumes no projects root folder and finds projects only through the index. A project is any folder with `.cl9/project.toml` that is registered, wherever it is.
+No backward compatibility: standard-1 projects are upgraded and registered by `cl9 doctor --fix`
+(migration 0002, ADR 0004).
 ```toml
 next_id = 19
 [[project]]
 id = 7
-path = "/Users/hhartmann/Projects/Math"
+uuid = "b0a1…"
+path = "/Users/hhartmann/Projects/Math"   # resolved
 registered = 2026-12-24T09:21:34+01:00
-# removed = 2027-…   tombstone when the folder or manifest is gone
 ```
-- **Identity:**
-  - `id`: a low integer (1, 2, 3, …), assigned by the index in registration order, only ever
-    increasing, never reused (tombstoned ids stay taken). No UUIDs.
-  - `name`: defaults to the folder name at `init`; renamed by editing the manifest. **The local
-    manifest is authoritative**: renaming it locally renames the project globally. Names are unique
-    across the index (`cl9 global doctor` errors on duplicates).
-  - Consistency: folder name = project name = GitHub repo name (when there is an upstream), ideally.
-    `doctor` **warns** when they differ and suggests renaming by hand; `--fix` never renames.
+- **Four concerns:**
+  - `uuid`: identity, generated once at `init`, never changes; recorded in the manifest and the
+    index. `doctor` classifies a folder by uuid: unregistered, moved (registered path gone) or
+    copied (registered path still holds that uuid).
+  - `id`: the index slot, a low integer (1, 2, 3, …) assigned in registration order, only ever
+    increasing, never reused (also after an entry is removed); mirrored into the manifest; used for
+    selection.
+  - `path`: location, stored resolved so symlinked spellings are one entry.
+  - `name`: a label, defaults to the folder name at `init`, set in the manifest. Names may clash;
+    `doctor` warns in both. Folder name = project name = GitHub repo name is only a convention
+    that `doctor` warns about; `--fix` never renames.
+- **Parent links** record `parent` (name, for humans) and `parent_uuid`; the uuid decides, else the
+  name resolves through the index (lowest id, with a warning when ambiguous). `doctor --fix` fills
+  `parent_uuid`. A project's children are the registered projects whose parent link resolves to it;
+  a child's `init` edits nothing in its parent.
 - Facts about a project stay in its manifest; the index only answers "which folders are projects".
-- `init` registers; `doctor` checks the project is registered; `doctor --fix` registers it.
+- `init` registers and refuses on an initialised folder; `doctor` checks registration;
+  `doctor --fix` registers, updates moved paths and upgrades older standards.
 - Index-wide maintenance lives under `cl9 global` (§7).
-- Plain TOML, written atomically (write temp, rename). No database until we need queries or history.
+- Plain TOML, written atomically (write temp, rename), no locking. No database until we need
+  queries or history.
 
 ### 2. Active / inactive, as a label
 Label `status = "active" | "inactive"` (see §6). Only active projects are restored.
@@ -132,8 +144,8 @@ files under `~/.cl9/`). It never acts *inside* projects; that is `broadcast`'s j
 - `cl9 global ls`: the index as stored (id, name, path, registered/removed), without running
   anything in the projects (for the live view: `cl9 broadcast info`).
 - `cl9 global doctor [--fix --yes]`: index health: duplicate names, entries whose folder or
-  manifest is gone (fix: tombstone), unregistered projects under the scan roots (report).
-- Later: `cl9 global prune` (drop tombstones), rescans.
+  manifest is gone (fix: tombstone).
+- Later: `cl9 global prune` (drop tombstones).
 
 ## Consequences
 + The reboot story becomes one command: `cl9 broadcast start`.
@@ -146,5 +158,5 @@ files under `~/.cl9/`). It never acts *inside* projects; that is `broadcast`'s j
 - Sending text into running agents is outward action; `--yes` is required every time.
 
 ## Out of scope for now
-Index pruning and global scans, a web UI over sessions and states, hibernation of side sessions,
+Index pruning, a web UI over sessions and states, hibernation of side sessions,
 cross-project task routing, MCP transport.
