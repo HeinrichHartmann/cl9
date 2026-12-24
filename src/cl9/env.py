@@ -22,6 +22,11 @@ def claude_cmd(argv: list[str]) -> list[str]:
     return [exe, *argv[1:]] if exe and argv and argv[0] == "claude" else list(argv)
 
 
+def bd() -> str:
+    """The bd executable cl9 runs and checks for (CL9_BD, default bd)."""
+    return os.environ.get("CL9_BD") or "bd"
+
+
 def cl9_bin() -> str:
     """The cl9 executable to call back into (CL9_BIN, default cl9)."""
     return os.environ.get("CL9_BIN") or "cl9"

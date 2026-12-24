@@ -459,3 +459,10 @@ def test_resume_command_uses_cl9_claude(monkeypatch):
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake-claude")
     assert m.resume_command() == ["/x/fake-claude", "--resume", "abc"]
     assert 'resume = ["claude"' in m.to_toml()
+
+
+def test_init_runs_cl9_bd(repo, monkeypatch):
+    monkeypatch.setenv("CL9_BD", "/x/fake-bd")
+    assert beads.init_cmd()[0] == "/x/fake-bd"
+    _, acts = plan(repo, name="p", type="project")
+    assert any(a.kind == "run" and a.note.startswith("/x/fake-bd init") for a in acts)

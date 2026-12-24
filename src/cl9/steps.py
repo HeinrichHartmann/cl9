@@ -187,7 +187,7 @@ def beads_store(root: Path, m: Manifest) -> list[Action]:
     if git(root, "diff", "--cached", "--quiet") is None and git(root, "rev-parse", "--git-dir"):
         # bd init commits everything staged; never sweep the owner's staged work into it
         return [Action("skip", ".beads/", "staged changes in git: bd init would commit them; commit or unstage first")]
-    return [Action("run", ".beads/", " ".join(beads.INIT_CMD) + "; bd commits its config", lambda: beads.init(root))]
+    return [Action("run", ".beads/", " ".join(beads.init_cmd()) + "; bd commits its config", lambda: beads.init(root))]
 
 
 def beads_hooks(root: Path, m: Manifest) -> list[Action]:

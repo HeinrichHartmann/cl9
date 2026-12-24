@@ -158,7 +158,7 @@ def check_tasks(root: Path, m: Manifest | None) -> list[Finding]:
     out = []
     if not (root / ".beads").is_dir():
         out.append(Finding(ERROR, "tasks", "beads not initialized (.beads/ missing)", "cl9 doctor --fix"))
-    if not shutil.which("bd"):
+    if not beads.available():
         out.append(Finding(ERROR, "tasks", "`bd` not on PATH", "install beads"))
     st = beads.BeadsState.read(root)
     if st.hooks_path:

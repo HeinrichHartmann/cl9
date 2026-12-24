@@ -65,6 +65,9 @@ second tracker. Other providers stay possible through the manifest field, not bu
 | Per-harness beads settings | nobody | not installed |
 | Check | `cl9 doctor` | `.beads/` exists, `bd` on PATH, no beads git hooks (§4.3), no beads blocks in `AGENTS.md` (suggest `bd setup <recipe> --remove`), no per-harness beads settings (info) |
 
+cl9 runs bd as `$CL9_BD` (default `bd`), like `CL9_CLAUDE` for the harness: the override only
+configures the provider's executable; tests use it for the fake bd (`tests/e2e/bin/fake-bd`).
+
 ### 4.3 Git hooks: none
 **Philosophy: cl9 does not hook into git.** Agents get up to speed by *reading* history
 (`git log`, diffs, beads, the wiki), not by running code on commit, merge or checkout. Git

@@ -43,13 +43,15 @@ make install # uv tool install
 ```bash
 make test    # all tests: unit (tests/unit) and end-to-end (tests/e2e), under 30 s
 make e2e     # only the end-to-end tests (-m e2e)
+make e2e-real  # the one test against the real bd (slow, marked real_bd; not in make test)
 ```
 
 End-to-end tests run the working tree's `cl9` as a subprocess against throw-away projects, with real
-git and `bd`, a fake Claude (`tests/e2e/bin/fake-claude`) and a private tmux server. They are
-isolated only through `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE` and `CL9_BIN` (never `HOME`), and
-are skipped when `bd` or `tmux` is missing. To extend the harness, use the `sandbox` fixture
+git, a fake Claude (`tests/e2e/bin/fake-claude`), a fake bd (`tests/e2e/bin/fake-bd`) and a private
+tmux server. They are isolated only through `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE`, `CL9_BD`
+and `CL9_BIN` (never `HOME`), and are skipped when `tmux` is missing. `make e2e-real` builds the
+playground with the real `bd` (skipped without it). To extend the harness, use the `sandbox` fixture
 (`sandbox.project(...)`, `playground(sandbox)`, `old_project(sandbox)`, `sandbox.cl9(...)`, the `tmux`
 fixture) and add a stage to `tests/e2e/test_lifecycle.py`. Philosophy:
 [`adr/0007-testing-philosophy.md`](adr/0007-testing-philosophy.md); contract:
-`openspec/changes/add-e2e-test-harness/specs/e2e-harness/spec.md`.
+`openspec/specs/e2e-harness/spec.md`.

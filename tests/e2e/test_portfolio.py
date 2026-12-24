@@ -1,5 +1,7 @@
 import tomllib
 
+import pytest
+
 
 def test_declared_portfolio_exists(sandbox):
     boss = sandbox.project("boss", type="domain", upstream=True, envrc=True)
@@ -24,8 +26,16 @@ def test_playground_is_realistic(sandbox):
     p = playground(sandbox)
     out = sandbox.cl9("doctor", p, check=False).stdout
     assert "1/5 pages fail the header schema: wiki/ideas.md" in out
-    listing = sandbox.run(["bd", "list"], cwd=p).stdout
+    listing = sandbox.run([sandbox.bd, "list"], cwd=p).stdout
     assert all(title in listing for title in ISSUES)
+
+
+@pytest.mark.real_bd
+def test_playground_with_real_bd(sandbox):
+    sandbox.use_real_bd()
+    test_playground_is_realistic(sandbox)
+    p = sandbox.projects / "playground"
+    assert sandbox.git(p, "ls-files", ".beads").stdout.strip()  # bd committed its own config (tools keep their behaviour)
 
 
 def test_old_project_is_upgraded_by_doctor_fix(sandbox):

@@ -26,4 +26,8 @@ packages = ["src/cl9"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["e2e: end-to-end tests (real cl9 subprocesses, sandboxed; select with -m e2e)"]
+markers = [
+    "e2e: end-to-end tests (real cl9 subprocesses, sandboxed; select with -m e2e)",
+    "real_bd: runs the real bd (slow); excluded by default, run with make e2e-real",
+]
+addopts = "-m 'not real_bd'"

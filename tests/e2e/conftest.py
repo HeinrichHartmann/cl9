@@ -13,6 +13,7 @@ import pytest
 
 HERE = Path(__file__).parent
 FAKE_CLAUDE = HERE / "bin" / "fake-claude"
+FAKE_BD = HERE / "bin" / "fake-bd"
 DEV_CL9 = Path(sys.executable).parent / "cl9"  # the venv's editable build of the working tree
 REAL_PATHS = [Path.home() / ".cl9", Path.home() / ".claude/skills/cl9", Path.home() / ".agents/skills/cl9"]
 CLEARED = ("TMUX", "TMUX_PANE")
@@ -53,9 +54,17 @@ class Sandbox:
         self.projects.mkdir()
         env = {k: v for k, v in os.environ.items() if k not in CLEARED and not k.startswith(CLEARED_PREFIXES)}
         env.update(CL9_HOME=str(self.cl9_home), CL9_SKILL_HOME=str(self.skill_home),
-                   CL9_CLAUDE=str(FAKE_CLAUDE), CL9_BIN=str(DEV_CL9),
+                   CL9_CLAUDE=str(FAKE_CLAUDE), CL9_BIN=str(DEV_CL9), CL9_BD=str(FAKE_BD),
                    DO_NOT_TRACK="1")  # bd's own switch: without it every bd call queues a metrics file under ~/.beads
         self.env = env
+        self.bd = str(FAKE_BD)
+
+    def use_real_bd(self) -> None:
+        """For `real_bd` tests: cl9 and the helpers run the bd on PATH."""
+        if not shutil.which("bd"):
+            pytest.skip("bd not installed")
+        self.env.pop("CL9_BD")
+        self.bd = "bd"
 
     def run(self, argv, cwd: Path | None = None, check: bool = True, input: str | None = None, env: dict | None = None):
         r = subprocess.run([str(a) for a in argv], cwd=cwd, env={**self.env, **(env or {})}, input=input,
@@ -99,9 +108,7 @@ ISSUES = ["Write the onboarding guide", "Fix the flaky import", "Decide on the r
 
 
 def playground(sandbox: Sandbox) -> Path:
-    """A realistic project: valid wiki pages and one invalid, loose files, real beads issues."""
-    if not shutil.which("bd"):
-        pytest.skip("bd not installed")
+    """A realistic project: valid wiki pages and one invalid, loose files, beads issues (the sandbox's bd)."""
     p = sandbox.project("playground", type="project", upstream=True, tasks_provider="beads")
     wiki = p / "wiki"
     for rel, kind, title in (("architecture.md", "topic", "Architecture"), ("glossary.md", "topic", "Glossary"),
@@ -114,7 +121,7 @@ def playground(sandbox: Sandbox) -> Path:
     (p / "data").mkdir()
     (p / "data/sample.csv").write_text("a,b\n1,2\n")
     for title in ISSUES:
-        sandbox.run(["bd", "create", title, "-p", "2", "--json"], cwd=p)
+        sandbox.run([sandbox.bd, "create", title, "-p", "2", "--json"], cwd=p)
     sandbox.git(p, "add", "-A")
     sandbox.git(p, "commit", "-q", "-m", "playground content")
     sandbox.git(p, "push", "-q")

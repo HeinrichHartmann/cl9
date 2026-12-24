@@ -8,9 +8,10 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import env
 from .gitstate import git
 
-INIT_CMD = ["bd", "init", "--skip-agents", "--skip-hooks", "--non-interactive", "--quiet"]
+INIT_ARGS = ["init", "--skip-agents", "--skip-hooks", "--non-interactive", "--quiet"]
 HOOK_SUFFIXES = (".backup", ".old")
 
 
@@ -38,10 +39,14 @@ class BeadsState:
 
 
 def available() -> bool:
-    return shutil.which("bd") is not None
+    return shutil.which(env.bd()) is not None
+
+
+def init_cmd() -> list[str]:
+    return [env.bd(), *INIT_ARGS]
 
 
 def init(root: Path) -> None:
-    r = subprocess.run(INIT_CMD, cwd=root, check=False, capture_output=True, text=True)
+    r = subprocess.run(init_cmd(), cwd=root, check=False, capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(f"bd init failed: {(r.stderr or r.stdout).strip()}")
