@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 
-from . import __version__
+from . import __version__, env
 
 NAME = "cl9"
 
@@ -43,7 +43,7 @@ def installed_version(path: Path) -> str | None:
 
 
 def install(home: Path | None = None) -> list[str]:
-    p = Paths(home or Path.home())
+    p = Paths(home or env.skill_home())
     done = []
     p.agents.mkdir(parents=True, exist_ok=True)
     (p.agents / "SKILL.md").write_text(rendered())
@@ -64,7 +64,7 @@ def install(home: Path | None = None) -> list[str]:
 
 def status(home: Path | None = None) -> tuple[str, str]:
     """(severity, message) for doctor."""
-    p = Paths(home or Path.home())
+    p = Paths(home or env.skill_home())
     v = installed_version(p.agents)
     if v is None:
         return "warn", f"skill not installed in {p.agents}"

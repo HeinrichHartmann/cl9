@@ -213,3 +213,29 @@ def test_bd_init_skipped_when_index_has_staged_changes(repo):
     subprocess.run(["git", "-C", str(repo), "add", "x.txt"], check=True)
     _, acts = plan(repo, name="demo", type="research")
     assert any(a.path == ".beads/" and a.kind == "skip" and "staged" in a.note for a in acts)
+
+
+def test_env_defaults_and_overrides(monkeypatch, tmp_path):
+    from cl9 import env
+    for v in ("CL9_HOME", "CL9_SKILL_HOME", "CL9_CLAUDE", "CL9_BIN"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert env.home() == tmp_path / ".cl9" and env.skill_home() == tmp_path
+    assert env.claude_cmd(["claude", "--resume", "x"]) == ["claude", "--resume", "x"]
+    assert env.cl9_bin() == "cl9"
+    monkeypatch.setenv("CL9_HOME", str(tmp_path / "h"))
+    monkeypatch.setenv("CL9_SKILL_HOME", str(tmp_path / "s"))
+    monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
+    monkeypatch.setenv("CL9_BIN", "/x/cl9")
+    assert env.home() == tmp_path / "h" and env.skill_home() == tmp_path / "s"
+    assert env.claude_cmd(["claude", "--resume", "x"]) == ["/x/fake", "--resume", "x"]
+    assert env.cl9_bin() == "/x/cl9"
+
+
+def test_skill_install_follows_skill_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("CL9_SKILL_HOME", str(tmp_path / "s"))
+    r = CliRunner().invoke(main, ["skill", "install"])
+    assert r.exit_code == 0, r.output
+    assert (tmp_path / "s/.agents/skills/cl9/SKILL.md").is_file()
+    assert (tmp_path / "s/.claude/skills/cl9").is_symlink()
+    assert not (tmp_path / "home/.agents").exists()
