@@ -27,11 +27,17 @@ Observations that shape it:
 ### 1. Project index: `~/.cl9/index.toml`
 A small file listing known projects, nothing more:
 ```toml
+next_id = 19
 [[project]]
+id = 7
 path = "/Users/hhartmann/Projects/Math"
 registered = 2026-12-24T09:21:34+01:00
 # removed = 2027-…   tombstone when the folder or manifest is gone
 ```
+- **Identity:** a numeric `id`, assigned by the index on registration, increasing, never reused
+  (tombstoned ids stay taken), plus the manifest `name`, unique across the index (checked by
+  `global doctor`), matched case-insensitively with the folder name as alias. Ids are short to type
+  (`cl9 global run 3 7 -- …`); names are what humans and agents read.
 - Facts about a project stay in its manifest; the index only answers "which folders are projects".
 - `init` registers; `doctor` checks the project is registered; `doctor --fix` registers it.
 - Index-wide maintenance (`cl9 index prune`, tombstoning, rescans) is a global command and comes later.
@@ -64,7 +70,7 @@ on request).
 cl9 owns the **transport**, not the message: it does not know what a briefing is.
 Replies stay where they are written; cl9 stores no copies.
 
-- `cl9 global msg send "<text>" [--to <project>…] --yes`: shows the targets (active projects with
+- `cl9 global msg send [sel] "<text>" --yes`: shows the targets (active projects with
   a running master session), sends the owner's text unchanged plus one fixed instruction: write your
   reply to **`.cl9/replies/<msg-id>.md` in your own project**, with a YAML header (`project`,
   `msg`, `date`, `status: done|partial|declined`). Skipped (busy/blocked) panes are reported.
@@ -81,11 +87,32 @@ Replies stay where they are written; cl9 stores no copies.
 - Files first because every harness can write a file; an MCP endpoint can replace the transport
   later without changing the contract (path + header).
 
-### 6. Command layout: project-local vs. `cl9 global`
+### 6. Selecting projects (Kubernetes conventions)
+Every `cl9 global` command takes the same selection, modelled on `kubectl`:
+- **Positional** ids or names: `cl9 global ls 3 Math 'Signals*'` (globs allowed).
+- **Label selector** `-l` / `--selector`, kubectl syntax: `key=value`, `key!=value`,
+  `key in (a,b)`, `key notin (a,b)`, `key` (exists), `!key` (absent), comma = AND.
+  Built-in labels from the manifest: `type`, `parent`, `name`; own labels in `[labels]` of the
+  manifest (e.g. `client = "eg-levern"`, `public = "true"`).
+- **Field selector** `--field-selector` for live state: `state=active|inactive`,
+  `status=idle|working|blocked|ended` (master session, ADR 0006).
+- `--all` for every registered project; the default is active projects.
+- Every command prints the resolved targets (id, name) before acting.
+
+### 7. Acting on projects: `global doctor`, `global run`
+- `cl9 global doctor [sel] [--fix --yes]`: check, or migrate and repair, each selected project
+  ("upgrade all cl9 instances"); mirrors the project-local `doctor --fix`.
+- `cl9 global run [sel] [--yes] -- <cmd>`: run a shell command in each project, inside its
+  environment (`direnv exec <folder>` when there is an `.envrc`), one at a time, output and exit
+  code per project. Stewardship rules: skip projects whose master agent is `working` (status hook)
+  unless `--force`; show the plan and require `--yes`; stop at the first failure unless
+  `--keep-going`; conflicts are reported, never resolved (e.g. `git rebase --abort`).
+
+### 8. Command layout: project-local vs. `cl9 global`
 - `cl9 <cmd>` acts on the current project only: `init`, `doctor [--fix]`, `activate`, `deactivate`,
   `msg reply|ls` (receiver side), `skill`.
-- `cl9 global <cmd>` acts across the index: `ls [--check]` (moves from `cl9 ls`), `restore`,
-  `msg send|status|collect` (sender side), and later `index prune`.
+- `cl9 global <cmd>` acts across the index: `ls`, `doctor [--fix]`, `run`, `restore`,
+  `msg send|status|collect` (sender side), and later `index prune`; all take the selection of §6.
 - Rule: a command that reaches into other projects lives under `global`.
 
 ## Consequences

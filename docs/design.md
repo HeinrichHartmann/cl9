@@ -222,7 +222,12 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
   global state is the message record `~/.cl9/msgs/<msg-id>.toml`. cl9 owns the transport, not the
   meaning (briefings, digests are built on top).
 - Command layout: `cl9 <cmd>` is project-local; `cl9 global <cmd>` works across the index
-  (`ls` moves there).
+  (`ls`, `doctor`, `run`, `restore`, `msg`).
+- Identity: numeric id from the index (never reused) + unique manifest `name`.
+- Selection, kubectl style: positional ids/names/globs, `-l` label selector (`type`, `parent`,
+  `name` + manifest `[labels]`), `--field-selector` for live state, `--all`.
+- `cl9 global run [sel] -- <cmd>`: stewardship commands inside each project's environment;
+  skips projects whose master agent is working.
 - `spaces.toml` fields move into manifests (`[screen]`), then it is retired.
 
 Only master sessions are long-lived and restored; sub-agents are short-lived. Anything that changes
