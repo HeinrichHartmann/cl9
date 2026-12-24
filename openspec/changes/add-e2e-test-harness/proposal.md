@@ -26,7 +26,9 @@ without spawning real Claude sessions.
   the index exists: "all projects" and a project's children come from the index only.
 - **Changed: `cl9 init` is non-intrusive.** It creates what is missing from templates (`.cl9/`,
   manifest, wiki skeleton, beads, brief, `CLAUDE.md` link, `.gitignore`) and registers the project;
-  it never changes a file or tool state that already exists, and refuses on an initialised project
+  it never changes a file or tool state that already exists, except two supported mutations
+  (append `.cl9/` to an existing `.gitignore`; add the cl9 pointer section to an existing
+  `AGENTS.md`, and to `CLAUDE.md` when that is a separate file), and refuses on an initialised project
   (manifest present). Bringing existing content in line is `cl9 doctor --fix`'s job, including
   registering an unregistered project.
 - **BREAKING (pre-release), no backward compatibility:** remove `CL9_ROOT` and every folder scan.

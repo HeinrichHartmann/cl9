@@ -70,7 +70,9 @@ Claude command line (resume commands, later `start`) substitutes `CL9_CLAUDE` fo
 **`CL9_HOME` and the index.** The index (`index.toml`: `next_id` + `[[project]] id, path, registered`) is read and
 written by one module, atomically (temp file + rename, guarded by a lock file for concurrent
 `init`); paths are stored resolved (`Path.resolve()`), so symlinked spellings map to one
-entry. `init` creates only what is missing (never modifies existing files or tool state), refuses
+entry. `init` creates only what is missing and never modifies existing files or tool state, except
+the two supported mutations (append `.cl9/` to `.gitignore`, add the pointer section to
+`AGENTS.md`/separate `CLAUDE.md`); it refuses
 when a manifest exists, and registers; `doctor --fix` registers an unregistered manifest; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and
 children from the index only. `CL9_ROOT` and folder scans are removed; no backward compatibility:
 the owner re-runs `cl9 init` once on existing projects to register them.

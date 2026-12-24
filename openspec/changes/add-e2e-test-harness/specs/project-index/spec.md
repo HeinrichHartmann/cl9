@@ -27,11 +27,17 @@ Registering again, by any spelling of the path, SHALL keep its id.
 ### Requirement: Init creates what is missing and changes nothing that exists
 `cl9 init` SHALL create, from templates, only what is missing (`.cl9/` with manifest and generated
 `.cl9/AGENTS.md`, wiki skeleton, beads tracker, `AGENTS.md`, `CLAUDE.md` link, `.gitignore`) and
-register the project. It MUST NOT modify, replace or remove any existing file, wiki page or tracker.
+register the project. It MUST NOT modify, replace or remove any existing file, wiki page or
+tracker, except the supported mutations: appending `.cl9/` to an existing `.gitignore`, and adding
+the cl9 pointer section to an existing `AGENTS.md` (and `CLAUDE.md` when it is a separate file).
 
 #### Scenario: Existing content is left alone
 - **WHEN** `cl9 init` runs in a folder that already has a wiki, a beads tracker, an `AGENTS.md` and a `.gitignore`
-- **THEN** those are byte-identical afterwards, the project is registered, and `cl9 doctor` reports what still needs `doctor --fix` (e.g. the missing pointer line, the missing `.cl9/` ignore line)
+- **THEN** the wiki and tracker are byte-identical afterwards, `.gitignore` and `AGENTS.md` differ only by the appended `.cl9/` line and the added pointer section, and the project is registered
+
+#### Scenario: Supported mutations are idempotent
+- **WHEN** `.gitignore` already ignores `.cl9/` and `AGENTS.md` already has the pointer section
+- **THEN** `cl9 init` leaves both byte-identical
 
 #### Scenario: Missing pieces are created
 - **WHEN** `cl9 init` runs in an empty folder
