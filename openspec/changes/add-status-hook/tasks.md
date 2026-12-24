@@ -1,0 +1,14 @@
+## 1. Hook
+- [ ] 1.1 `src/cl9/hooks/status.sh` (event map, sed extraction, write-on-change, atomic); package data
+- [ ] 1.2 unit tests: each event, unknown event, unchanged state writes nothing
+
+## 2. Install
+- [ ] 2.1 step: install script, merge `settings.local.json` (keep other entries; refuse malformed); used by `init` and `doctor --fix`
+- [ ] 2.2 doctor check: script differs / missing, entries missing
+
+## 3. info
+- [ ] 3.1 read the master's status file; `info` text and `--json` `master`
+
+## 4. e2e and docs
+- [ ] 4.1 e2e: init a project, fake Claude runs a prompt, `cl9 info --json` shows idle; settings kept
+- [ ] 4.2 ADR 0006 implementation status, design.md, skill text; `make test`; `openspec validate add-status-hook --strict`
