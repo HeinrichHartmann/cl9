@@ -144,6 +144,29 @@ def wiki_list(root: Path) -> list[dict]:
     return pages
 
 
+def wiki_all(root: Path) -> list[dict]:
+    """Every page with its link-resolved Markdown and backlinks, so the UI can swipe without requests."""
+    wdir = root / "wiki"
+    files = _wiki_files(wdir) if wdir.is_dir() else []
+    by = _wiki_index(files)
+    parsed = {rel: _parse(wdir, rel) for rel in files}
+    back: dict[str, list[dict]] = {rel: [] for rel in files}
+    for rel, (_, body, title) in parsed.items():
+        for hit in {_resolve(by, m.group(1)) for m in WIKILINK.finditer(body)}:
+            if hit and hit != rel:
+                back[hit].append({"slug": rel[:-3], "title": title})
+
+    def link(m: re.Match) -> str:
+        hit = _resolve(by, m.group(1))
+        text = (m.group(2) or m.group(1)).strip()
+        return f"[{text}](#/wiki/{hit[:-3]})" if hit else f"[{text}](#missing)"
+
+    return [{"slug": rel[:-3], "rel": rel, "title": title, "type": str(fm.get("type") or ""),
+             "tags": _strs(fm.get("tags")), "created": _day(fm.get("created")), "updated": _day(fm.get("updated")),
+             "markdown": WIKILINK.sub(link, body), "backlinks": back[rel]}
+            for rel, (fm, body, title) in parsed.items()]
+
+
 def wiki_page(root: Path, target: str) -> dict:
     """One page; [[wikilinks]] become `#/wiki/<slug>` Markdown links (missing ones `#missing`)."""
     wdir = root / "wiki"
@@ -263,7 +286,7 @@ def make_handler(root: Path, project: str) -> type[BaseHTTPRequestHandler]:
                     case ["api", "tasks", tid]:
                         self._json(task(root, tid))
                     case ["api", "wiki"]:
-                        self._json(wiki_list(root))
+                        self._json(wiki_all(root))
                     case ["api", "wiki", *rest] if rest:
                         self._json(wiki_page(root, "/".join(rest)))
                     case ["api", "slides"]:

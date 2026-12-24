@@ -35,6 +35,16 @@ def test_wiki_links_and_backlinks(tmp_path: Path):
     assert ui.wiki_page(tmp_path, "alpha")["backlinks"] == [{"slug": "index", "title": "Home"}]
 
 
+def test_wiki_all_has_content_and_backlinks(tmp_path: Path):
+    w = tmp_path / "wiki"
+    w.mkdir()
+    (w / "index.md").write_text("---\ntitle: Home\n---\nSee [[other]].\n")
+    (w / "other.md").write_text("# Other\n")
+    pages = {p["slug"]: p for p in ui.wiki_all(tmp_path)}
+    assert "(#/wiki/other)" in pages["index"]["markdown"]
+    assert pages["other"]["backlinks"] == [{"slug": "index", "title": "Home"}]
+
+
 def test_tasks_uses_cl9_bd_and_flags_ready(tmp_path: Path, monkeypatch):
     fake = tmp_path / "bd"
     issues = [{"id": "x-1", "status": "open"}, {"id": "x-2", "status": "open"}]

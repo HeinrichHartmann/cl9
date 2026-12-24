@@ -50,8 +50,12 @@ main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 40px); max-width: 1
 .pos { color: var(--dim); font-size: 13px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; max-width: 820px; margin: 0 auto;
   transition: transform .12s ease-out, opacity .12s; touch-action: pan-y; overflow-wrap: anywhere; }
-.card.out-left { transform: translateX(-110%) rotate(-6deg) !important; opacity: 0; }
-.card.out-right { transform: translateX(110%) rotate(6deg) !important; opacity: 0; }
+.card.in-right { animation: in-right .14s ease-out; }
+.card.in-left { animation: in-left .14s ease-out; }
+@keyframes in-right { from { transform: translateX(40%); opacity: .3; } }
+@keyframes in-left { from { transform: translateX(-40%); opacity: .3; } }
+.loading { color: var(--dim); font-size: 13px; padding: 12px 0; animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: .35; } to { opacity: .8; } }
 .card h2 { margin: 6px 0; font-size: 20px; line-height: 1.25; }
 .card h4 { margin: 18px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
 .dep { display: block; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
