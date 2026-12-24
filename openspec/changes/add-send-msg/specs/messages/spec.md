@@ -1,11 +1,19 @@
 ## ADDED Requirements
 
 ### Requirement: send delivers text to the master session
-`cl9 send "<text>"` SHALL refuse empty text, strip trailing newlines, append one space and the
+`cl9 send "<text>"` SHALL refuse empty text, strip trailing whitespace, refuse a msg id whose `.sent` already exists (nothing sent), append one space and the
 exact clause ``(reply with `cl9 msg reply <msg-id>`)`` to the last line, deliver the result through
 the project's screen-manager adapter, record `.cl9/msgs/<msg-id>.sent` (header `msg`, `date`; body
 the text) and print the msg id. Multi-line text arrives as several lines; only the last carries the
 clause.
+
+#### Scenario: Failure before the pane is reached
+- **WHEN** delivery fails before anything reached the pane
+- **THEN** the `.sent` file is removed
+
+#### Scenario: Failure after the paste
+- **WHEN** the paste succeeded but a later step failed
+- **THEN** `.sent` is kept and the error reports "delivery uncertain"
 
 #### Scenario: Two-line text gets one reply
 - **WHEN** `cl9 send` delivers a two-line text to the fake

@@ -27,6 +27,8 @@ cl9 doctor [PATH] [-v] [--strict] [--fix [--yes]]              # compliance chec
 cl9 info [--json]                                              # this project: id, name, type, labels, standard, path, master state
 cl9 activate | deactivate                                      # set label status=active|inactive in this project
 cl9 start                                                      # start the master session in the screen manager (active projects only; never sends input)
+cl9 send [--force] "<text>"                                    # type text + a reply instruction into the master session (refused while it is working/blocked); prints the msg id
+cl9 msg ls|show <id> [--json]                                  # messages sent to this project and their replies; `msg reply <id> [-f FILE] [--status done|partial|declined]` writes one
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
 cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)

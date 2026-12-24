@@ -18,7 +18,7 @@ FAKE_BD = HERE / "bin" / "fake-bd"
 FAKE_HC = HERE / "bin" / "fake-hc"  # always fails: no test reaches a real Herdr
 DEV_CL9 = Path(sys.executable).parent / "cl9"  # the venv's editable build of the working tree
 REAL_PATHS = [Path.home() / ".cl9", Path.home() / ".claude/skills/cl9", Path.home() / ".agents/skills/cl9"]
-CLEARED = ("TMUX", "TMUX_PANE")
+CLEARED = ("TMUX", "TMUX_PANE", "CL9_MSG_ID")
 CLEARED_PREFIXES = ("CLAUDE_", "HERDR_")
 
 
@@ -72,7 +72,10 @@ class Sandbox:
         self.bd = "bd"
 
     def run(self, argv, cwd: Path | None = None, check: bool = True, input: str | None = None, env: dict | None = None):
-        r = subprocess.run([str(a) for a in argv], cwd=cwd, env={**self.env, **(env or {})}, input=input,
+        full = {**self.env, **(env or {})}
+        # send types into panes: never without the private tmux server and the failing herdr stub
+        assert full.get("CL9_TMUX", "").startswith("cl9-test-") and full.get("CL9_HC") == str(FAKE_HC), "unsafe sandbox env"
+        r = subprocess.run([str(a) for a in argv], cwd=cwd, env=full, input=input,
                            capture_output=True, text=True, check=False)
         if check and r.returncode != 0:
             raise AssertionError(f"{argv} exited {r.returncode}\n{r.stdout}\n{r.stderr}")

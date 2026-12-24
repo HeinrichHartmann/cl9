@@ -108,7 +108,8 @@ login prompts. `broadcast` only reports skips.
 ### 5. Messages: send, show, reply (content-agnostic)
 cl9 owns the **transport**, not the message: it does not know what a briefing is.
 - `cl9 send "<text>"` (usually via `cl9 broadcast send …`): delivers the owner's text unchanged to
-  the master session, plus one fixed line: "reply with `cl9 msg reply <msg-id>`". `broadcast`
+  the master session, with the clause "(reply with `cl9 msg reply <msg-id>`)" appended to its last
+  line. `broadcast`
   passes one shared msg id to all targets (`CL9_MSG_ID`); alone, `send` creates one.
 - Each project records what it was sent: `.cl9/msgs/<msg-id>.sent` (text, time). The reply goes to
   `.cl9/msgs/<msg-id>.reply.md` with a YAML header (`project`, `msg`, `date`,
@@ -164,4 +165,5 @@ cross-project task routing, MCP transport.
 ## Implementation status (2026-12-24)
 - **Built (§1, §4, §6, §7 mostly):** index `$CL9_HOME/index.toml` with uuid/id/path; parent links with `parent_uuid`; `doctor` unregistered/moved/copied; manifest `[labels]`; `cl9 info`, `cl9 run`, `cl9 broadcast` (ids, `-l key=value`, confirmation for changing commands, `--keep-going`, `--json`; options before ids), `cl9 global ls`; `cl9 global doctor [--fix --yes]` (§7: tombstones, index backup); §2 `cl9 activate`/`deactivate` (set the `status` label). OpenSpec: `project-index`, `global-doctor`, `broadcast`, `project-labels`.
 - **Planned:** `[screen]` fields and retiring spaces.toml (OpenSpec change `add-screen-config`).
-- **Not built:** §3 screen-manager adapters, `cl9 start`, §5 `send`/`msg`, `cl9 global prune`, `cl9 label`.
+- **Built:** §3 adapters (tmux, herdr) with `start` and `send`; §5 `cl9 send`, `cl9 msg reply/ls/show` (OpenSpec `messages`).
+- **Not built:** `cl9 global prune`, `cl9 label`.

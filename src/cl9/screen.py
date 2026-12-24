@@ -1,5 +1,5 @@
-"""Screen-manager adapters (add-start): each is a thin CLI wrapper with `running(m)` and `start(m, root)`.
-Argv builders are separate so tests can assert them; nothing here ever sends input to a session."""
+"""Screen-manager adapters: each is a thin CLI wrapper with `running(m)`, `start(m, root)` (add-start) and
+`send(m, text)` (add-send-msg). Argv builders are separate so tests can assert them. Only `send` types into a session."""
 
 from __future__ import annotations
 
@@ -12,12 +12,14 @@ from .manifest import Manifest
 
 
 class ScreenError(Exception):
-    pass
+    def __init__(self, msg: str, reached: bool = False):
+        super().__init__(msg)
+        self.reached = reached  # the text may already have reached the pane
 
 
-def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+def _run(argv: list[str], input: str | None = None) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(argv, capture_output=True, text=True, check=False)
+        return subprocess.run(argv, capture_output=True, text=True, check=False, input=input)
     except OSError as e:
         raise ScreenError(f"cannot run {argv[0]}: {e}") from None
 
@@ -44,6 +46,18 @@ class Tmux:
         r = _run(self.start_argv(m, root))
         if r.returncode != 0:
             raise ScreenError(f"tmux new-session failed: {r.stderr.strip()}")
+
+    def send_argvs(self, m: Manifest) -> list[list[str]]:
+        """load-buffer (text on stdin), paste as one bracketed paste and delete the buffer, then Enter."""
+        buf, target = self.session(m), "=" + self.session(m) + ":"  # exact session, its current pane
+        return [self.argv("load-buffer", "-b", buf, "-"), self.argv("paste-buffer", "-b", buf, "-p", "-d", "-t", target),
+                self.argv("send-keys", "-t", target, "Enter")]
+
+    def send(self, m: Manifest, text: str) -> None:
+        for i, argv in enumerate(self.send_argvs(m)):
+            r = _run(argv, text if i == 0 else None)
+            if r.returncode != 0:
+                raise ScreenError(f"tmux send step {i + 1} of 3 failed: {r.stderr.strip()}", reached=i >= 2)
 
 
 class Herdr:
@@ -76,6 +90,15 @@ class Herdr:
         r = _run(self.start_argv(m, root))
         if r.returncode != 0:
             raise ScreenError(f"hc run failed: {r.stderr.strip()}")
+
+    def send_argv(self, m: Manifest, text: str) -> list[str]:
+        return [env.hc(), "send", f"cl9-{m.id}", text]
+
+    def send(self, m: Manifest, text: str) -> None:
+        """`hc send` pastes the text and presses enter itself."""
+        r = _run(self.send_argv(m, text))
+        if r.returncode != 0:
+            raise ScreenError(f"hc send failed: {r.stderr.strip()}")
 
 
 def adapter(m: Manifest) -> Tmux | Herdr | None:

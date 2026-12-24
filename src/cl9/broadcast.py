@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -12,16 +13,22 @@ from pathlib import Path
 
 import click
 
-from . import env, projects
+from . import env, msgs, projects
 from .manifest import STANDARD, Manifest
 
-# command -> flags that make it change something; commands not listed are changing
-READ_ONLY = {"info": set(), "doctor": {"--fix"}}
-JSON = {"info", "doctor"}  # commands with --json
+# command words -> flags that make it change something; commands not listed are changing
+READ_ONLY = {("info",): set(), ("doctor",): {"--fix"}, ("msg", "ls"): set(), ("msg", "show"): set()}
+JSON = {("info",), ("doctor",), ("msg", "ls"), ("msg", "show")}  # commands with --json
 
 
-def read_only(cmd: str, args: list[str]) -> bool:
-    return cmd in READ_ONLY and not READ_ONLY[cmd] & set(args)
+def table_key(words: list[str]) -> tuple[str, ...]:
+    """The table key: the first two words when that pair is listed, else the first word."""
+    return tuple(words[:2]) if tuple(words[:2]) in READ_ONLY else tuple(words[:1])
+
+
+def read_only(words: list[str]) -> bool:
+    k = table_key(words)
+    return k in READ_ONLY and not READ_ONLY[k] & set(words[len(k):])
 
 
 @dataclass
@@ -57,9 +64,9 @@ def select(ids: list[int], label: tuple[str, str] | None) -> list[Target]:
     return out
 
 
-def run_one(argv: list[str], root: str, merge: bool) -> subprocess.Popen[str]:
+def run_one(argv: list[str], root: str, merge: bool, extra_env: dict[str, str]) -> subprocess.Popen[str]:
     """The child cl9: project as cwd, stdin /dev/null; stderr merged into stdout unless `merge` is false."""
-    return subprocess.Popen(argv, cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    return subprocess.Popen(argv, cwd=root, env={**os.environ, **extra_env}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT if merge else None, text=True)
 
 
@@ -79,7 +86,7 @@ def broadcast(selector: str | None, yes: bool, keep_going: bool, as_json: bool, 
     cmd, args = rest[0], rest[1:]
     if cmd == "broadcast":
         raise click.ClickException("broadcast cannot run broadcast")
-    if as_json and cmd not in JSON:
+    if as_json and table_key(rest) not in JSON:
         raise click.ClickException(f"`{cmd}` has no --json")
     label = None
     if selector:
@@ -87,12 +94,15 @@ def broadcast(selector: str | None, yes: bool, keep_going: bool, as_json: bool, 
         if not sep:
             raise click.UsageError("-l expects key=value")
         label = (key, value)
-    ro = read_only(cmd, args)
+    ro = read_only(rest)
     if as_json and not ro and not yes:
         raise click.ClickException("--json with a changing command requires --yes")
     targets = select(ids, label)
     say = lambda s="": click.echo(s, err=as_json)
+    child_env = {"CL9_MSG_ID": msgs.new_id()} if cmd == "send" else {}  # one id for all targets
     say(f"cl9 {shlex.join([cmd, *args])}  on {len(targets)} projects:")
+    if child_env:
+        say(f"msg id: {child_env['CL9_MSG_ID']}")
     for t in targets:
         say(f"  {t.id:<4} {t.name}")
     if not ro and not yes:
@@ -108,7 +118,7 @@ def broadcast(selector: str | None, yes: bool, keep_going: bool, as_json: bool, 
             t.state = "not run"
         else:
             argv = env.project_argv(Path(t.path), [*env.cl9_bin(), cmd, *args, *(['--json'] if as_json else [])])
-            proc = run_one(argv, t.path, merge=not as_json)
+            proc = run_one(argv, t.path, not as_json, child_env)
             lines = []
             assert proc.stdout is not None  # stdout=PIPE
             for line in proc.stdout:
