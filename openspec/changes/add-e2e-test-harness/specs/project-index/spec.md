@@ -34,14 +34,17 @@ adds no removal command; removal is later `cl9 global` maintenance.)
 ### Requirement: Init creates what is missing and changes nothing that exists
 `cl9 init` SHALL create, from templates, only what is missing (`.cl9/` with manifest and generated
 `.cl9/AGENTS.md`, wiki skeleton, beads tracker, `AGENTS.md`, `CLAUDE.md` link, `.gitignore`) and
-register the project. It MUST NOT modify, replace or remove any existing file, wiki page or tracker,
-except the supported mutations: appending `.cl9/` to an existing `.gitignore`, and adding the cl9
-pointer section to an existing `AGENTS.md` (and `CLAUDE.md` when it is a separate file). Tools cl9
-runs keep their own behaviour (e.g. `bd init` commits its config); cl9 does not prevent or undo it.
+register the project. It MUST NOT modify, replace or remove any existing file, wiki page or
+tracker, apart from the supported mutations below.
 
 #### Scenario: Existing content is left alone
 - **WHEN** `cl9 init` runs in a folder that already has a wiki, a beads tracker, an `AGENTS.md` and a `.gitignore`
 - **THEN** the wiki and tracker are byte-identical afterwards, `.gitignore` and `AGENTS.md` differ only by the appended `.cl9/` line and the added pointer section, and the project is registered
+
+### Requirement: Init's supported mutations
+The only changes `cl9 init` SHALL make to existing files are: appending `.cl9/` to `.gitignore`, and
+adding the cl9 pointer section to `AGENTS.md` (and `CLAUDE.md` when it is a separate file). Both
+SHALL be idempotent.
 
 #### Scenario: Supported mutations are idempotent
 - **WHEN** `.gitignore` already ignores `.cl9/` and `AGENTS.md` already has the pointer section
