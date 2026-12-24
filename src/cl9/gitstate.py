@@ -38,7 +38,7 @@ class GitState:
         """Why `doctor --fix --yes` must refuse (ADR 0008): not a git repo, or uncommitted/untracked files."""
         if git(root, "rev-parse", "--is-inside-work-tree") != "true":
             return "not a git repo: git is the safety net for --fix --yes; run `git init` and commit first"
-        if git(root, "status", "--porcelain"):
+        if git(root, "status", "--porcelain", "--", ".", ":!.cl9"):  # .cl9/ is never committed
             return "git working tree is not clean: commit or stash first, so changes can be reviewed with `git diff`"
         return None
 

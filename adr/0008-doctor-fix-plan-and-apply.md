@@ -27,7 +27,7 @@ not a transactional engine.
 ## Implementation status (2026-12-24)
 - **Built:** plan / `--yes`, `init --dry-run`, stop at first failure.
 - **Built:** `doctor --fix --yes` refuses (before any change, migrations included) when the git tree has
-  uncommitted changes or untracked non-ignored files, or when the folder is not a git repo; plan-only
+  uncommitted changes or untracked non-ignored files (`.cl9/` is excluded: it is never committed), or when the folder is not a git repo; the check runs only right before applying, and only when there are actions ("nothing to fix" on a dirty tree succeeds); plan-only
   `--fix` still prints the plan; under `broadcast` it is that project's failure. `init` is not subject to
   the check (it runs on fresh folders). Backups are reduced to the manifest, copied to
   `.cl9/local/backups/<ts>/` before a rewrite; no other file backups, no saved git-config values (the plan

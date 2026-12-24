@@ -57,7 +57,11 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
     assert "1 boss| result:" in r.stdout  # doctor is never skipped
     assert re.search(r"3 playground\| .*ideas\.md", r.stdout)  # doctor ran in the later projects too
     assert "2 kid| result:" in r.stdout
-    sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix", "--yes", check=False)
+    for p in (boss, kid, sandbox.projects / "playground"):
+        sandbox.git(p, "add", "-A")
+        sandbox.git(p, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".cl9")  # never committed
+        sandbox.git(p, "commit", "-q", "--allow-empty", "-m", "before doctor --fix")
+    sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix", "--yes")
     assert "standard = 2" in m.read_text()
     kid_manifest = kid / ".cl9/project.toml"
     kid_manifest.unlink()

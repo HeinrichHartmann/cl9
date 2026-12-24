@@ -158,7 +158,7 @@ def test_fix_undoes_beads_hooks(repo):
     assert bdir is None
 
 
-def test_fix_works_without_git(tmp_path):
+def test_execute_works_without_git(tmp_path):  # the engine only; the CLI refuses --yes without git
     d = tmp_path / "plain"
     d.mkdir()
     init(d)
@@ -179,6 +179,7 @@ def commit_all(d):
     git = ["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@t.invalid"]
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".cl9"], check=True)  # never committed
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
 
 
@@ -307,13 +308,26 @@ def test_fix_yes_refuses_unclean_or_non_git(tmp_path, repo):
 
 def test_manifest_is_backed_up_before_rewrite(repo):
     init(repo)
-    m = Manifest.load(repo)
-    m.id = 99
     mf = repo / ".cl9/project.toml"
+    m = Manifest.load(repo)
+    m.id = 99  # mismatched with the index: the plan rewrites the manifest
+    m.save(repo)
     before = mf.read_text()
-    from cl9.actions import Action
-    bdir = execute(repo, [Action("rewrite", ".cl9/project.toml", "t", lambda: m.save(repo), [mf])])
+    bdir = execute(repo, steps.plan(repo, Manifest.load(repo), steps.FIX_STEPS))
     assert bdir is not None and (bdir / ".cl9/project.toml").read_text() == before
+    assert mf.read_text() != before
+
+
+def test_fix_yes_ignores_cl9_dir_and_nothing_to_fix_succeeds(repo):
+    init(repo)
+    commit_all(repo)
+    (repo / ".cl9/local").mkdir(parents=True, exist_ok=True)
+    (repo / ".cl9/local/scratch.txt").write_text("x")  # untracked, never committed
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
+    assert "not clean" not in r.output, r.output
+    (repo / "junk.txt").write_text("x")  # dirty tree but nothing to fix: still fine
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
+    assert "not clean" not in r.output and "nothing to fix" in r.output, r.output
 
 
 def test_skill_install_openspec_layout(tmp_path):
