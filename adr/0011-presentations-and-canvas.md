@@ -59,6 +59,9 @@ presentations live and how they are labelled removes that mismatch.
 - The **overview** (board meeting) steps through every project's status presentation in that UI.
 - Refresh: `cl9 broadcast send "Update your status presentation in .cl9/status/"`;
   `cl9 broadcast msg show <id>` tracks who answered.
+- Collected data stays where the send/collect flow puts it: in each project's `.cl9/` (the
+  status presentation and the `msg` reply). A collecting master agent reads it from there; nothing
+  is copied into a central store (ADR 0005 §5).
 
 ## Open decision
 - **UI runtime.** (a) Slidev, i.e. a Node dependency started by `cl9 canvas`; keeps the component
