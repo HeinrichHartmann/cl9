@@ -1,0 +1,16 @@
+## 1. Hook
+- [ ] 1.1 status.sh: master-only; line-match `[master] session`; write `.cl9/master.pid` (session, pid, terminal, state, since); keep a live other pid's file, warn on SessionStart
+- [ ] 1.2 Fake Claude: export a terminal id in tests, accept `--session-id`, pass SessionStart stdout
+
+## 2. Commands
+- [ ] 2.1 running check `master_pid(root)` (pid alive + command name); unit tests incl. pid reuse
+- [ ] 2.2 start: running check; fresh start with `--session-id` and one manifest write; drop CL9_MASTER and pointer
+- [ ] 2.3 adapters: `send(terminal, text)` for tmux and herdr; drop `running()` by name
+- [ ] 2.4 send/msg guard via running check and `master.pid` terminal
+- [ ] 2.5 info (text + json); doctor deletes `.cl9/sessions/`, drops pointer sync
+- [ ] 2.6 ui: master state from the running check
+
+## 3. Tests
+- [ ] 3.1 e2e: master started by hand in a private-tmux pane is found by start (no-op) and send (delivers)
+- [ ] 3.2 e2e: duplicate instance keeps the first pid; stale file taken over; non-master session writes nothing
+- [ ] 3.3 `make test` + `make lint` green

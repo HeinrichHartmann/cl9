@@ -2,7 +2,7 @@
 
 ### Requirement: start only acts on active projects
 `cl9 start` SHALL exit 0 without starting anything, printing the reason, when the project's
-`status` label is not `active`, and when the resolver reports the master running (printing its
+`status` label is not `active`, and when the running check reports the master running (printing its
 terminal). Otherwise it SHALL start `Manifest.launch_argv(root)` through the adapter of
 `[screen] manager` and print what it started. It is a changing command under `broadcast`.
 
@@ -11,7 +11,7 @@ terminal). Otherwise it SHALL start `Manifest.launch_argv(root)` through the ada
 - **THEN** nothing is started and it says the project is not active
 
 #### Scenario: Master started by hand
-- **WHEN** the master session runs in a pane cl9 did not create and holds the lock
+- **WHEN** the master session runs in a pane cl9 did not create and holds `master.pid`
 - **THEN** `cl9 start` starts nothing and names that pane
 
 #### Scenario: Reboot restore
@@ -28,8 +28,7 @@ Each adapter SHALL implement `start(m, root)` and `send(terminal, text)`. A miss
 
 ### Requirement: tmux adapter
 The tmux adapter SHALL use the server named by `$CL9_TMUX` (`tmux -L`), or the default server when
-unset: start = `new-session -d -s cl9-<id> -c <root> -- <argv>`; send targets the pane id from the
-lock.
+unset: start = `new-session -d -s cl9-<id> -c <root> -- <argv>`; send targets the pane id from `master.pid`.
 
 #### Scenario: tmux start
 - **WHEN** `CL9_TMUX` names a private server and `cl9 start` runs in an active tmux project
@@ -39,7 +38,7 @@ lock.
 The herdr adapter SHALL use `$CL9_HC` (default `hc`): start = `hc run --bg --no-parent
 --outlive-parent --keep --name cl9-<id> --cwd <root> --label cl9.project=<uuid> --label
 herdr.space=<space> --label herdr.tab=<space>-master -- <argv>` (labels for display; `<space>` is
-`[screen] space` if set, else a slug of the project name); send targets the terminal id from the lock.
+`[screen] space` if set, else a slug of the project name); send targets the terminal id from `master.pid`.
 
 #### Scenario: herdr command line
 - **WHEN** the herdr adapter starts project 7 with uuid U
@@ -52,9 +51,9 @@ herdr.space=<space> --label herdr.tab=<space>-master -- <argv>` (labels for disp
 ## REMOVED Requirements
 
 ### Requirement: Master session id after a fresh start
-**Reason**: replaced by the manifest session plus the hook-written lock; the pointer file,
+**Reason**: replaced by the manifest session plus the hook-written `.cl9/master.pid`; the pointer file,
 `CL9_MASTER` and the pointer→manifest sync go away.
-**Migration**: `doctor --fix` deletes a leftover `.cl9/sessions/master`.
+**Migration**: `doctor --fix` deletes leftover `.cl9/sessions/`.
 
 ## ADDED Requirements
 
@@ -65,4 +64,4 @@ uuid, record it as `[master] session` with resume command `claude --resume <uuid
 
 #### Scenario: Fresh session recorded
 - **WHEN** an active project with no `[master] session` is started and the fake Claude starts
-- **THEN** the manifest has the generated session, and after the fake's first event `master.lock` names it
+- **THEN** the manifest has the generated session, and after the fake's first event `master.pid` names it
