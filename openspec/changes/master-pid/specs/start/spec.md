@@ -71,7 +71,7 @@ herdr.space=<space> --label herdr.tab=<space>-master -- <argv>` (labels for disp
 When the manifest has no `[master] session` and the harness is `claude`, `start` SHALL generate a
 uuid, record it as `[master] session` with resume command `claude --resume <uuid>`, and launch
 `claude --session-id <uuid>`. When the launch fails, `start` SHALL restore the manifest. It makes no
-other manifest write.
+other manifest write. Every launch, fresh or resumed, SHALL first delete a leftover `.cl9/master.pid`.
 
 #### Scenario: Launch fails
 - **WHEN** a fresh start fails in the screen manager

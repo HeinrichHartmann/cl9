@@ -20,3 +20,9 @@
 - [ ] 4.3 tmux: `-e HC_TERMINAL_ID=` on new-session; paste buffer named per pane
 - [ ] 4.4 hook line match accepts leading whitespace and tabs around `=`
 - [ ] 4.5 tests for each new scenario in the specs
+
+## 5. Second review (cl9-97x)
+- [ ] 5.1 start deletes a leftover `.cl9/master.pid` just before launching
+- [ ] 5.2 hook: `TMUX_PANE` before `HC_TERMINAL_ID`
+- [ ] 5.3 when the terminal name is taken (session left with `/clear`, or not yet past its first event), start says so clearly
+- [ ] 5.4 paste buffer named after the sending process, not the pane

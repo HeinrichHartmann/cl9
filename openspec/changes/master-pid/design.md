@@ -26,3 +26,6 @@ The hook runs as a direct child of Claude, so `$PPID` is Claude (verified on liv
   project uses opencode today; tracked as its own bead.
 - A launch that succeeds but dies before the first prompt leaves a recorded session that cannot be
   resumed; tracked as its own bead.
+- Terminal order: tmux before Herdr, since a tmux started inside a Herdr terminal is the inner one.
+- Known limits, tracked as beads: masters in a sandbox that hides process start times or blocks signals;
+  masters on a tmux server other than cl9's.
