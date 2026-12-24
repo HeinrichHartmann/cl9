@@ -1,9 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: send delivers text to the master session
-`cl9 send "<text>"` SHALL deliver the text unchanged through the project's screen-manager adapter,
-with `` (reply with `cl9 msg reply <msg-id>`) `` appended to its last line, and record
-`.cl9/msgs/<msg-id>.sent` (YAML header `msg`, `date`; body the text). It SHALL print the msg id.
+`cl9 send "<text>"` SHALL refuse empty text, strip trailing newlines, append one space and the
+exact clause ``(reply with `cl9 msg reply <msg-id>`)`` to the last line, deliver the result through
+the project's screen-manager adapter, record `.cl9/msgs/<msg-id>.sent` (header `msg`, `date`; body
+the text) and print the msg id. Multi-line text arrives as several lines; only the last carries the
+clause.
+
+#### Scenario: Two-line text gets one reply
+- **WHEN** `cl9 send` delivers a two-line text to the fake
+- **THEN** exactly one reply file is written
 
 #### Scenario: Round trip with the fake
 - **WHEN** an active tmux project's master (fake Claude) is running and `cl9 send "Brief me"` runs
@@ -11,7 +17,9 @@ with `` (reply with `cl9 msg reply <msg-id>`) `` appended to its last line, and 
 
 ### Requirement: send guards the master
 `send` SHALL refuse, sending nothing, when the master is not running, and when the master's state
-(status hook) is `working` or `blocked`, unless `--force`. An unknown state does not block.
+is `working` or `blocked`, unless `--force`. The state is the first word of
+`.cl9/sessions/<sid>.status`, `<sid>` from `.cl9/sessions/master` else `[master] session`; a missing
+pointer or file, `started`, `idle` and `ended` send.
 
 #### Scenario: Working master
 - **WHEN** the master's status file says `working`
@@ -22,11 +30,14 @@ with `` (reply with `cl9 msg reply <msg-id>`) `` appended to its last line, and 
 - **THEN** `cl9 send "x"` fails with "master not running; `cl9 start`"
 
 ### Requirement: Message ids
-The msg id SHALL be `$CL9_MSG_ID` when set, else `<yyyymmdd-hhmm>-<4 hex>`. `cl9 broadcast send`
-SHALL set one shared `CL9_MSG_ID` for all targets and print it.
+The msg id SHALL be `$CL9_MSG_ID` when set, else `<yyyymmdd-hhmm>-<4 hex>` in UTC. Every id (env
+or argument) SHALL match `[A-Za-z0-9._-]+` before any file is touched. `cl9 broadcast send` SHALL
+set one shared `CL9_MSG_ID` in the children's environment (it survives the `direnv exec` wrap) and
+print it. A guarded refusal is that target's failure; like every changing command it stops the run
+unless `--keep-going`.
 
 #### Scenario: Shared id
-- **WHEN** `cl9 broadcast --yes send "Brief me"` runs over two running projects
+- **WHEN** `cl9 broadcast --yes --keep-going send "Brief me"` runs over two running projects
 - **THEN** both record the same `<id>.sent` and `cl9 broadcast msg show <id>` shows both replies
 
 ### Requirement: msg reply writes the reply file
@@ -39,10 +50,24 @@ and the body from FILE or stdin, atomically, replacing an earlier reply. It SHAL
 - **WHEN** `cl9 msg reply nope` runs and there is no `nope.sent`
 - **THEN** it fails and writes nothing
 
+#### Scenario: Unsafe id
+- **WHEN** `cl9 msg reply ../x` runs
+- **THEN** it fails before touching any file
+
+### Requirement: Message file format
+`.sent` and `.reply.md` SHALL start with a `---` fenced header of `key: value` scalar lines, then the
+body. Reply keys: `project` (manifest name), `msg`, `date` (ISO-8601 UTC), `status` (`done` |
+`partial` | `declined`). cl9 reads and writes it with a minimal parser; no YAML dependency.
+
+#### Scenario: Header
+- **WHEN** `cl9 msg reply m1 --status partial` writes a reply
+- **THEN** the file starts with `---`, has `status: partial` and `msg: m1`, then `---` and the body
+
 ### Requirement: msg ls and msg show
-`cl9 msg ls` SHALL list this project's messages (id, date, sent/replied, reply status); `cl9 msg show
-<id>` SHALL print whether it was sent and replied, and the reply. Both are read-only and support
-`--json` (`show`: `{msg, sent, replied, status, reply}`).
+`cl9 msg ls` SHALL list this project's messages sorted by id (id, date, replied, reply status);
+`cl9 msg show <id>` SHALL print whether it was sent and replied, and the reply. Both are read-only
+and accept `--json` after their arguments (`ls`: array of `{msg, date, replied, status}`; `show`:
+`{msg, sent, replied, status, reply}`).
 
 #### Scenario: Missing reply
 - **WHEN** a message was sent and not answered
@@ -50,7 +75,12 @@ and the body from FILE or stdin, atomically, replacing an earlier reply. It SHAL
 
 ### Requirement: broadcast knows msg subcommands
 `broadcast` SHALL treat `msg ls` and `msg show` as read-only and JSON-capable, and `send` as
-changing.
+changing. The tables key on tuples (`("msg", "ls")`, `("msg", "show")`, `("info",)` …), matching
+the first two words before the first; `msg reply` is in neither.
+
+#### Scenario: Only the sandbox's screen manager
+- **WHEN** `send` runs in e2e
+- **THEN** it uses only `tmux -L $CL9_TMUX` or `$CL9_HC`, and the e2e suite fails fast if `CL9_TMUX` is unset
 
 #### Scenario: Collect without --yes
 - **WHEN** `cl9 broadcast --json msg show <id>` runs without a terminal and without `--yes`

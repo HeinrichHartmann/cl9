@@ -3,7 +3,7 @@
 - [ ] 1.2 `cl9 send [--force]`: running + state guard, msg id, append reply clause, write `.sent`, print id
 
 ## 2. Files and commands
-- [ ] 2.1 `msgs.py`: paths, `.sent` / `.reply.md` with YAML header, atomic writes
+- [ ] 2.1 `msgs.py`: id validation, paths, `---` header read/write (no YAML dep), atomic writes
 - [ ] 2.2 `cl9 msg reply` (FILE or stdin, `--status`, refuses unknown id)
 - [ ] 2.3 `cl9 msg ls` / `cl9 msg show` with `--json`
 
@@ -13,4 +13,4 @@
 ## 4. e2e and docs
 - [ ] 4.1 e2e (tmux private server, fake Claude): start, send, fake replies, `msg show` replied; guard on `working` with and without `--force`
 - [ ] 4.2 e2e: `broadcast --yes send` over two projects, shared id, `broadcast --json msg show <id>` collects both
-- [ ] 4.3 ADR 0005 status (§5 built), README, skill text (how an agent replies); `make test`; `openspec validate add-send-msg --strict`
+- [ ] 4.3 ADR 0005 §5 text (clause appended to the last line) and status (§5 built), README, skill text (how an agent replies); `make test`; `openspec validate add-send-msg --strict`
