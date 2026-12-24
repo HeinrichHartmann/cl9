@@ -20,7 +20,7 @@ application state under `HOME` (cl9's own paths, direnv's allow list, bd configu
 
 #### Scenario: No external writes under HOME
 - **WHEN** a test runs a tool that may keep state under `HOME` (direnv, bd)
-- **THEN** it either uses that tool's own override pointing into the sandbox, or does not perform the writing step (the builder never runs `direnv allow`)
+- **THEN** it either uses that tool's own override pointing into the sandbox, or does not perform the writing step (the builder never runs `direnv allow`; bd's usage events under `~/.beads` are disabled with `DO_NOT_TRACK=1`)
 
 #### Scenario: Sandbox overrides in every subprocess
 - **WHEN** the harness starts any cl9 subprocess
@@ -35,14 +35,14 @@ cl9, both when they call cl9 and when cl9 or the fake calls back into cl9.
 - **THEN** both report the working tree's version and resolve to the dev build's executable
 
 ### Requirement: Real Claude is never started
-The harness SHALL point `CL9_CLAUDE` at the fake, which runs under its own process name
-(`fake-claude`). Tests identify their processes only through their own screen manager: the panes
+The harness SHALL point `CL9_CLAUDE` at the fake, which is recognisable by its path
+(`.../fake-claude` in the process arguments; as a `sh` script its process name is `sh`). Tests identify their processes only through their own screen manager: the panes
 of the private tmux server and their process trees. Tests MUST NOT inspect other processes on the
 machine.
 
 #### Scenario: Resume command builds the fake
 - **WHEN** a project's resume command is built during a test
-- **THEN** it starts with the fake's path (the change that adds `start` asserts the pane's process tree runs `fake-claude`)
+- **THEN** it starts with the fake's path (the change that adds `start` asserts the pane's process tree runs the fake, matched by its path)
 
 ### Requirement: Portfolio builder creates realistic projects
 The harness SHALL provide a way to declare a portfolio (names, labels such as type, parent links,

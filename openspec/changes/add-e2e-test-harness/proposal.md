@@ -44,7 +44,7 @@ without spawning real Claude sessions.
   that piece: no `bd init`, no tracker findings; no screen-manager behaviour.
 - **New:** a pytest end-to-end harness under `tests/e2e/`:
   - sandbox fixture: temp folders for `CL9_HOME` and `CL9_SKILL_HOME`, `CL9_CLAUDE` = the fake,
-    `CL9_BIN` = the dev build, inherited `TMUX*`/`CLAUDE_*`/`HERDR_*` variables cleared; `HOME`,
+    `CL9_BIN` = the dev build, inherited `TMUX*`/`CLAUDE_*`/`HERDR_*` variables cleared, `DO_NOT_TRACK=1` so bd writes no usage events under `~/.beads`; `HOME`,
     `PATH` and git config are left alone, and tests write nothing under `HOME`;
   - portfolio builder: declaratively creates projects (git repo, optional bare upstream, optional
     `.envrc`, parent links), including one realistic "playground" project (wiki pages with valid

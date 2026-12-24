@@ -36,7 +36,7 @@ about. Isolation uses only cl9's own overrides; `HOME`, `PATH` and git config st
   every bd call queues an anonymous usage-metrics file under `~/.beads/eventsData/`. bd's own
   switch `DO_NOT_TRACK=1` suppresses it, so the sandbox sets it for all subprocesses; bd only
   reads `~/.config/bd/config.yaml`;
-- no machine-wide process inspection: the fake runs as `fake-claude`; tests find processes only via
+- no machine-wide process inspection: the fake is found by its path (`.../fake-claude` in process arguments; its process name is `sh`); tests find processes only via
   the private tmux server (`#{pane_pid}` and its descendants);
 - a suite-level check compares the cl9-owned real paths (`~/.cl9`, `~/.claude/skills/cl9`,
   `~/.agents/skills/cl9`) before and after; nothing else under `HOME` is scanned (live Claude
