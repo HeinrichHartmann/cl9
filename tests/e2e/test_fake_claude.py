@@ -25,3 +25,55 @@ def test_new_session_id_when_not_resumed(sandbox):
     p.terminate()
     p.wait(timeout=2)
     assert banner.startswith("fake-claude session fake-")
+
+
+def hooked_project(sandbox, events=("SessionStart", "UserPromptSubmit", "Stop", "Notification", "SessionEnd")):
+    """A project folder whose settings.local.json registers a stub hook that records what it receives."""
+    import json
+    proj = sandbox.root / "hooked"
+    (proj / ".claude").mkdir(parents=True)
+    log = proj / "events.log"
+    stub = proj / "stub-hook"
+    stub.write_text(f"#!/bin/sh\ncat >> {log}\necho >> {log}\n")
+    stub.chmod(0o755)
+    hooks = {e: [{"hooks": [{"type": "command", "command": str(stub)}]}] for e in events}
+    (proj / ".claude/settings.local.json").write_text(json.dumps({"hooks": hooks}, indent=2))
+    return proj, log
+
+
+def seen(log):
+    import json
+    if not log.exists():
+        return []
+    return [json.loads(x) for x in log.read_text().splitlines() if x.strip()]
+
+
+def wait_for(cond, timeout=2.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_hook_events_in_order(sandbox):
+    proj, log = hooked_project(sandbox)
+    p = start("--resume", "abc", cwd=proj, env=sandbox.env)
+    p.stdout.readline()
+    p.stdin.write("hello\n")
+    p.stdin.flush()
+    assert wait_for(lambda: len(seen(log)) >= 3)
+    p.terminate()
+    p.wait(timeout=2)
+    events = seen(log)
+    assert [e["hook_event_name"] for e in events] == ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"]
+    assert {e["session_id"] for e in events} == {"abc"} and {e["cwd"] for e in events} == {str(proj)}
+
+
+def test_no_hooks_is_silent(sandbox):
+    p = start(cwd=sandbox.root, env=sandbox.env)
+    p.stdout.readline()
+    p.stdin.write("hello\n")
+    p.stdin.close()
+    assert p.wait(timeout=2) == 0

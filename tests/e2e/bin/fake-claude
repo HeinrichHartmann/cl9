@@ -1,7 +1,11 @@
 #!/bin/sh
 # fake-claude: a stand-in for `claude` in end-to-end tests (selected through CL9_CLAUDE).
-# Starts in milliseconds, keeps a session id (--resume <id> or a new one), prints a banner and
-# reads input lines until it is terminated.
+# Starts in milliseconds, keeps a session id (--resume <id> or a new one), prints a banner, fires
+# the hook events cl9 relies on and reads input lines until it is terminated.
+#
+# Hooks are read from ./.claude/settings.local.json in the fixed shape cl9 writes (ADR 0006,
+# pretty-printed JSON, one key per line): "<Event>": [ { "hooks": [ { "command": "<cmd>" } ] } ].
+# Each command gets {"session_id", "hook_event_name", "cwd"} on stdin. No hooks: skipped silently.
 session=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -11,11 +15,25 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$session" ] || session="fake-$(date +%s)-$$"
 
-finish() { exit 0; }
+settings=".claude/settings.local.json"
+
+fire() {
+  [ -f "$settings" ] || return 0
+  sed -n "/\"$1\"/,/\]/s/.*\"command\" *: *\"\(.*\)\".*/\1/p" "$settings" | while IFS= read -r cmd; do
+    printf '{"session_id":"%s","hook_event_name":"%s","cwd":"%s"}\n' "$session" "$1" "$PWD" | sh -c "$cmd" >/dev/null 2>&1
+  done
+  return 0
+}
+
+finish() { fire SessionEnd; exit 0; }
 trap finish TERM HUP
 
 echo "fake-claude session $session"
+fire SessionStart
 
 while IFS= read -r line; do
+  fire UserPromptSubmit
   echo "fake-claude: ok"
+  fire Stop
 done
+finish
