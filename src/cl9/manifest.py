@@ -124,6 +124,10 @@ class Manifest:
         master = self.resume_command() if self.main.session else env.claude_cmd([self.main.harness])
         return [*self.screen_wrap, *env.project_argv(root, master)]
 
+    def fresh_argv(self, root: Path, sid: str) -> list[str]:
+        """A fresh claude master that takes the session id `sid` (recorded in the manifest before launch)."""
+        return [*self.screen_wrap, *env.project_argv(root, env.claude_cmd(["claude", "--session-id", sid]))]
+
     def editor_argv(self, root: Path) -> list[str]:
         """The editor pane's command line, in the project environment; empty when there is no editor pane.
 

@@ -14,19 +14,30 @@
 session=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --resume) session="$2"; shift ;;
+    --resume|--session-id) session="$2"; shift ;;
   esac
   shift
 done
 [ -n "$session" ] || session="fake-$(date +%s)-$$"
 
 settings=".claude/settings.local.json"
+# FAKE_CLAUDE_TERMINAL=<id>: a Herdr terminal id (tmux panes get TMUX_PANE from tmux itself).
+[ -z "$FAKE_CLAUDE_TERMINAL" ] || export HC_TERMINAL_ID="$FAKE_CLAUDE_TERMINAL"
 
 fire() {
   [ -f "$settings" ] || return 0
-  sed -n "/\"$1\"/,/\]/s/.*\"command\" *: *\"\(.*\)\".*/\1/p" "$settings" | sed 's/\\\(.\)/\1/g' | while IFS= read -r cmd; do
-    printf '{"session_id":"%s","hook_event_name":"%s","cwd":"%s"}\n' "$session" "$1" "$PWD" | sh -c "$cmd" >/dev/null 2>&1
+  # The hook is a direct child of this process (its $PPID is our pid, as with the real Claude). Its
+  # stdout reaches ours (a SessionStart line goes into the agent's context); its stderr is dropped.
+  cmds=$(sed -n "/\"$1\"/,/\]/s/.*\"command\" *: *\"\(.*\)\".*/\1/p" "$settings" | sed 's/\\\(.\)/\1/g')
+  [ -n "$cmds" ] || return 0
+  old_ifs=$IFS
+  IFS='
+'
+  for cmd in $cmds; do
+    IFS=$old_ifs
+    printf '{"session_id":"%s","hook_event_name":"%s","cwd":"%s"}\n' "$session" "$1" "$PWD" | sh -c "exec $cmd" 2>/dev/null
   done
+  IFS=$old_ifs
   return 0
 }
 

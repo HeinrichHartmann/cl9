@@ -1,6 +1,7 @@
 #!/bin/sh
-# cl9 session status hook (ADR 0006). Claude runs it with the hook JSON on stdin; it records
-# <state> <event> <iso-time> <pid> in <project>/.cl9/sessions/<session-id>.status, only on a change.
+# cl9 master status hook (ADR 0006). Claude runs it with the hook JSON on stdin. Only the master session
+# ([master] session in .cl9/project.toml) is tracked: its events write <project>/.cl9/master.pid
+# (key=value lines session, pid, terminal, state, since). Any other session: nothing.
 # POSIX sh, no jq. Always exits 0: it must never block the harness.
 input=$(cat)
 # session_id extraction stops at the first quote; ids with a slash or leading dot are rejected below.
@@ -15,23 +16,33 @@ case "$ev" in
   *) exit 0 ;;
 esac
 case "$sid" in ""|*/*|.*) exit 0 ;; esac
-dir="$(dirname "$0")/../sessions"
-mkdir -p "$dir" 2>/dev/null || exit 0
-# master pointer: the first SessionStart with CL9_MASTER=1 wins (children inherit it); `cl9 start` clears it
-if [ "$ev" = SessionStart ] && [ "$CL9_MASTER" = 1 ] && [ ! -e "$dir/master" ]; then
-  mtmp="$dir/.master.$$.tmp"
-  if printf '%s\n' "$sid" > "$mtmp" 2>/dev/null; then
-    ln "$mtmp" "$dir/master" 2>/dev/null  # atomic: fails if another SessionStart won
-  fi
-  rm -f "$mtmp"
-fi
-file="$dir/$sid.status"
+dir="$(dirname "$0")/.."
+master=$(sed -n '/^\[master\]/,/^\[/s/^session *= *"\([^"]*\)".*/\1/p' "$dir/project.toml" 2>/dev/null | head -n 1)
+[ -n "$master" ] && [ "$master" = "$sid" ] || exit 0
+file="$dir/master.pid"
+terminal=-
+if [ -n "$HC_TERMINAL_ID" ]; then terminal="herdr:$HC_TERMINAL_ID"
+elif [ -n "$TMUX_PANE" ]; then terminal="tmux:$TMUX_PANE"; fi
+oldpid="" oldterm="" oldstate="" oldsince=""
 if [ -f "$file" ]; then
-  read -r old _ < "$file" 2>/dev/null
-  [ "$old" = "$state" ] && exit 0
+  while IFS='=' read -r k v; do
+    case "$k" in pid) oldpid=$v ;; terminal) oldterm=$v ;; state) oldstate=$v ;; since) oldsince=$v ;; esac
+  done < "$file"
 fi
-tmp="$dir/.$sid.$$.tmp"
-if printf '%s %s %s %s\n' "$state" "$ev" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PPID" > "$tmp" 2>/dev/null; then
+# another live claude holds the file: leave it, and tell a starting duplicate
+if [ -n "$oldpid" ] && [ "$oldpid" != "$PPID" ] && kill -0 "$oldpid" 2>/dev/null; then
+  name="${CL9_CLAUDE:-claude}"; name="${name##*/}"
+  set -f
+  set -- $(ps -p "$oldpid" -o command= 2>/dev/null)
+  if [ "${1##*/}" = "$name" ] || [ "${2##*/}" = "$name" ]; then
+    [ "$ev" = SessionStart ] && echo "cl9: this session is a duplicate master: pid $oldpid already runs it (terminal $oldterm); master.pid left unchanged"
+    exit 0
+  fi
+fi
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+[ "$oldpid" = "$PPID" ] && [ "$oldstate" = "$state" ] && [ -n "$oldsince" ] && since=$oldsince
+tmp="$dir/.master.pid.$$.tmp"
+if printf 'session=%s\npid=%s\nterminal=%s\nstate=%s\nsince=%s\n' "$sid" "$PPID" "$terminal" "$state" "$since" > "$tmp" 2>/dev/null; then
   mv -f "$tmp" "$file" 2>/dev/null || rm -f "$tmp"
 else
   rm -f "$tmp"

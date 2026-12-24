@@ -7,10 +7,12 @@ from test_start import make, wait_for
 
 def start(sandbox, p, **env):
     sandbox.cl9("start", cwd=p, env=env)
-    ptr = p / ".cl9/sessions/master"
-    sid = wait_for(lambda: ptr.exists() and ptr.read_text().strip())
-    wait_for(lambda: (p / f".cl9/sessions/{sid}.status").exists())
-    return sid
+    return wait_for(lambda: pid_record(p).get("session"))
+
+
+def pid_record(p):
+    f = p / ".cl9/master.pid"
+    return dict(ln.split("=", 1) for ln in f.read_text().splitlines()) if f.exists() else {}
 
 
 def show(sandbox, p, msg):
@@ -38,9 +40,9 @@ def test_two_line_text_gets_one_reply(sandbox, tmux):
 
 def test_guard_on_working_master(sandbox, tmux):
     p = make(sandbox, "p")
-    sid = start(sandbox, p, FAKE_CLAUDE_DELAY="2")
+    start(sandbox, p, FAKE_CLAUDE_DELAY="2")
     first = sandbox.cl9("send", "slow one", cwd=p).stdout.strip()
-    wait_for(lambda: (p / f".cl9/sessions/{sid}.status").read_text().startswith("working"))
+    wait_for(lambda: pid_record(p).get("state") == "working")
     r = sandbox.cl9("send", "again", cwd=p, check=False, env={"CL9_MSG_ID": "refused"})
     assert r.returncode == 1 and "working" in r.stderr
     assert not (p / ".cl9/msgs/refused.sent").exists()
@@ -69,3 +71,78 @@ def test_broadcast_send_shares_one_id(sandbox, tmux):
     res = json.loads(sandbox.cl9("broadcast", "--json", "msg", "show", msg).stdout)
     assert [(e["name"], e["result"]["replied"], e["result"]["reply"]) for e in res] == [
         ("a", True, "reply from a: done"), ("b", True, "reply from b: done")]
+
+
+def test_master_started_by_hand_is_found(sandbox, tmux):
+    """A master cl9 did not start (any pane, here a private-tmux one) is found by start and send."""
+    p = make(sandbox, "p")
+    f = p / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('session = ""', 'session = "H1"').replace("resume = []", 'resume = ["claude", "--resume", "H1"]'))
+    pane = tmux.start("by-hand", f"cd {p} && exec {sandbox.env['CL9_CLAUDE']} --resume H1")
+    rec = wait_for(lambda: pid_record(p))
+    assert rec["session"] == "H1" and rec["terminal"] == f"tmux:{pane}"
+    r = sandbox.cl9("start", cwd=p)
+    assert "already running" in r.stdout and f"tmux:{pane}" in r.stdout
+    assert [x["id"] for x in tmux.panes()] == [pane]  # nothing was started
+    msg = sandbox.cl9("send", "Brief me", cwd=p).stdout.strip()
+    s = wait_for(lambda: show(sandbox, p, msg)["replied"] and show(sandbox, p, msg))
+    assert s["reply"] == "reply from p: done"
+    tmux.wait_for_text(pane, "reply with")
+
+
+def test_master_outside_a_screen_manager_refuses_send(sandbox):
+    p = make(sandbox, "p")
+    f = p / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('session = ""', 'session = "H2"').replace("resume = []", 'resume = ["claude", "--resume", "H2"]'))
+    import subprocess
+    proc = subprocess.Popen([sandbox.env["CL9_CLAUDE"], "--resume", "H2"], cwd=p, env=sandbox.env,
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        wait_for(lambda: pid_record(p).get("pid") == str(proc.pid))
+        assert pid_record(p)["terminal"] == "-"
+        r = sandbox.cl9("send", "x", cwd=p, check=False)
+        assert r.returncode == 1 and "master not in a screen manager" in r.stderr
+    finally:
+        proc.terminate()
+        proc.wait()
+
+
+def test_duplicate_keeps_first_stale_is_taken_over_other_session_ignored(sandbox):
+    import subprocess
+
+    def fake(sid, p, **env):
+        return subprocess.Popen([sandbox.env["CL9_CLAUDE"], "--resume", sid], cwd=p, env={**sandbox.env, **env},
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    p = make(sandbox, "p")
+    f = p / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('session = ""', 'session = "D1"').replace("resume = []", 'resume = ["claude", "--resume", "D1"]'))
+    procs = []
+    try:
+        other = fake("T1", p)  # another session in the project: writes nothing
+        procs.append(other)
+        assert other.stdout.readline().startswith("fake-claude session T1")
+        import time
+        time.sleep(0.3)
+        assert not (p / ".cl9/master.pid").exists()
+        first = fake("D1", p)
+        procs.append(first)
+        wait_for(lambda: pid_record(p).get("pid") == str(first.pid))
+        second = fake("D1", p)
+        procs.append(second)
+        banner = second.stdout.readline()
+        warning = second.stdout.readline()
+        assert banner.startswith("fake-claude session D1")
+        assert f"pid {first.pid}" in warning and "duplicate" in warning
+        assert pid_record(p)["pid"] == str(first.pid)
+        first.terminate()
+        first.wait()
+        (p / ".cl9/master.pid").write_text(f"session=D1\npid={first.pid}\nterminal=-\nstate=idle\nsince=x\n")  # stale
+        third = fake("D1", p)
+        procs.append(third)
+        wait_for(lambda: pid_record(p).get("pid") == str(third.pid))
+        assert pid_record(p)["state"] == "started"
+    finally:
+        for q in procs:
+            q.terminate()
+            q.wait()

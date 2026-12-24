@@ -1,11 +1,17 @@
 """Session status hook (ADR 0006): the packaged script, its registration in
-.claude/settings.local.json, and reading the status files it writes."""
+.claude/settings.local.json, and reading the master record it writes."""
 
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
+
+from . import env
+from .manifest import Manifest
 
 SCRIPT = Path(".cl9/hooks/status.sh")
 SETTINGS = Path(".claude/settings.local.json")
@@ -86,24 +92,47 @@ def settings_text(root: Path) -> str:
     return json.dumps(merged(root), indent=2) + "\n"
 
 
-MASTER = SESSIONS / "master"  # id of the first master SessionStart since `start` (written by the hook)
+MASTER_PID = Path(".cl9/master.pid")
 
 
-def master_session(root: Path, recorded: str) -> str:
-    """The master session id: the hook's pointer, else the manifest's."""
+@dataclass
+class Master:
+    """The master as `.cl9/master.pid` records it (written by the hook)."""
+    session: str
+    pid: int
+    terminal: str  # herdr:<id> | tmux:<pane> | -
+    state: str
+    since: str
+
+
+def read_master_pid(root: Path) -> Master | None:
     try:
-        sid = (root / MASTER).read_text().strip()
-    except OSError:
-        return recorded
-    return sid if sid and "/" not in sid and not sid.startswith(".") else recorded
+        kv = dict(ln.split("=", 1) for ln in (root / MASTER_PID).read_text().splitlines() if "=" in ln)
+        return Master(kv["session"], int(kv["pid"]), kv.get("terminal", "-"), kv.get("state", ""), kv.get("since", ""))
+    except (OSError, KeyError, ValueError):
+        return None
 
 
-def master_state(root: Path, session: str) -> tuple[str | None, str | None]:
-    """(state, since) of a session from its status file; (None, None) when unknown."""
-    if not session or "/" in session:
-        return None, None
+def harness_name(harness: str) -> str:
+    """The command name the harness process runs as (`claude`, or CL9_CLAUDE's basename in tests)."""
+    return Path(env.claude_cmd([harness])[0]).name
+
+
+def runs_as(pid: int, name: str) -> bool:
+    """The pid is alive and its command (or the script an interpreter runs) is `name`."""
     try:
-        parts = (root / SESSIONS / f"{session}.status").read_text().split()
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
     except OSError:
-        return None, None
-    return (parts[0], parts[2]) if len(parts) >= 3 else (None, None)
+        pass  # exists, not ours
+    r = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, check=False)
+    return name in {Path(w).name for w in r.stdout.split()[:2]}
+
+
+def master_pid(root: Path, m: Manifest) -> Master | None:
+    """The one running check: the master record when its session is the manifest's and its pid runs the harness."""
+    rec = read_master_pid(root)
+    if rec and m.main.session and rec.session == m.main.session and runs_as(rec.pid, harness_name(m.main.harness)):
+        return rec
+    return None

@@ -32,6 +32,7 @@ def test_reboot_restore_via_broadcast(sandbox, tmux):
     r = sandbox.cl9("broadcast", "--yes", "start")
     assert "not active" in r.stdout
     assert sessions(tmux) == ["cl9-1", "cl9-3"]
+    wait_for(lambda: all((sandbox.projects / n / ".cl9/master.pid").exists() for n in "ac"))
     r = sandbox.cl9("broadcast", "--yes", "start")
     assert r.stdout.count("already running") == 2
     assert sessions(tmux) == ["cl9-1", "cl9-3"]
@@ -49,19 +50,33 @@ def test_running_check_is_exact_not_prefix(sandbox, tmux):
     assert sessions(tmux) == ["cl9-1", "cl9-10"]
 
 
-def test_session_id_recorded_and_synced(sandbox, tmux):
+def read_pid_file(p):
+    f = p / ".cl9/master.pid"
+    return dict(ln.split("=", 1) for ln in f.read_text().splitlines()) if f.exists() else {}
+
+
+def test_fresh_start_records_the_session_once(sandbox, tmux):
     p = make(sandbox, "p")
-    sandbox.cl9("start", cwd=p)
-    ptr = p / ".cl9/sessions/master"
-    sid = wait_for(lambda: ptr.exists() and ptr.read_text().strip())
-    assert sid.startswith("fake-")
-    assert json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["master"]["session"] == sid
     assert 'session = ""' in (p / ".cl9/project.toml").read_text()
-    assert re.search(r"warn\s+master", sandbox.cl9("doctor", cwd=p, check=False).stdout)
-    sandbox.cl9("doctor", "--fix", "--yes", cwd=p, check=False)
+    sandbox.cl9("start", cwd=p)
     toml = (p / ".cl9/project.toml").read_text()
-    assert f'session = "{sid}"' in toml and f'"--resume", "{sid}"' in toml
-    assert not re.search(r"warn\s+master", sandbox.cl9("doctor", cwd=p, check=False).stdout)
+    sid = re.search(r'^session = "([0-9a-f-]{36})"', toml, re.MULTILINE).group(1)
+    assert f'"--resume", "{sid}"' in toml
+    rec = wait_for(lambda: read_pid_file(p))
+    assert rec["session"] == sid and rec["terminal"].startswith("tmux:%")
+    assert json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["master"]["session"] == sid
+    assert not (p / ".cl9/sessions").exists()
+    r = sandbox.cl9("start", cwd=p)  # running: nothing starts, the terminal is named
+    assert "already running" in r.stdout and rec["terminal"] in r.stdout
+    assert (p / ".cl9/project.toml").read_text() == toml and len(tmux.panes()) == 1
+
+
+def test_doctor_fix_drops_the_old_sessions_folder(sandbox):
+    p = make(sandbox, "p")
+    (p / ".cl9/sessions").mkdir()
+    (p / ".cl9/sessions/S.status").write_text("idle Stop 2026-12-24T10:00:00Z 1\n")
+    sandbox.cl9("doctor", "--fix", "--yes", cwd=p, check=False)
+    assert not (p / ".cl9/sessions").exists()
 
 
 def test_trust_prompt_left_alone(sandbox, tmux):
@@ -71,7 +86,7 @@ def test_trust_prompt_left_alone(sandbox, tmux):
     tmux.wait_for_text(pane, "do you trust the files")
     time.sleep(0.3)
     assert "do you trust" in tmux.capture(pane)
-    assert not any(f.read_text().startswith("idle") for f in (p / ".cl9/sessions").glob("*.status"))
+    assert read_pid_file(p).get("state") != "idle"
 
 
 def test_no_manager_fails_and_herdr_hits_the_stub(sandbox, tmux):
@@ -85,15 +100,3 @@ def test_no_manager_fails_and_herdr_hits_the_stub(sandbox, tmux):
     r = sandbox.cl9("start", cwd=h, check=False)
     assert r.returncode == 1 and "fake-hc" in r.stderr
     assert sessions(tmux) == []
-
-
-def test_hook_pointer_first_wins(sandbox):
-    p = make(sandbox, "p")
-    hook = p / ".cl9/hooks/status.sh"
-    ptr = p / ".cl9/sessions/master"
-    sandbox.run(["sh", hook], input='{"session_id":"U","hook_event_name":"SessionStart"}')
-    assert not ptr.exists()  # not a master session
-    for sid in ("S", "T"):
-        sandbox.run(["sh", hook], input=f'{{"session_id":"{sid}","hook_event_name":"SessionStart"}}',
-                    env={"CL9_MASTER": "1"})
-    assert ptr.read_text() == "S\n"

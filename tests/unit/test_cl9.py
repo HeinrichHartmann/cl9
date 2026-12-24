@@ -743,40 +743,118 @@ def test_global_doctor(tmp_path):
 def run_hook(root, event, sid="s1"):
     payload = json.dumps({"session_id": sid, "hook_event_name": event, "cwd": str(root)})
     return subprocess.run(["sh", str(root / ".cl9/hooks/status.sh")], input=payload, text=True, check=False,
-                          capture_output=True, cwd="/")
+                          capture_output=True, cwd="/", env=hook_env())
 
 
-def status_file(root, sid="s1"):
-    return root / ".cl9/sessions" / f"{sid}.status"
+def pid_file(root):
+    return root / ".cl9/master.pid"
 
 
-def test_status_hook_each_event_and_unknown(repo):
-    init(repo)
+def read_pid(root):
+    return dict(ln.split("=", 1) for ln in pid_file(root).read_text().splitlines())
+
+
+def hook_env(**kw):
+    e = {k: v for k, v in os.environ.items() if k not in ("HC_TERMINAL_ID", "TMUX_PANE", "CL9_CLAUDE")}
+    return {**e, **kw}
+
+
+def hook(root, event, sid="s1", **env):
+    payload = json.dumps({"session_id": sid, "hook_event_name": event})
+    return subprocess.run(["sh", str(root / ".cl9/hooks/status.sh")], input=payload, text=True, check=False,
+                          capture_output=True, env=hook_env(**env))
+
+
+def test_hook_writes_master_pid_for_the_master_only(repo):
+    init(repo, session="s1")
     for event, state in [("SessionStart", "started"), ("UserPromptSubmit", "working"), ("Stop", "idle"),
                          ("Notification", "blocked"), ("SessionEnd", "ended")]:
         assert run_hook(repo, event).returncode == 0
-        parts = status_file(repo).read_text().split()
-        assert parts[:2] == [state, event] and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", parts[2])
-        assert parts[3] == str(os.getpid())  # $PPID: the process that spawned the hook
-    before = status_file(repo).read_text()
-    assert run_hook(repo, "PreToolUse").returncode == 0 and status_file(repo).read_text() == before
-    assert sorted(p.name for p in status_file(repo).parent.iterdir()) == ["s1.status"]  # no temp files
+        rec = read_pid(repo)
+        assert list(rec) == ["session", "pid", "terminal", "state", "since"]
+        assert rec["session"] == "s1" and rec["state"] == state and rec["terminal"] == "-"
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", rec["since"])
+        assert rec["pid"] == str(os.getpid())  # $PPID: the process that spawned the hook
+    before = pid_file(repo).read_text()
+    assert run_hook(repo, "PreToolUse").returncode == 0 and pid_file(repo).read_text() == before
+    assert run_hook(repo, "Stop", sid="other").returncode == 0 and pid_file(repo).read_text() == before
+    assert [p.name for p in pid_file(repo).parent.iterdir() if p.name.startswith(".master")] == []  # no temp files
+    assert not (repo / ".cl9/sessions").exists()
 
 
-def test_status_hook_unchanged_state_writes_nothing(repo):
+def test_hook_does_nothing_without_a_master_session(repo):
     init(repo)
+    assert run_hook(repo, "SessionStart").returncode == 0 and not pid_file(repo).exists()
+
+
+def test_hook_terminal_and_since(repo):
+    init(repo, session="s1")
+    hook(repo, "SessionStart", TMUX_PANE="%3")
+    assert read_pid(repo)["terminal"] == "tmux:%3"
+    hook(repo, "SessionStart", TMUX_PANE="%3", HC_TERMINAL_ID="t9")
+    assert read_pid(repo)["terminal"] == "herdr:t9"
+    pid_file(repo).write_text(f"session=s1\npid={os.getpid()}\nterminal=-\nstate=idle\nsince=2000-01-01T00:00:00Z\n")
+    hook(repo, "Stop")
+    assert read_pid(repo)["since"] == "2000-01-01T00:00:00Z"  # same pid, same state: since stays
+    hook(repo, "UserPromptSubmit")
+    assert read_pid(repo)["since"] != "2000-01-01T00:00:00Z"
+
+
+def test_hook_second_live_master_leaves_the_file_and_warns(repo):
+    init(repo, session="s1")
+    sleeper = subprocess.Popen(["sleep", "30"])
+    try:
+        pid_file(repo).write_text(f"session=s1\npid={sleeper.pid}\nterminal=tmux:%1\nstate=idle\nsince=x\n")
+        before = pid_file(repo).read_text()
+        r = hook(repo, "SessionStart", CL9_CLAUDE="/x/sleep")  # the harness is called `sleep` here
+        assert pid_file(repo).read_text() == before
+        assert r.stdout.count("\n") == 1 and f"pid {sleeper.pid}" in r.stdout and "tmux:%1" in r.stdout
+        r = hook(repo, "Stop", CL9_CLAUDE="/x/sleep")
+        assert pid_file(repo).read_text() == before and r.stdout == ""
+        # a live pid that is some other program (pid reuse) does not hold the file
+        hook(repo, "Stop", CL9_CLAUDE="/x/claude")
+        assert read_pid(repo)["pid"] == str(os.getpid())
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+
+
+def test_hook_stale_file_is_taken_over(repo):
+    init(repo, session="s1")
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    pid_file(repo).write_text(f"session=s1\npid={gone.pid}\nterminal=-\nstate=idle\nsince=x\n")
     run_hook(repo, "Stop")
-    f = status_file(repo)
-    f.write_text("idle Stop 2000-01-01T00:00:00Z 1\n")
-    run_hook(repo, "Stop")
-    assert f.read_text() == "idle Stop 2000-01-01T00:00:00Z 1\n"
-    assert run_hook(repo, "UserPromptSubmit").returncode == 0 and f.read_text().startswith("working ")
+    assert read_pid(repo)["pid"] == str(os.getpid())
 
 
 def test_status_hook_garbage_input_exits_zero(repo):
-    init(repo)
+    init(repo, session="s1")
     r = subprocess.run(["sh", str(repo / ".cl9/hooks/status.sh")], input="not json", text=True, check=False)
-    assert r.returncode == 0 and not (repo / ".cl9/sessions").exists()
+    assert r.returncode == 0 and not pid_file(repo).exists()
+
+
+def test_running_check(repo, monkeypatch):
+    monkeypatch.delenv("CL9_CLAUDE", raising=False)
+    m, _ = init(repo, session="s1")
+    sleeper = subprocess.Popen(["sleep", "30"])
+    try:
+        assert status.master_pid(repo, m) is None  # no file
+        pid_file(repo).write_text(f"session=s1\npid={sleeper.pid}\nterminal=tmux:%1\nstate=idle\nsince=x\n")
+        assert status.master_pid(repo, m) is None  # alive, but `sleep`, not `claude`: pid reuse
+        monkeypatch.setenv("CL9_CLAUDE", "/x/sleep")
+        rec = status.master_pid(repo, m)
+        assert rec and (rec.pid, rec.terminal, rec.state) == (sleeper.pid, "tmux:%1", "idle")
+        m.main.session = "other"
+        assert status.master_pid(repo, m) is None  # the file names another session
+        m.main.session = "s1"
+        sleeper.kill()
+        sleeper.wait()
+        assert status.master_pid(repo, m) is None  # dead
+    finally:
+        sleeper.kill()
+    pid_file(repo).write_text("garbage")
+    assert status.read_master_pid(repo) is None
 
 
 def test_init_installs_and_registers_status_hook(repo):
@@ -834,16 +912,25 @@ def test_malformed_settings_never_overwritten(repo):
 
 
 def test_info_master_state(repo, monkeypatch):
-    init(repo, session="s1")
+    monkeypatch.setenv("CL9_CLAUDE", "/x/sleep")
     monkeypatch.chdir(repo)
+    init(repo)
     d = json.loads(CliRunner().invoke(main, ["info", "--json"]).output)
-    assert d["master"] == {"session": "s1", "state": None, "since": None}
+    assert d["master"] == {"session": None, "state": None, "since": None, "pid": None, "terminal": None}
     assert "master -" in CliRunner().invoke(main, ["info"]).output
-    status_file(repo).parent.mkdir(parents=True)
-    status_file(repo).write_text("idle Stop 2026-12-24T10:00:00Z 123\n")
-    d = json.loads(CliRunner().invoke(main, ["info", "--json"]).output)
-    assert d["master"] == {"session": "s1", "state": "idle", "since": "2026-12-24T10:00:00Z"}
-    assert "master idle" in CliRunner().invoke(main, ["info"]).output
+    (repo / ".cl9/project.toml").write_text((repo / ".cl9/project.toml").read_text().replace('session = ""', 'session = "s1"'))
+    assert "master stopped" in CliRunner().invoke(main, ["info"]).output
+    sleeper = subprocess.Popen(["sleep", "30"])
+    try:
+        pid_file(repo).write_text(f"session=s1\npid={sleeper.pid}\nterminal=tmux:%1\nstate=idle\nsince=2026-12-24T10:00:00Z\n")
+        d = json.loads(CliRunner().invoke(main, ["info", "--json"]).output)
+        assert d["master"] == {"session": "s1", "state": "idle", "since": "2026-12-24T10:00:00Z",
+                               "pid": sleeper.pid, "terminal": "tmux:%1"}
+        assert "master idle" in CliRunner().invoke(main, ["info"]).output
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+    assert "master stopped" in CliRunner().invoke(main, ["info"]).output
 
 
 def test_status_command_refuses_unsafe_root(tmp_path):
@@ -873,18 +960,19 @@ def test_tmux_argv(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
     t = screen.Tmux()
     assert t.start_argv(m, tmp_path) == ["tmux", "-f", "/dev/null", "-L", "sock", "new-session", "-d", "-s", "cl9-7", "-c", str(tmp_path),
-                                         "-e", "CL9_MASTER=1", "--", "/x/fake", "--resume", "S"]
-    seen = []
-    monkeypatch.setattr(screen, "_run", lambda argv: seen.append(argv) or subprocess.CompletedProcess(argv, 1, "", ""))
-    assert t.running(m) is False
-    assert seen == [["tmux", "-f", "/dev/null", "-L", "sock", "has-session", "-t", "=cl9-7"]]
+                                         "--", "/x/fake", "--resume", "S"]
+    assert not hasattr(t, "running")
+    pre = ["tmux", "-f", "/dev/null", "-L", "sock"]
+    assert t.send_argvs("%3") == [
+        [*pre, "load-buffer", "-b", "cl9-send", "-"], [*pre, "paste-buffer", "-b", "cl9-send", "-p", "-d", "-t", "%3"],
+        [*pre, "send-keys", "-t", "%3", "Enter"]]
     monkeypatch.delenv("CL9_TMUX")
     assert screen.Tmux.argv("ls") == ["tmux", "-f", "/dev/null", "ls"]  # unset: the default server
     monkeypatch.delenv("CL9_TMUX_CONF")
     assert screen.Tmux.argv("ls") == ["tmux", "ls"]
 
 
-def test_herdr_argv_and_parse(tmp_path, monkeypatch):
+def test_herdr_argv(tmp_path, monkeypatch):
     from cl9 import screen
     m = start_manifest("herdr")
     monkeypatch.setenv("CL9_HC", "/x/hc")
@@ -892,40 +980,25 @@ def test_herdr_argv_and_parse(tmp_path, monkeypatch):
     h = screen.Herdr()
     assert h.start_argv(m, tmp_path) == ["/x/hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name",
                                          "cl9-7", "--cwd", str(tmp_path), "--label", "cl9.project=U-1", "--label",
-                                         "herdr.space=p", "--label", "herdr.tab=p-master", "--", "env",
-                                         "CL9_MASTER=1", "/x/fake", "--resume", "S"]
-    assert h.ls_argv(m) == ["/x/hc", "ls", "--json", "--label", "cl9.project=U-1"]
+                                         "herdr.space=p", "--label", "herdr.tab=p-master", "--",
+                                         "/x/fake", "--resume", "S"]
+    assert h.start_argv(m, tmp_path, ["/x/fake", "--session-id", "N"])[-3:] == ["/x/fake", "--session-id", "N"]
     m.screen_space = "work"
     assert h.start_argv(m, tmp_path)[12:16] == ["--label", "herdr.space=work", "--label", "herdr.tab=work-master"]
     m.screen_space, m.name = "", "HeinrichHartmann.com"
     assert h.start_argv(m, tmp_path)[12:16] == ["--label", "herdr.space=heinrichhartmann-com", "--label",
                                                 "herdr.tab=heinrichhartmann-com-master"]
-    assert h.parse_ls('[{"id": "t1"}]') and not h.parse_ls("[]")
-    assert h.parse_ls('{"terminals": [{"id": 1}]}') and not h.parse_ls("{}")
-    with pytest.raises(screen.ScreenError):
-        h.parse_ls("not json")
+    assert not hasattr(h, "running")
+    assert h.send_argv("t9", "a\nb") == ["/x/hc", "send", "t9", "a\nb"]
 
 
-def test_master_pointer_beats_manifest_and_doctor_warns(repo):
-    init(repo, name="demo", type="research", session="OLD")
-    (repo / ".cl9/sessions").mkdir(parents=True, exist_ok=True)
-    (repo / ".cl9/sessions/master").write_text("NEW\n")
-    assert status.master_session(repo, "OLD") == "NEW"
-    assert any(f.check == "master" and f.severity == "warn" for f in doctor.run(repo))
-    (repo / ".cl9/sessions/master").write_text("../x\n")
-    assert status.master_session(repo, "OLD") == "OLD"
-
-
-def test_send_argv_tmux_and_herdr(monkeypatch):
+def test_terminal_adapter_selection():
     from cl9 import screen
-    m = start_manifest("tmux")
-    monkeypatch.setenv("CL9_TMUX", "sock")
-    pre = ["tmux", "-f", "/dev/null", "-L", "sock"]
-    assert screen.Tmux().send_argvs(m) == [
-        [*pre, "load-buffer", "-b", "cl9-7", "-"], [*pre, "paste-buffer", "-b", "cl9-7", "-p", "-d", "-t", "=cl9-7:"],
-        [*pre, "send-keys", "-t", "=cl9-7:", "Enter"]]
-    monkeypatch.setenv("CL9_HC", "/x/hc")
-    assert screen.Herdr().send_argv(start_manifest("herdr"), "a\nb") == ["/x/hc", "send", "cl9-7", "a\nb"]
+    t, ident = screen.for_terminal("tmux:%3")
+    assert isinstance(t, screen.Tmux) and ident == "%3"
+    h, ident = screen.for_terminal("herdr:t9")
+    assert isinstance(h, screen.Herdr) and ident == "t9"
+    assert screen.for_terminal("-") is None and screen.for_terminal("zellij:1") is None and screen.for_terminal("tmux:") is None
 
 
 def test_msg_ids_and_header_roundtrip(tmp_path, monkeypatch):
@@ -954,15 +1027,12 @@ def test_broadcast_tables_by_tuple():
 
 class FakeScreen:
     def __init__(self):
-        self.on, self.sent, self.fail = True, [], None
+        self.sent, self.fail = [], None
 
-    def running(self, m):
-        return self.on
-
-    def send(self, m, text):
+    def send(self, terminal, text):
         if self.fail is not None:
             raise self.fail
-        self.sent.append(text)
+        self.sent.append((terminal, text))
 
 
 def test_send_guard_clause_and_files(repo, monkeypatch):
@@ -971,41 +1041,49 @@ def test_send_guard_clause_and_files(repo, monkeypatch):
     monkeypatch.chdir(repo)
     monkeypatch.setenv("CL9_MSG_ID", "m1")
     fake = FakeScreen()
-    monkeypatch.setattr(screen, "adapter", lambda m: fake)
+    live = subprocess.Popen(["sleep", "30"])
+    monkeypatch.setenv("CL9_CLAUDE", "/x/sleep")
+    monkeypatch.setattr(screen, "for_terminal", lambda t: (fake, "%1") if t.startswith("tmux:") else None)
+
+    def record(state, terminal="tmux:%1"):
+        pid_file(repo).write_text(f"session=S\npid={live.pid}\nterminal={terminal}\nstate={state}\nsince=x\n")
 
     def run(*a, input=None):
         return CliRunner().invoke(main, list(a), input=input)
 
-    assert run("send", "\n\n").exit_code != 0 and fake.sent == []
-    fake.on = False
-    assert "master not running; `cl9 start`" in run("send", "x").output
-    fake.on = True
-    (repo / ".cl9/sessions").mkdir(parents=True, exist_ok=True)
-    (repo / ".cl9/sessions/S.status").write_text("working UserPromptSubmit 2026-12-24T10:00:00Z 1\n")
-    r = run("send", "x")
-    assert r.exit_code != 0 and "working" in r.output and fake.sent == [] and not (repo / ".cl9/msgs/m1.sent").exists()
-    r = run("send", "--force", "line1\nline2 \t\n\n")
-    assert r.exit_code == 0 and r.output.strip() == "m1"
-    assert fake.sent == ["line1\nline2 (reply with `cl9 msg reply m1`)"]
-    assert (repo / ".cl9/msgs/m1.sent").read_text().endswith("---\nline1\nline2\n")
-    assert json.loads(run("msg", "show", "m1", "--json").output) == {
-        "msg": "m1", "sent": True, "replied": False, "status": None, "reply": None}
-    n = len(fake.sent)
-    r = run("send", "--force", "again")
-    assert r.exit_code != 0 and "already sent" in r.output and len(fake.sent) == n
-    from cl9 import screen as sc
-    monkeypatch.setenv("CL9_MSG_ID", "m2")
-    fake.fail = sc.ScreenError("step 1", reached=False)
-    assert run("send", "--force", "x").exit_code != 0 and not (repo / ".cl9/msgs/m2.sent").exists()
-    fake.fail = sc.ScreenError("step 3", reached=True)
-    r = run("send", "--force", "x")
-    assert r.exit_code != 0 and "delivery uncertain" in r.output and (repo / ".cl9/msgs/m2.sent").exists()
-    assert run("msg", "reply", "nope").exit_code != 0 and run("msg", "reply", "../x").exit_code != 0
-    assert not (repo / ".cl9/msgs/nope.reply.md").exists()
-    assert run("msg", "reply", "m1", "--status", "partial", input="hello\n").exit_code == 0
-    s = json.loads(run("msg", "show", "m1", "--json").output)
-    assert (s["replied"], s["status"], s["reply"]) == (True, "partial", "hello")
-    assert json.loads(run("msg", "ls", "--json").output)[0]["replied"] is True
+    try:
+        assert run("send", "\n\n").exit_code != 0 and fake.sent == []
+        assert "master not running; `cl9 start`" in run("send", "x").output
+        record("idle", terminal="-")
+        assert "master not in a screen manager" in run("send", "x").output
+        record("working")
+        r = run("send", "x")
+        assert r.exit_code != 0 and "working" in r.output and fake.sent == [] and not (repo / ".cl9/msgs/m1.sent").exists()
+        record("started")
+        r = run("send", "--force", "line1\nline2 \t\n\n")
+        assert r.exit_code == 0 and r.output.strip() == "m1"
+        assert fake.sent == [("%1", "line1\nline2 (reply with `cl9 msg reply m1`)")]
+        assert (repo / ".cl9/msgs/m1.sent").read_text().endswith("---\nline1\nline2\n")
+        assert json.loads(run("msg", "show", "m1", "--json").output) == {
+            "msg": "m1", "sent": True, "replied": False, "status": None, "reply": None}
+        n = len(fake.sent)
+        r = run("send", "--force", "again")
+        assert r.exit_code != 0 and "already sent" in r.output and len(fake.sent) == n
+        monkeypatch.setenv("CL9_MSG_ID", "m2")
+        fake.fail = screen.ScreenError("step 1", reached=False)
+        assert run("send", "--force", "x").exit_code != 0 and not (repo / ".cl9/msgs/m2.sent").exists()
+        fake.fail = screen.ScreenError("step 3", reached=True)
+        r = run("send", "--force", "x")
+        assert r.exit_code != 0 and "delivery uncertain" in r.output and (repo / ".cl9/msgs/m2.sent").exists()
+        assert run("msg", "reply", "nope").exit_code != 0 and run("msg", "reply", "../x").exit_code != 0
+        assert not (repo / ".cl9/msgs/nope.reply.md").exists()
+        assert run("msg", "reply", "m1", "--status", "partial", input="hello\n").exit_code == 0
+        s = json.loads(run("msg", "show", "m1", "--json").output)
+        assert (s["replied"], s["status"], s["reply"]) == (True, "partial", "hello")
+        assert json.loads(run("msg", "ls", "--json").output)[0]["replied"] is True
+    finally:
+        live.kill()
+        live.wait()
 
 
 def test_nested_git_repo_is_not_dirt(repo):

@@ -15,7 +15,7 @@ from pathlib import Path
 from . import beads, index, projects, section, status, templates
 from .actions import Action
 from .gitstate import GitState, git
-from .manifest import LOCAL_DIR, MANIFEST, Manifest, default_resume
+from .manifest import LOCAL_DIR, MANIFEST, Manifest
 
 CL9_DIR = Path(".cl9")
 
@@ -117,21 +117,12 @@ def status_hook(root: Path, m: Manifest) -> list[Action]:
     return out
 
 
-def master_session(root: Path, m: Manifest) -> list[Action]:
-    """Copy the hook's master session pointer into [master] session and its resume command."""
-    sid = status.master_session(root, m.main.session)
-    if sid == m.main.session:
+def drop_sessions(root: Path, m: Manifest) -> list[Action]:
+    """Delete the retired per-session status files (`.cl9/sessions/`): only the master is tracked now."""
+    d = root / status.SESSIONS
+    if not d.exists():
         return []
-    note = f"[master] session {m.main.session or '(none)'} -> {sid}"
-
-    def apply() -> None:
-        old = m.main.session
-        m.main.resume = ([sid if x == old else x for x in m.main.resume] if old and old in m.main.resume
-                         else default_resume(m.main.harness, sid))
-        m.main.session = sid
-        m.save(root)
-
-    return [Action("rewrite", str(MANIFEST), note, apply, [root / MANIFEST])]
+    return [Action("delete", str(status.SESSIONS), "retired: only .cl9/master.pid is kept", lambda: shutil.rmtree(d))]
 
 
 def brief_files(root: Path, m: Manifest) -> list[Action]:
@@ -262,7 +253,7 @@ def beads_hooks(root: Path, m: Manifest) -> list[Action]:
 
 
 INIT_STEPS: list[Step] = [local_dir, gitignore, status_hook, brief_files, cl9_brief, pointer, wiki, beads_store]
-FIX_STEPS: list[Step] = [identity, local_dir, gitignore, status_hook, master_session, brief_move, brief_files, legacy_section, cl9_brief, pointer,
+FIX_STEPS: list[Step] = [identity, local_dir, gitignore, status_hook, drop_sessions, brief_move, brief_files, legacy_section, cl9_brief, pointer,
                          wiki, beads_store, beads_hooks]
 
 
