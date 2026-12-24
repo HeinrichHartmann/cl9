@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import uuid
 from dataclasses import asdict
 from pathlib import Path
 
@@ -36,6 +37,7 @@ from .manifest import (
     TYPES,
     Manifest,
     ManifestError,
+    default_resume,
     find_root,
 )
 
@@ -51,7 +53,7 @@ def main() -> None:
 def _print_plan(acts: list[Action]) -> None:
     for a in acts:
         color = {"skip": "white", "run": "magenta", "git-config": "yellow", "move": "yellow",
-                 "rewrite": "yellow", "append": "cyan"}.get(a.kind, "green")
+                 "rewrite": "yellow", "delete": "red", "append": "cyan"}.get(a.kind, "green")
         risk = click.style(f"  [{a.risk}]", dim=True) if a.risk and a.kind not in ("create", "link") else ""
         click.echo(f"  {click.style(a.kind.ljust(10), fg=color)} {a.path}" + (f"  ({a.note})" if a.note else "") + risk)
 
@@ -194,15 +196,17 @@ def skill_status() -> None:
 def info(as_json: bool) -> None:
     """Show this project: id, name, type, labels, standard, path; --json adds the screen config and launch argv."""
     root, m = _require_root()
-    sid = status.master_session(root, m.main.session)
-    state, since = status.master_state(root, sid)
+    rec = status.master_pid(root, m)
+    sid = m.main.session
+    state = rec.state if rec else "stopped" if sid else None
     if as_json:
         click.echo(json.dumps({"id": m.id, "name": m.name, "type": m.type, "labels": m.selector_labels(),
                                "standard": m.standard, "path": str(root),
                                "screen": {"manager": m.screen_manager, "space": m.screen_space,
                                           "editor": m.screen_editor, "wrap": m.screen_wrap,
                                           "launch": m.launch_argv(root)},
-                               "master": {"session": sid or None, "state": state, "since": since}}))
+                               "master": {"session": sid or None, "state": state, "since": rec.since if rec else None,
+                                          "pid": rec.pid if rec else None, "terminal": rec.terminal if rec else None}}))
         return
     labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
     click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  master {state or '-'}  {root}")
@@ -236,17 +240,30 @@ def start() -> None:
     if m.labels.get("status") != "active":
         click.echo(f"{m.name}: not active, nothing started")
         return
+    if rec := status.master_pid(root, m):
+        click.echo(f"{m.name}: already running in {rec.terminal}")
+        return
     ad = screen.adapter(m)
     if ad is None:
         raise click.ClickException("no screen manager configured")
+    original = (root / MANIFEST).read_bytes()
+    fresh = not m.main.session and m.main.harness == "claude"
+    if fresh:
+        sid = str(uuid.uuid4())  # recorded once, before launch: the master comes up under this id
+        m.main.session, m.main.resume = sid, default_resume("claude", sid)
+        execute(root, [Action("rewrite", str(MANIFEST), f"[master] session {sid}", lambda: m.save(root), [root / MANIFEST])])
+        argv = m.fresh_argv(root, sid)
+    else:
+        argv = m.launch_argv(root)
+    (root / status.MASTER_PID).unlink(missing_ok=True)  # nobody runs: a leftover record must not outlive this launch
     try:
-        if ad.running(m):
-            click.echo(f"{m.name}: already running")
-            return
-        (root / status.MASTER).unlink(missing_ok=True)  # the next master SessionStart records the new id
-        ad.start(m, root)
-    except screen.ScreenError as e:
-        raise click.ClickException(str(e)) from None
+        ad.start(m, root, argv)
+    except Exception as e:
+        if fresh:  # the launch failed: forget the id, the next start is a fresh start again
+            (root / MANIFEST).write_bytes(original)
+        if isinstance(e, screen.ScreenError):
+            raise click.ClickException(str(e)) from None
+        raise
     click.echo(f"{m.name}: started in {m.screen_manager}")
 
 
@@ -262,18 +279,19 @@ def send(text: str, force: bool) -> None:
     mid = msgs.new_id()
     if msgs.sent_path(root, mid).exists():
         raise click.ClickException(f"message {mid} was already sent; nothing sent")
-    ad = screen.adapter(m)
-    if ad is None:
-        raise click.ClickException("no screen manager configured")
+    rec = status.master_pid(root, m)
+    if rec is None:
+        raise click.ClickException("master not running; `cl9 start`")
+    target = screen.for_terminal(rec.terminal)
+    if target is None:
+        raise click.ClickException("master not in a screen manager")
+    ad, terminal = target
+    if rec.state in ("working", "blocked") and not force:
+        raise click.ClickException(f"master is {rec.state}; wait, or use --force")
     try:
-        if not ad.running(m):
-            raise click.ClickException("master not running; `cl9 start`")
-        state, _ = status.master_state(root, status.master_session(root, m.main.session))
-        if state in ("working", "blocked") and not force:
-            raise click.ClickException(f"master is {state}; wait, or use --force")
         msgs.write(msgs.sent_path(root, mid), {"msg": mid, "date": msgs.now()}, text)  # before sending: the reply needs it
         try:
-            ad.send(m, f"{text} (reply with `cl9 msg reply {mid}`)")
+            ad.send(terminal, f"{text} (reply with `cl9 msg reply {mid}`)")
         except screen.ScreenError as e:
             if not e.reached:
                 msgs.sent_path(root, mid).unlink(missing_ok=True)

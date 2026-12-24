@@ -24,6 +24,7 @@ RISK = {
     "append": "modifies",
     "rewrite": "modifies",
     "move": "moves",
+    "delete": "deletes",
     "git-config": "git config",
     "run": "runs external command",
     "skip": "",

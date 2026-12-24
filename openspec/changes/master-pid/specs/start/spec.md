@@ -28,9 +28,9 @@ Each adapter SHALL implement `start(m, root)` and `send(terminal, text)`. A miss
 
 ### Requirement: tmux adapter
 The tmux adapter SHALL use the server named by `$CL9_TMUX` (`tmux -L`), or the default server when
-unset: start = `new-session -d -s cl9-<id> -c <root> -e HC_TERMINAL_ID= -- <argv>` (a tmux server
-started from a Herdr terminal would otherwise pass that terminal's id on); send targets the pane id
-from `master.pid`, through a paste buffer named after the pane.
+unset: start = `new-session -d -s cl9-<id> -c <root> -- <argv>`; send targets the pane id
+from `master.pid`, through a paste buffer named after the sending process. A pane's `TMUX_PANE` wins
+over an inherited `HC_TERMINAL_ID` in the hook, so a tmux server started from a Herdr terminal needs no cleanup.
 
 #### Scenario: tmux server started from a Herdr terminal
 - **WHEN** `cl9 start` runs with `HC_TERMINAL_ID=t1` set and starts the tmux server

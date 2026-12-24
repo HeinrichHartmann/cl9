@@ -22,8 +22,8 @@
 - [ ] 4.5 tests for each new scenario in the specs
 
 ## 5. Second review (cl9-97x)
-- [ ] 5.1 start deletes a leftover `.cl9/master.pid` just before launching
-- [ ] 5.2 hook: `TMUX_PANE` before `HC_TERMINAL_ID`
-- [ ] 5.3 when the terminal name is taken (session left with `/clear`, or not yet past its first event), start says so clearly
-- [ ] 5.4 paste buffer named after the sending process, not the pane
-- [ ] 5.5 hook: `Notification` is `blocked` only for `permission_prompt` and `elicitation_dialog`; other types are ignored
+- [x] 5.1 start deletes a leftover `.cl9/master.pid` just before launching
+- [x] 5.2 hook: `TMUX_PANE` before `HC_TERMINAL_ID`
+- [x] 5.3 when the terminal name is taken (session left with `/clear`, or not yet past its first event), start says so clearly
+- [x] 5.4 paste buffer named after the sending process, not the pane
+- [x] 5.5 hook: `Notification` is `blocked` only for `permission_prompt` and `elicitation_dialog`; other types are ignored

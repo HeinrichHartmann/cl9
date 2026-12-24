@@ -169,7 +169,7 @@ def test_status_hook_end_to_end(sandbox):
     sandbox.git(proj, "commit", "-q", "-m", "init")
     assert sandbox.git(proj, "status", "--porcelain").stdout == ""  # hook files are ignored
 
-    p = start("--resume", "S1", cwd=proj, env={**sandbox.env, "FAKE_CLAUDE_BLOCK": "1"})
+    p = start("--resume", "S1", cwd=proj, env={**sandbox.env, "FAKE_CLAUDE_BLOCK": "1", "FAKE_CLAUDE_IDLE_PROMPT": "1"})
     p.stdout.readline()
     assert wait_for(lambda: master_state(sandbox, proj)["state"] == "started")
     send(p, "hello")
@@ -178,9 +178,11 @@ def test_status_hook_end_to_end(sandbox):
     assert wait_for(lambda: master_state(sandbox, proj)["state"] == "idle")
     m = master_state(sandbox, proj)
     assert m["session"] == "S1" and m["since"]
-    assert (proj / ".cl9/sessions/S1.status").read_text().startswith("idle Stop ")
+    assert m["pid"] == p.pid and m["terminal"] == "-"
+    assert (proj / ".cl9/master.pid").read_text().startswith("session=S1\n")
+    assert not (proj / ".cl9/sessions").exists()
     stop(p)
-    assert wait_for(lambda: master_state(sandbox, proj)["state"] == "ended")
+    assert wait_for(lambda: master_state(sandbox, proj)["state"] == "stopped")  # ended: the pid is gone
     assert json.loads(settings.read_text())["permissions"] == {"allow": ["Bash(ls)"]}
 
 
@@ -193,9 +195,11 @@ def test_moved_project_is_reregistered_once(sandbox):
     hooks = json.loads((new / ".claude/settings.local.json").read_text())["hooks"]
     for ev in ("SessionStart", "UserPromptSubmit", "Stop", "Notification", "SessionEnd"):
         assert [e["hooks"][0]["command"] for e in hooks[ev]] == [f'sh "{new.resolve()}/.cl9/hooks/status.sh"']
+    toml = new / ".cl9/project.toml"
+    toml.write_text(toml.read_text().replace('session = ""', 'session = "S2"'))
     p = start("--resume", "S2", cwd=new, env=sandbox.env)
     p.stdout.readline()
     send(p, "hi")
-    assert wait_for(lambda: (new / ".cl9/sessions/S2.status").exists() and
-                    (new / ".cl9/sessions/S2.status").read_text().startswith("idle"))
+    assert wait_for(lambda: "state=idle" in (new / ".cl9/master.pid").read_text()
+                    if (new / ".cl9/master.pid").exists() else False)
     stop(p)
