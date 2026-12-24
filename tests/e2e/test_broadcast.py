@@ -65,3 +65,12 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
     assert len(ls) == 3 and "(manifest missing)" in ls[1] and str(kid.resolve()) in ls[1]
     r = sandbox.cl9("broadcast", "info", check=False)
     assert "2 (manifest missing)| skipped: manifest missing" in r.stdout
+
+
+def test_info_shows_screen_launch_argv(sandbox):
+    p = sandbox.project("wrapped", envrc=True)
+    f = p / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('wrap = []', 'wrap = ["caffeinate"]').replace('editor = ""', 'editor = "true"'))
+    s = json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["screen"]
+    assert (s["wrap"], s["editor"]) == (["caffeinate"], "true")
+    assert s["launch"][0] == "caffeinate" and s["launch"][-1].endswith("fake-claude")  # direnv in between if installed

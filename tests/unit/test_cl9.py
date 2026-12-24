@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -13,7 +14,7 @@ from cl9 import beads, broadcast, doctor, env, index, projects, section, steps
 from cl9.actions import execute
 from cl9.cli import main
 from cl9.init import AlreadyInitialised, plan
-from cl9.manifest import STANDARD, Manifest, find_root
+from cl9.manifest import STANDARD, Main, Manifest, find_root
 
 
 def sev(findings, check):
@@ -545,3 +546,85 @@ def test_command_tree_matches_broadcast_tables():
         has_json = any("--json" in o.opts for o in c.params if isinstance(o, click.Option))
         assert has_json == (name in broadcast.JSON), name
         assert c.help, name
+
+
+OLD_MANIFEST = """standard = 2
+uuid = "11111111-1111-1111-1111-111111111111"
+id = 1
+name = "demo"
+type = "research"
+parent = ""
+parent_uuid = ""
+
+[master]
+harness = "claude"
+session = ""
+resume = []
+sandbox = ""
+
+[screen]
+manager = "herdr"
+space = ""
+
+[tools]
+cli = []
+
+[tasks]
+provider = "beads"
+
+[labels]
+team = "x"
+"""
+
+
+def test_screen_defaults_round_trip_and_types(repo):
+    m, _ = init(repo, editor="nvim .")
+    m.screen_wrap = ["caffeinate", "-i"]
+    m.save(repo)
+    m2 = Manifest.load(repo)
+    assert (m2.screen_editor, m2.screen_wrap) == ("nvim .", ["caffeinate", "-i"])
+
+
+def test_old_manifest_without_editor_and_wrap(repo):
+    init(repo)
+    p = repo / ".cl9/project.toml"
+    p.write_text(OLD_MANIFEST)
+    m = Manifest.load(repo)
+    assert (m.screen_editor, m.screen_wrap) == ("", [])
+    assert not m.problems()
+    assert not [f for f in doctor.run(repo) if "screen" in f.message]
+    m.save(repo)
+    assert Manifest.load(repo).labels == {"team": "x"}
+
+
+def test_wrong_wrap_type_is_reported_and_never_splatted(repo):
+    init(repo)
+    p = repo / ".cl9/project.toml"
+    p.write_text(re.sub(r"(?m)^wrap = .*$", 'wrap = "caffeinate"', p.read_text()))
+    m = Manifest.load(repo)
+    assert m.screen_wrap == []
+    assert any("screen.wrap" in x for x in m.problems())
+    assert any("screen.wrap" in x.message for x in doctor.run(repo))
+    assert "c" not in m.launch_argv(repo)
+
+
+def test_launch_argv_scenarios(tmp_path, monkeypatch):
+    monkeypatch.setenv("CL9_CLAUDE", "/x/claude")
+    monkeypatch.setattr(env.shutil, "which", lambda name: "/bin/direnv")
+    m = Manifest(name="d", type="research", main=Main(session="abc", resume=["claude", "--resume", "abc", "--model", "S"]),
+                 screen_wrap=["caffeinate", "-i"])
+    assert m.launch_argv(tmp_path) == ["caffeinate", "-i", "/x/claude", "--resume", "abc", "--model", "S"]
+    (tmp_path / ".envrc").write_text("")
+    assert m.launch_argv(tmp_path) == ["caffeinate", "-i", "direnv", "exec", str(tmp_path),
+                                       "/x/claude", "--resume", "abc", "--model", "S"]
+    m.main.session, m.screen_wrap = "", []
+    assert m.launch_argv(tmp_path) == ["direnv", "exec", str(tmp_path), "/x/claude"]
+    monkeypatch.setattr(env.shutil, "which", lambda name: None)
+    assert m.launch_argv(tmp_path) == ["/x/claude"]
+    monkeypatch.delenv("CL9_CLAUDE")
+    assert m.launch_argv(tmp_path) == ["claude"]
+    assert m.editor_argv(tmp_path) == []
+    m.screen_editor = "nvim ."
+    assert m.editor_argv(tmp_path) == ["sh", "-c", "nvim ."]
+    monkeypatch.setattr(env.shutil, "which", lambda name: "/bin/direnv")
+    assert m.editor_argv(tmp_path) == ["direnv", "exec", str(tmp_path), "sh", "-c", "nvim ."]
