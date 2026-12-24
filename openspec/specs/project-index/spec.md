@@ -1,0 +1,158 @@
+# project-index Specification
+
+## Purpose
+
+The index of known projects and how a project is identified: identity (uuid), index slot (id),
+location (path) and label (name). The index is the only source cl9 uses for "all projects" and for
+relations between projects.
+
+## Requirements
+
+### Requirement: Four separate concerns identify a project
+Each project SHALL have a `uuid` (identity, generated once, never changed), an `id` (its slot in the
+index: a low integer used for selection), a `path` (its location, stored resolved in the index) and
+a `name` (a label). The manifest SHALL record `uuid` and `id`; the index SHALL record `id`, `uuid`
+and `path`.
+
+#### Scenario: Fields after init
+- **WHEN** a project is created with `cl9 init`
+- **THEN** its manifest has a `uuid` and an `id`, and the index has an entry with the same `id`, `uuid` and the resolved path
+
+### Requirement: Ids are low integers and never reused
+Project ids SHALL be positive integers assigned in registration order, only ever increasing. An id
+once assigned MUST NOT be given to another project, also after its project was removed. (This change
+adds no removal command; removal is later `cl9 global` maintenance.)
+
+#### Scenario: First registrations
+- **WHEN** three projects are created with `cl9 init` in a fresh `CL9_HOME`
+- **THEN** they get ids 1, 2 and 3 in creation order
+
+#### Scenario: Removed project keeps its id taken
+- **WHEN** project 2's entry is removed from the index (by hand, as tests do) and a new project is registered
+- **THEN** the new project gets id 4, not 2
+
+### Requirement: Init creates what is missing and changes nothing that exists
+`cl9 init` SHALL create, from templates, only what is missing (`.cl9/` with manifest and generated
+`.cl9/AGENTS.md`, wiki skeleton, beads tracker, `AGENTS.md`, `CLAUDE.md` link, `.gitignore`) and
+register the project. It MUST NOT modify, replace or remove any existing file, wiki page or
+tracker, apart from the supported mutations below.
+
+#### Scenario: Existing content is left alone
+- **WHEN** `cl9 init` runs in a folder that already has a wiki, a beads tracker, an `AGENTS.md` and a `.gitignore`
+- **THEN** the wiki and tracker are byte-identical afterwards, `.gitignore` and `AGENTS.md` differ only by the appended `.cl9/` line and the added pointer section, and the project is registered
+
+### Requirement: Init's supported mutations
+The only changes `cl9 init` SHALL make to existing files are: appending `.cl9/` to `.gitignore`, and
+adding the cl9 pointer section to `AGENTS.md` (and `CLAUDE.md` when it is a separate file). Both
+SHALL be idempotent.
+
+#### Scenario: Supported mutations are idempotent
+- **WHEN** `.gitignore` already ignores `.cl9/` and `AGENTS.md` already has the pointer section
+- **THEN** `cl9 init` leaves both byte-identical
+
+#### Scenario: Missing pieces are created
+- **WHEN** `cl9 init` runs in an empty git repo
+- **THEN** the manifest, `.cl9/AGENTS.md`, wiki skeleton, beads tracker, `AGENTS.md` with the pointer line, `CLAUDE.md` link and a `.gitignore` ignoring `.cl9/` exist, the project is registered, and the only new commit, if any, is the one `bd init` makes
+
+### Requirement: Providers are chosen per project, none included
+`cl9 init` SHALL accept `--tasks-provider` (`beads` or `none`, default `beads`) and
+`--screen-manager` (`herdr`, `tmux` or `none`, default `herdr`) and record them in the manifest.
+When a provider is `none`, cl9 SHALL neither set it up nor report findings about it.
+
+#### Scenario: No tasks provider
+- **WHEN** `cl9 init --tasks-provider none` runs with `bd` on PATH
+- **THEN** no `bd` command runs, the manifest records `provider = "none"`, and `cl9 doctor` reports nothing about a tracker
+
+### Requirement: Tools keep their own behaviour
+cl9 SHALL follow the policies of the tools it runs and MUST NOT prevent or undo their effects; for
+example `bd init` commits its own config, and cl9 leaves that commit in place.
+
+#### Scenario: bd's commit stays
+- **WHEN** `cl9 init` runs `bd init` in a git repo
+- **THEN** bd's commit is in the history afterwards and cl9 made no commit of its own
+
+### Requirement: Init refuses on an initialised project
+`cl9 init` SHALL refuse, without changing anything, when the folder already has a cl9 manifest, and
+point to `cl9 doctor --fix`.
+
+#### Scenario: Second init
+- **WHEN** `cl9 init` runs on a folder that has `.cl9/project.toml`
+- **THEN** it exits with an error naming `cl9 doctor --fix` and no file changes
+
+### Requirement: Doctor resolves registration by identity
+`cl9 doctor` SHALL compare the manifest's `uuid` with the index and report: not registered (unknown
+or missing uuid), moved (known uuid, registered path gone), or copied (known uuid, registered path
+still holds that uuid). `cl9 doctor --fix` SHALL register an unregistered project (assigning a uuid
+if missing) and update the path of a moved one; a copy is only reported.
+
+#### Scenario: Manifest without registration
+- **WHEN** a folder has a manifest unknown to the index and `cl9 doctor --fix --yes` runs
+- **THEN** the project is registered with the next free id and keeps (or gets) a uuid
+
+#### Scenario: Folder moved
+- **WHEN** a registered project folder is moved and `cl9 doctor --fix --yes` runs in its new location
+- **THEN** the index entry keeps its id and uuid and now has the new path; no second entry is created
+
+#### Scenario: Folder copied
+- **WHEN** a registered project folder is copied and `cl9 doctor` runs in the copy
+- **THEN** doctor reports the copy as a duplicate identity, and `--fix` changes nothing for it
+
+#### Scenario: Via a symlinked path
+- **WHEN** a registered project is reached through a symlink to its folder (e.g. `/var/...` vs `/private/var/...`) and `cl9 doctor --fix` runs
+- **THEN** it is recognised as the same project; no entry or path changes
+
+### Requirement: Names are labels and may clash
+Names SHALL NOT identify a project. When two registered projects share a name, `cl9 doctor` SHALL
+warn in both.
+
+#### Scenario: Duplicate name
+- **WHEN** two registered projects have the same name
+- **THEN** `cl9 doctor` warns about the clash in each, and both keep working
+
+### Requirement: Parent links use the uuid, with the name for humans
+A manifest MAY set `parent` (a name) and `parent_uuid`. When `parent_uuid` is set it SHALL decide;
+otherwise the name SHALL be resolved through the index, choosing the lowest id and warning when it
+is ambiguous. `cl9 doctor --fix` SHALL fill in `parent_uuid` when the name resolves unambiguously.
+
+#### Scenario: Parent set by name
+- **WHEN** a child's manifest has `parent = "Boss"` only and `cl9 doctor --fix --yes` runs
+- **THEN** the manifest also has Boss's `parent_uuid`
+
+#### Scenario: Parent renamed
+- **WHEN** the parent project is renamed after the child's `parent_uuid` was recorded
+- **THEN** the child still resolves to the same parent
+
+### Requirement: The index is the only source of projects
+Wherever cl9 needs all projects or a project's children (listing, `doctor`, the generated
+`.cl9/AGENTS.md`), it SHALL read the index and the registered projects' manifests, and MUST NOT scan
+folders. A project's children are the registered projects whose parent link resolves to it.
+
+#### Scenario: Children from anywhere
+- **WHEN** a child project in an unrelated folder links to a registered project as its parent
+- **THEN** the parent's `.cl9/AGENTS.md`, after `cl9 doctor --fix` in the parent, lists the child
+
+#### Scenario: A child does not edit its parent
+- **WHEN** a new child project is created with `cl9 init`
+- **THEN** no file in the parent's folder changes; the parent's `.cl9/AGENTS.md` is updated on the parent's next `cl9 doctor --fix`, and until then `cl9 doctor` in the parent reports it as outdated
+
+#### Scenario: Unregistered folders are invisible
+- **WHEN** a folder has a manifest but is not in the index
+- **THEN** it does not appear as a project or child elsewhere, and `cl9 doctor` in that folder reports it as not registered
+
+### Requirement: Upgrades within v2 run as migrations
+`cl9 doctor --fix` SHALL run pending migrations for projects on an older v2 standard before other
+repairs. This change adds the first one, standard 1 → 2: assign a uuid, register the project and
+record its id in the manifest, and fill in `parent_uuid` where the parent name resolves. Projects
+from cl9 v1 are not supported.
+
+#### Scenario: Standard 1 project upgraded
+- **WHEN** a project with a standard-1 manifest (no uuid, no id) is repaired with `cl9 doctor --fix --yes`
+- **THEN** its manifest is on standard 2 with a uuid and id, it is registered, and its own content is unchanged
+
+#### Scenario: Normal commands refuse an old standard
+- **WHEN** a command that acts on one project, other than `doctor`, runs on a standard-1 project
+- **THEN** it refuses and points to `cl9 doctor --fix`
+
+#### Scenario: Listing shows old projects
+- **WHEN** `cl9 ls` runs and a registered project is on standard 1
+- **THEN** it is listed and marked as needing `cl9 doctor --fix`; the listing does not fail
