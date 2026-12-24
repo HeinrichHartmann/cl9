@@ -57,8 +57,14 @@ def read_pid_file(p):
 
 def test_fresh_start_records_the_session_once(sandbox, tmux):
     p = make(sandbox, "p")
-    assert 'session = ""' in (p / ".cl9/project.toml").read_text()
-    sandbox.cl9("start", cwd=p)
+    before = (p / ".cl9/project.toml").read_bytes()
+    assert b'session = ""' in before
+    tmux.start("cl9-1", "sleep 60")  # the session name is taken: the launch fails
+    r = sandbox.cl9("start", cwd=p, check=False)
+    assert r.returncode == 1 and "tmux new-session failed" in r.stderr
+    assert (p / ".cl9/project.toml").read_bytes() == before  # a failed launch leaves the manifest untouched
+    tmux.run("kill-session", "-t", "cl9-1")
+    sandbox.cl9("start", cwd=p, env={"HC_TERMINAL_ID": "outer-terminal"})  # launched from a Herdr terminal
     toml = (p / ".cl9/project.toml").read_text()
     sid = re.search(r'^session = "([0-9a-f-]{36})"', toml, re.MULTILINE).group(1)
     assert f'"--resume", "{sid}"' in toml
@@ -66,17 +72,13 @@ def test_fresh_start_records_the_session_once(sandbox, tmux):
     assert rec["session"] == sid and rec["terminal"].startswith("tmux:%")
     assert json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["master"]["session"] == sid
     assert not (p / ".cl9/sessions").exists()
-    r = sandbox.cl9("start", cwd=p)  # running: nothing starts, the terminal is named
-    assert "already running" in r.stdout and rec["terminal"] in r.stdout
-    assert (p / ".cl9/project.toml").read_text() == toml and len(tmux.panes()) == 1
-
-
-def test_doctor_fix_drops_the_old_sessions_folder(sandbox):
-    p = make(sandbox, "p")
-    (p / ".cl9/sessions").mkdir()
+    (p / ".cl9/sessions").mkdir()  # left over from the old layout: doctor --fix drops it
     (p / ".cl9/sessions/S.status").write_text("idle Stop 2026-12-24T10:00:00Z 1\n")
     sandbox.cl9("doctor", "--fix", "--yes", cwd=p, check=False)
     assert not (p / ".cl9/sessions").exists()
+    r = sandbox.cl9("start", cwd=p)  # running: nothing starts, the terminal is named
+    assert "already running" in r.stdout and rec["terminal"] in r.stdout
+    assert (p / ".cl9/project.toml").read_text() == toml and len(tmux.panes()) == 1
 
 
 def test_trust_prompt_left_alone(sandbox, tmux):

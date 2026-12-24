@@ -17,32 +17,38 @@ case "$ev" in
 esac
 case "$sid" in ""|*/*|.*) exit 0 ;; esac
 dir="$(dirname "$0")/.."
-master=$(sed -n '/^\[master\]/,/^\[/s/^session *= *"\([^"]*\)".*/\1/p' "$dir/project.toml" 2>/dev/null | head -n 1)
+master=$(sed -n '/^\[master\]/,/^\[/s/^[[:space:]]*session[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$dir/project.toml" 2>/dev/null | head -n 1)
 [ -n "$master" ] && [ "$master" = "$sid" ] || exit 0
 file="$dir/master.pid"
 terminal=-
 if [ -n "$HC_TERMINAL_ID" ]; then terminal="herdr:$HC_TERMINAL_ID"
 elif [ -n "$TMUX_PANE" ]; then terminal="tmux:$TMUX_PANE"; fi
-oldpid="" oldterm="" oldstate="" oldsince=""
+# start time of a pid, trimmed; empty when ps cannot say (macOS sandbox) or the pid is gone
+started_of() { LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+oldpid="" oldterm="" oldstate="" oldsince="" oldstarted=""
 if [ -f "$file" ]; then
   while IFS='=' read -r k v; do
-    case "$k" in pid) oldpid=$v ;; terminal) oldterm=$v ;; state) oldstate=$v ;; since) oldsince=$v ;; esac
+    case "$k" in pid) oldpid=$v ;; started) oldstarted=$v ;; terminal) oldterm=$v ;; state) oldstate=$v ;; since) oldsince=$v ;; esac
   done < "$file"
 fi
-# another live claude holds the file: leave it, and tell a starting duplicate
-if [ -n "$oldpid" ] && [ "$oldpid" != "$PPID" ] && kill -0 "$oldpid" 2>/dev/null; then
-  name="${CL9_CLAUDE:-claude}"; name="${name##*/}"
-  set -f
-  set -- $(ps -p "$oldpid" -o command= 2>/dev/null)
-  if [ "${1##*/}" = "$name" ] || [ "${2##*/}" = "$name" ]; then
+started=$(started_of "$PPID")
+# another process still is the running master: leave the file, and tell a starting duplicate
+if [ -n "$oldpid" ] && [ "$oldpid" != "$PPID" ] && [ "$oldstate" != ended ]; then
+  cur=$(started_of "$oldpid")
+  live=0
+  if kill -0 "$oldpid" 2>/dev/null || [ -n "$cur" ]; then  # kill -0 can fail with EPERM on a live pid
+    # same start time, or no evidence either way (ps prints nothing): running
+    if [ -z "$cur" ] || [ -z "$oldstarted" ] || [ "$cur" = "$oldstarted" ]; then live=1; fi
+  fi
+  if [ "$live" = 1 ]; then
     [ "$ev" = SessionStart ] && echo "cl9: this session is a duplicate master: pid $oldpid already runs it (terminal $oldterm); master.pid left unchanged"
     exit 0
   fi
 fi
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-[ "$oldpid" = "$PPID" ] && [ "$oldstate" = "$state" ] && [ -n "$oldsince" ] && since=$oldsince
+[ "$oldpid" = "$PPID" ] && [ "$oldstarted" = "$started" ] && [ "$oldstate" = "$state" ] && [ -n "$oldsince" ] && since=$oldsince
 tmp="$dir/.master.pid.$$.tmp"
-if printf 'session=%s\npid=%s\nterminal=%s\nstate=%s\nsince=%s\n' "$sid" "$PPID" "$terminal" "$state" "$since" > "$tmp" 2>/dev/null; then
+if printf 'session=%s\npid=%s\nstarted=%s\nterminal=%s\nstate=%s\nsince=%s\n' "$sid" "$PPID" "$started" "$terminal" "$state" "$since" > "$tmp" 2>/dev/null; then
   mv -f "$tmp" "$file" 2>/dev/null || rm -f "$tmp"
 else
   rm -f "$tmp"

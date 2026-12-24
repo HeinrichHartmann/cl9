@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
-from . import env
 from .manifest import Manifest
 
 SCRIPT = Path(".cl9/hooks/status.sh")
@@ -103,36 +102,45 @@ class Master:
     terminal: str  # herdr:<id> | tmux:<pane> | -
     state: str
     since: str
+    started: str = ""  # start time of the pid
 
 
 def read_master_pid(root: Path) -> Master | None:
     try:
         kv = dict(ln.split("=", 1) for ln in (root / MASTER_PID).read_text().splitlines() if "=" in ln)
-        return Master(kv["session"], int(kv["pid"]), kv.get("terminal", "-"), kv.get("state", ""), kv.get("since", ""))
+        return Master(kv["session"], int(kv["pid"]), kv.get("terminal", "-"), kv.get("state", ""), kv.get("since", ""), kv.get("started", ""))
     except (OSError, KeyError, ValueError):
         return None
 
 
-def harness_name(harness: str) -> str:
-    """The command name the harness process runs as (`claude`, or CL9_CLAUDE's basename in tests)."""
-    return Path(env.claude_cmd([harness])[0]).name
+def started_of(pid: int) -> str:
+    """The process start time as `ps` prints it (same command as the hook); empty when ps cannot say."""
+    try:
+        r = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False,
+                           env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
+    except OSError:
+        return ""
+    return r.stdout.strip()
 
 
-def runs_as(pid: int, name: str) -> bool:
-    """The pid is alive and its command (or the script an interpreter runs) is `name`."""
+def same_process(pid: int, started: str) -> bool:
+    """The pid is alive and is the process started at `started`. Without evidence (ps prints nothing,
+    or nothing was recorded) a live pid counts as the same process."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    except OSError:
-        pass  # exists, not ours
-    r = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, check=False)
-    return name in {Path(w).name for w in r.stdout.split()[:2]}
+    except PermissionError:
+        pass  # alive, not ours
+    cur = started_of(pid)
+    return not cur or not started or cur == started
 
 
 def master_pid(root: Path, m: Manifest) -> Master | None:
-    """The one running check: the master record when its session is the manifest's and its pid runs the harness."""
+    """The one running check: the master record when its session is the manifest's, its state is not
+    `ended` and its pid is still the recorded process."""
     rec = read_master_pid(root)
-    if rec and m.main.session and rec.session == m.main.session and runs_as(rec.pid, harness_name(m.main.harness)):
+    if rec and m.main.session and rec.session == m.main.session \
+            and rec.state != "ended" and same_process(rec.pid, rec.started):
         return rec
     return None

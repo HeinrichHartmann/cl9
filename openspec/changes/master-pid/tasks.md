@@ -15,8 +15,8 @@
 - [x] 3.3 `make test` + `make lint` green
 
 ## 4. Review fixes (cl9-98q)
-- [ ] 4.1 `started=` in master.pid; running = pid alive + same start time + not `ended`, in Python and the hook; drop the command-name match and `CL9_CLAUDE` from the hook; unreadable start time counts as running
-- [ ] 4.2 start restores the manifest when the launch fails
-- [ ] 4.3 tmux: `-e HC_TERMINAL_ID=` on new-session; paste buffer named per pane
-- [ ] 4.4 hook line match accepts leading whitespace and tabs around `=`
-- [ ] 4.5 tests for each new scenario in the specs
+- [x] 4.1 `started=` in master.pid; running = pid alive + same start time + not `ended`, in Python and the hook; drop the command-name match and `CL9_CLAUDE` from the hook; unreadable start time counts as running
+- [x] 4.2 start restores the manifest when the launch fails
+- [x] 4.3 tmux: `-e HC_TERMINAL_ID=` on new-session; paste buffer named per pane
+- [x] 4.4 hook line match accepts leading whitespace and tabs around `=`
+- [x] 4.5 tests for each new scenario in the specs

@@ -36,7 +36,9 @@ class Tmux:
         return ["tmux", *(["-f", conf] if conf else []), *(["-L", sock] if sock else []), *args]
 
     def start_argv(self, m: Manifest, root: Path, argv: list[str] | None = None) -> list[str]:
-        return self.argv("new-session", "-d", "-s", self.session(m), "-c", str(root), "--", *(argv or m.launch_argv(root)))
+        return self.argv("new-session", "-d", "-s", self.session(m), "-c", str(root),
+                         "-e", "HC_TERMINAL_ID=",  # emptied: the pane is a tmux pane, not the Herdr terminal that ran `cl9 start`
+                         "--", *(argv or m.launch_argv(root)))
 
     def start(self, m: Manifest, root: Path, argv: list[str] | None = None) -> None:
         """Start the master; `argv` overrides the launch command (a fresh session with its id)."""
@@ -46,7 +48,7 @@ class Tmux:
 
     def send_argvs(self, pane: str) -> list[list[str]]:
         """load-buffer (text on stdin), paste as one bracketed paste and delete the buffer, then Enter."""
-        buf = "cl9-send"
+        buf = f"cl9-send-{pane}"  # per pane: two concurrent sends must not share a buffer
         return [self.argv("load-buffer", "-b", buf, "-"), self.argv("paste-buffer", "-b", buf, "-p", "-d", "-t", pane),
                 self.argv("send-keys", "-t", pane, "Enter")]
 

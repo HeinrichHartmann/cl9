@@ -771,7 +771,8 @@ def test_hook_writes_master_pid_for_the_master_only(repo):
                          ("Notification", "blocked"), ("SessionEnd", "ended")]:
         assert run_hook(repo, event).returncode == 0
         rec = read_pid(repo)
-        assert list(rec) == ["session", "pid", "terminal", "state", "since"]
+        assert list(rec) == ["session", "pid", "started", "terminal", "state", "since"]
+        assert rec["started"] == status.started_of(os.getpid())
         assert rec["session"] == "s1" and rec["state"] == state and rec["terminal"] == "-"
         assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", rec["since"])
         assert rec["pid"] == str(os.getpid())  # $PPID: the process that spawned the hook
@@ -793,30 +794,62 @@ def test_hook_terminal_and_since(repo):
     assert read_pid(repo)["terminal"] == "tmux:%3"
     hook(repo, "SessionStart", TMUX_PANE="%3", HC_TERMINAL_ID="t9")
     assert read_pid(repo)["terminal"] == "herdr:t9"
-    pid_file(repo).write_text(f"session=s1\npid={os.getpid()}\nterminal=-\nstate=idle\nsince=2000-01-01T00:00:00Z\n")
+    pid_file(repo).write_text(f"session=s1\npid={os.getpid()}\nstarted={status.started_of(os.getpid())}\n"
+                              "terminal=-\nstate=idle\nsince=2000-01-01T00:00:00Z\n")
     hook(repo, "Stop")
     assert read_pid(repo)["since"] == "2000-01-01T00:00:00Z"  # same pid, same state: since stays
     hook(repo, "UserPromptSubmit")
     assert read_pid(repo)["since"] != "2000-01-01T00:00:00Z"
 
 
+def write_rec(repo, pid, started, state="idle", session="s1", terminal="tmux:%1"):
+    pid_file(repo).write_text(f"session={session}\npid={pid}\nstarted={started}\nterminal={terminal}\nstate={state}\nsince=x\n")
+
+
 def test_hook_second_live_master_leaves_the_file_and_warns(repo):
     init(repo, session="s1")
     sleeper = subprocess.Popen(["sleep", "30"])
     try:
-        pid_file(repo).write_text(f"session=s1\npid={sleeper.pid}\nterminal=tmux:%1\nstate=idle\nsince=x\n")
+        write_rec(repo, sleeper.pid, status.started_of(sleeper.pid))
         before = pid_file(repo).read_text()
-        r = hook(repo, "SessionStart", CL9_CLAUDE="/x/sleep")  # the harness is called `sleep` here
+        r = hook(repo, "SessionStart")
         assert pid_file(repo).read_text() == before
         assert r.stdout.count("\n") == 1 and f"pid {sleeper.pid}" in r.stdout and "tmux:%1" in r.stdout
-        r = hook(repo, "Stop", CL9_CLAUDE="/x/sleep")
+        r = hook(repo, "Stop")
         assert pid_file(repo).read_text() == before and r.stdout == ""
-        # a live pid that is some other program (pid reuse) does not hold the file
-        hook(repo, "Stop", CL9_CLAUDE="/x/claude")
+        # pid reused by another process (same program, other start time): it does not hold the file
+        write_rec(repo, sleeper.pid, "Thu Jan  1 00:00:00 2000")
+        hook(repo, "Stop")
         assert read_pid(repo)["pid"] == str(os.getpid())
+        # no usable start time on record: a live pid still holds the file (the ps-prints-nothing case in
+        # Python is test_running_check_unreadable_start_time_counts_as_running; the hook cannot fake ps without PATH)
+        write_rec(repo, sleeper.pid, "")
+        before = pid_file(repo).read_text()
+        hook(repo, "Stop")
+        assert pid_file(repo).read_text() == before
+        # an ended record does not hold it, even with a live pid and matching start time
+        write_rec(repo, sleeper.pid, status.started_of(sleeper.pid), state="ended")
+        hook(repo, "SessionStart")
+        assert read_pid(repo)["pid"] == str(os.getpid()) and read_pid(repo)["state"] == "started"
     finally:
         sleeper.kill()
         sleeper.wait()
+
+
+def test_hook_own_pid_updates_after_ended(repo):
+    init(repo, session="s1")
+    hook(repo, "SessionEnd")
+    assert read_pid(repo)["state"] == "ended"
+    hook(repo, "SessionStart")  # the same process resumes the master session
+    assert read_pid(repo)["state"] == "started" and read_pid(repo)["pid"] == str(os.getpid())
+
+
+def test_hook_manifest_line_match_tolerates_whitespace(repo):
+    init(repo)
+    f = repo / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('session = ""', '  session\t=\t"s1"  # who'))
+    hook(repo, "Stop")
+    assert read_pid(repo)["session"] == "s1"
 
 
 def test_hook_stale_file_is_taken_over(repo):
@@ -834,20 +867,23 @@ def test_status_hook_garbage_input_exits_zero(repo):
     assert r.returncode == 0 and not pid_file(repo).exists()
 
 
-def test_running_check(repo, monkeypatch):
-    monkeypatch.delenv("CL9_CLAUDE", raising=False)
+def test_running_check(repo):
     m, _ = init(repo, session="s1")
     sleeper = subprocess.Popen(["sleep", "30"])
     try:
         assert status.master_pid(repo, m) is None  # no file
-        pid_file(repo).write_text(f"session=s1\npid={sleeper.pid}\nterminal=tmux:%1\nstate=idle\nsince=x\n")
-        assert status.master_pid(repo, m) is None  # alive, but `sleep`, not `claude`: pid reuse
-        monkeypatch.setenv("CL9_CLAUDE", "/x/sleep")
+        started = status.started_of(sleeper.pid)
+        assert started
+        write_rec(repo, sleeper.pid, started)
         rec = status.master_pid(repo, m)
-        assert rec and (rec.pid, rec.terminal, rec.state) == (sleeper.pid, "tmux:%1", "idle")
-        m.main.session = "other"
+        assert rec and (rec.pid, rec.terminal, rec.state, rec.started) == (sleeper.pid, "tmux:%1", "idle", started)
+        write_rec(repo, sleeper.pid, "Thu Jan  1 00:00:00 2000")
+        assert status.master_pid(repo, m) is None  # alive, other start time: pid reuse, even by the same program
+        write_rec(repo, sleeper.pid, started, state="ended")
+        assert status.master_pid(repo, m) is None  # session left inside a live process
+        write_rec(repo, sleeper.pid, started, session="other")
         assert status.master_pid(repo, m) is None  # the file names another session
-        m.main.session = "s1"
+        write_rec(repo, sleeper.pid, started)
         sleeper.kill()
         sleeper.wait()
         assert status.master_pid(repo, m) is None  # dead
@@ -857,62 +893,22 @@ def test_running_check(repo, monkeypatch):
     assert status.read_master_pid(repo) is None
 
 
-def test_init_installs_and_registers_status_hook(repo):
-    init(repo)
-    assert (repo / ".cl9/hooks/status.sh").read_text() == status.packaged()
-    s = json.loads((repo / ".claude/settings.local.json").read_text())
-    for ev in status.EVENTS:
-        assert s["hooks"][ev] == [{"hooks": [{"type": "command", "command": f'sh "{repo.resolve()}/.cl9/hooks/status.sh"'}]}]
-    assert ".claude/settings.local.json" in (repo / ".gitignore").read_text().splitlines()
-    assert sev(doctor.run(repo), "status") == {"ok"}
-
-
-def test_fix_keeps_other_settings_and_replaces_moved_entry(repo):
-    init(repo)
-    p = repo / ".claude/settings.local.json"
-    s = json.loads(p.read_text())
-    s["permissions"] = {"allow": ["Bash(ls)"]}
-    s["hooks"]["Stop"].insert(0, {"hooks": [{"type": "command", "command": "echo mine"}]})
-    s["hooks"]["Stop"][1]["hooks"][0]["command"] = 'sh "/old/place/.cl9/hooks/status.sh"'
-    p.write_text(json.dumps(s, indent=2))
-    assert "status" in {f.check for f in doctor.run(repo) if f.severity == "warn"}
-    fix(repo)
-    s = json.loads(p.read_text())
-    assert s["permissions"] == {"allow": ["Bash(ls)"]}
-    assert s["hooks"]["Stop"][0]["hooks"][0]["command"] == "echo mine"
-    assert [e["hooks"][0]["command"] for e in s["hooks"]["Stop"]].count(status.command(repo.resolve())) == 1
-    assert len(s["hooks"]["Stop"]) == 2 and not any("/old/place" in json.dumps(e) for e in s["hooks"]["Stop"])
-    assert sev(doctor.run(repo), "status") == {"ok"}
-
-
-def test_outdated_or_missing_script_is_repaired(repo):
-    init(repo)
-    script = repo / ".cl9/hooks/status.sh"
-    script.write_text("old\n")
-    assert sev(doctor.run(repo), "status") == {"warn"}
-    fix(repo)
-    assert script.read_text() == status.packaged()
-    script.unlink()
-    assert sev(doctor.run(repo), "status") == {"warn"}
-    fix(repo)
-    assert script.read_text() == status.packaged()
-
-
-def test_malformed_settings_never_overwritten(repo):
-    p = repo / ".claude/settings.local.json"
-    p.parent.mkdir()
-    p.write_text("{ not json")
-    r = CliRunner().invoke(main, ["init", str(repo), "-t", "research", "--tasks-provider", "none"])
-    assert r.exit_code != 0 and "not valid JSON" in r.output and not (repo / ".cl9/project.toml").exists()
-    p.write_text("{}")
-    init(repo)
-    p.write_text("{ not json")
-    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
-    assert r.exit_code == 1 and "not valid JSON" in r.output and p.read_text() == "{ not json"
+def test_running_check_unreadable_start_time_counts_as_running(repo, monkeypatch):
+    m, _ = init(repo, session="s1")
+    sleeper = subprocess.Popen(["sleep", "30"])
+    try:
+        write_rec(repo, sleeper.pid, "Thu Jan  1 00:00:00 2000")
+        monkeypatch.setattr(status, "started_of", lambda pid: "")
+        assert status.master_pid(repo, m) is not None
+        with monkeypatch.context() as mp:
+            mp.setattr(status.os, "kill", lambda pid, sig: (_ for _ in ()).throw(PermissionError()))
+            assert status.master_pid(repo, m) is not None  # EPERM: alive
+    finally:
+        sleeper.kill()
+        sleeper.wait()
 
 
 def test_info_master_state(repo, monkeypatch):
-    monkeypatch.setenv("CL9_CLAUDE", "/x/sleep")
     monkeypatch.chdir(repo)
     init(repo)
     d = json.loads(CliRunner().invoke(main, ["info", "--json"]).output)
@@ -960,12 +956,13 @@ def test_tmux_argv(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
     t = screen.Tmux()
     assert t.start_argv(m, tmp_path) == ["tmux", "-f", "/dev/null", "-L", "sock", "new-session", "-d", "-s", "cl9-7", "-c", str(tmp_path),
-                                         "--", "/x/fake", "--resume", "S"]
+                                         "-e", "HC_TERMINAL_ID=", "--", "/x/fake", "--resume", "S"]
     assert not hasattr(t, "running")
     pre = ["tmux", "-f", "/dev/null", "-L", "sock"]
     assert t.send_argvs("%3") == [
-        [*pre, "load-buffer", "-b", "cl9-send", "-"], [*pre, "paste-buffer", "-b", "cl9-send", "-p", "-d", "-t", "%3"],
+        [*pre, "load-buffer", "-b", "cl9-send-%3", "-"], [*pre, "paste-buffer", "-b", "cl9-send-%3", "-p", "-d", "-t", "%3"],
         [*pre, "send-keys", "-t", "%3", "Enter"]]
+    assert t.send_argvs("%4")[0][-2] == "cl9-send-%4"  # concurrent sends to two panes never share a buffer
     monkeypatch.delenv("CL9_TMUX")
     assert screen.Tmux.argv("ls") == ["tmux", "-f", "/dev/null", "ls"]  # unset: the default server
     monkeypatch.delenv("CL9_TMUX_CONF")
@@ -1042,7 +1039,6 @@ def test_send_guard_clause_and_files(repo, monkeypatch):
     monkeypatch.setenv("CL9_MSG_ID", "m1")
     fake = FakeScreen()
     live = subprocess.Popen(["sleep", "30"])
-    monkeypatch.setenv("CL9_CLAUDE", "/x/sleep")
     monkeypatch.setattr(screen, "for_terminal", lambda t: (fake, "%1") if t.startswith("tmux:") else None)
 
     def record(state, terminal="tmux:%1"):

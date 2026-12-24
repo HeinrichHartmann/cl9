@@ -257,7 +257,9 @@ def start() -> None:
     ad = screen.adapter(m)
     if ad is None:
         raise click.ClickException("no screen manager configured")
-    if not m.main.session and m.main.harness == "claude":
+    original = (root / MANIFEST).read_bytes()
+    fresh = not m.main.session and m.main.harness == "claude"
+    if fresh:
         sid = str(uuid.uuid4())  # recorded once, before launch: the master comes up under this id
         m.main.session, m.main.resume = sid, default_resume("claude", sid)
         execute(root, [Action("rewrite", str(MANIFEST), f"[master] session {sid}", lambda: m.save(root), [root / MANIFEST])])
@@ -266,8 +268,12 @@ def start() -> None:
         argv = m.launch_argv(root)
     try:
         ad.start(m, root, argv)
-    except screen.ScreenError as e:
-        raise click.ClickException(str(e)) from None
+    except Exception as e:
+        if fresh:  # the launch failed: forget the id, the next start is a fresh start again
+            (root / MANIFEST).write_bytes(original)
+        if isinstance(e, screen.ScreenError):
+            raise click.ClickException(str(e)) from None
+        raise
     click.echo(f"{m.name}: started in {m.screen_manager}")
 
 

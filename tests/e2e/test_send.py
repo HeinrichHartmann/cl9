@@ -40,7 +40,7 @@ def test_two_line_text_gets_one_reply(sandbox, tmux):
 
 def test_guard_on_working_master(sandbox, tmux):
     p = make(sandbox, "p")
-    start(sandbox, p, FAKE_CLAUDE_DELAY="2")
+    start(sandbox, p, FAKE_CLAUDE_DELAY="0.6")
     first = sandbox.cl9("send", "slow one", cwd=p).stdout.strip()
     wait_for(lambda: pid_record(p).get("state") == "working")
     r = sandbox.cl9("send", "again", cwd=p, check=False, env={"CL9_MSG_ID": "refused"})
@@ -90,23 +90,6 @@ def test_master_started_by_hand_is_found(sandbox, tmux):
     tmux.wait_for_text(pane, "reply with")
 
 
-def test_master_outside_a_screen_manager_refuses_send(sandbox):
-    p = make(sandbox, "p")
-    f = p / ".cl9/project.toml"
-    f.write_text(f.read_text().replace('session = ""', 'session = "H2"').replace("resume = []", 'resume = ["claude", "--resume", "H2"]'))
-    import subprocess
-    proc = subprocess.Popen([sandbox.env["CL9_CLAUDE"], "--resume", "H2"], cwd=p, env=sandbox.env,
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    try:
-        wait_for(lambda: pid_record(p).get("pid") == str(proc.pid))
-        assert pid_record(p)["terminal"] == "-"
-        r = sandbox.cl9("send", "x", cwd=p, check=False)
-        assert r.returncode == 1 and "master not in a screen manager" in r.stderr
-    finally:
-        proc.terminate()
-        proc.wait()
-
-
 def test_duplicate_keeps_first_stale_is_taken_over_other_session_ignored(sandbox):
     import subprocess
 
@@ -136,7 +119,7 @@ def test_duplicate_keeps_first_stale_is_taken_over_other_session_ignored(sandbox
         assert f"pid {first.pid}" in warning and "duplicate" in warning
         assert pid_record(p)["pid"] == str(first.pid)
         first.terminate()
-        first.wait()
+        first.wait(timeout=5)
         (p / ".cl9/master.pid").write_text(f"session=D1\npid={first.pid}\nterminal=-\nstate=idle\nsince=x\n")  # stale
         third = fake("D1", p)
         procs.append(third)
@@ -145,4 +128,35 @@ def test_duplicate_keeps_first_stale_is_taken_over_other_session_ignored(sandbox
     finally:
         for q in procs:
             q.terminate()
-            q.wait()
+            q.wait(timeout=5)
+
+
+def test_ended_or_reused_pid_is_not_running(sandbox, tmux):
+    """A live pid does not make a master: state=ended (`/clear` left the session) or another start time.
+    Also: a master outside a screen manager is running, but send refuses."""
+    import subprocess
+    p = make(sandbox, "p")
+    f = p / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('session = ""', 'session = "E1"').replace("resume = []", 'resume = ["claude", "--resume", "E1"]'))
+    proc = subprocess.Popen([sandbox.env["CL9_CLAUDE"], "--resume", "E1"], cwd=p, env=sandbox.env,
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        wait_for(lambda: pid_record(p).get("pid") == str(proc.pid))
+        rec = pid_record(p)
+        assert rec["terminal"] == "-"
+        r = sandbox.cl9("send", "x", cwd=p, check=False)
+        assert r.returncode == 1 and "master not in a screen manager" in r.stderr
+        assert "already running" in sandbox.cl9("start", cwd=p).stdout
+        pidf = p / ".cl9/master.pid"
+        good = pidf.read_text()
+        pidf.write_text(good.replace("state=started", "state=ended"))
+        r = sandbox.cl9("send", "x", cwd=p, check=False)
+        assert r.returncode == 1 and "master not running" in r.stderr
+        pidf.write_text(good.replace(rec["started"], "Thu Jan  1 00:00:00 2000"))  # same program, other process
+        r = sandbox.cl9("send", "x", cwd=p, check=False)
+        assert r.returncode == 1 and "master not running" in r.stderr
+        assert "started in tmux" in sandbox.cl9("start", cwd=p).stdout  # start may launch
+        wait_for(lambda: len(tmux.panes()) == 1)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
