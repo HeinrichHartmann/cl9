@@ -22,7 +22,11 @@ v1 (the session manager) lives on the `v1` branch.
 cl9 init [PATH] -t <type> [--parent P] [--tasks-provider beads|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix [--yes]]              # compliance check (alias: cl9 lint); --fix registers, migrates, repairs
-cl9 ls [--check]                                               # list the registered projects (the index)
+cl9 info [--json]                                              # this project: id, name, type, labels, standard, path
+cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
+cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
+                                                               # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
+cl9 global ls                                                  # the index as stored (live view: cl9 broadcast info)
 ```
 
 Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index.toml`). Skills install under

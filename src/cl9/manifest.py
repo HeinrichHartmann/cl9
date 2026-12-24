@@ -45,6 +45,7 @@ class Manifest:
     tools: list[str] = field(default_factory=list)
     tasks_provider: str = "beads"
     standard: int = STANDARD
+    labels: dict = field(default_factory=dict)
 
     @classmethod
     def load(cls, root: Path) -> Manifest:
@@ -75,7 +76,12 @@ class Manifest:
             tools=list(data.get("tools", {}).get("cli", [])),
             tasks_provider=data.get("tasks", {}).get("provider", "beads"),
             standard=int(data.get("standard", 0)),
+            labels=dict(data.get("labels", {})),
         )
+
+    def selector_labels(self) -> dict:
+        """Labels as selection sees them: `type` is a label unless [labels] sets it."""
+        return {"type": self.type, **self.labels}
 
     def problems(self) -> list[str]:
         out = []
@@ -91,6 +97,7 @@ class Manifest:
             out.append(f"`tasks.provider` must be one of {', '.join(TASK_PROVIDERS)}")
         if self.main.session and not self.main.resume:
             out.append("`master.session` is set but `master.resume` is empty")
+        out += [f"label `{k}` must be a string" for k, v in self.labels.items() if not isinstance(v, str)]
         return out
 
     def resume_command(self) -> list[str]:
@@ -107,7 +114,7 @@ class Manifest:
             f"# cl9 project manifest (see `cl9 doctor`)\n"
             f"standard = {self.standard}\n"
             f"uuid = {q(self.uuid)}             # identity, never changes\n"
-            f"id = {self.id}                 # slot in the index (cl9 ls)\n"
+            f"id = {self.id}                 # slot in the index (cl9 global ls)\n"
             f"name = {q(self.name)}\n"
             f"type = {q(self.type)}            # {' | '.join(TYPES)}\n"
             f"parent = {q(self.parent)}             # advisory: who this project reports to\n"
@@ -124,6 +131,7 @@ class Manifest:
             f"cli = {arr(self.tools)}              # must be on PATH inside the harness/sandbox\n"
             f"\n[tasks]\n"
             f"provider = {q(self.tasks_provider)}\n"
+            + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
         )
 
 

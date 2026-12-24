@@ -36,6 +36,10 @@ def test_lifecycle(sandbox):
         problems += findings(sandbox.cl9("doctor", p, check=False).stdout, "warn", "error")
     assert len(problems) == 1 and "wiki" in problems[0] and "ideas.md" in problems[0], problems
 
+    # the portfolio check: broadcast doctor runs in every project (the wiki finding is a warning)
+    out = sandbox.cl9("broadcast", "doctor").stdout
+    assert out.count("| result:") == 5 and "5 ok, 0 failed, 0 skipped, 0 not run" in out
+
     # own content survived
     brief = (old / "AGENTS.md").read_text()
     assert "we study old things" in brief and "BEGIN CL9" not in brief

@@ -1,15 +1,19 @@
-"""cl9 command line: init, doctor (lint), ls."""
+"""cl9 command line: init, doctor (lint), info, run, broadcast, global, skill."""
 
 from __future__ import annotations
 
+import json
+import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 import click
 
-from . import __version__, doctor, migrations, projects, skills, steps
+from . import __version__, doctor, env, migrations, projects, skills, steps
 from . import init as init_mod
 from .actions import Action, execute
+from .broadcast import broadcast
 from .manifest import (
     HARNESSES,
     SCREEN_MANAGERS,
@@ -80,6 +84,16 @@ def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, se
     click.echo("next: `cl9 doctor`")
 
 
+def _require_root() -> tuple[Path, Manifest]:
+    root = find_root(Path.cwd())
+    if root is None:
+        raise click.ClickException("not in a cl9 project (no .cl9/project.toml above here)")
+    try:
+        return root, Manifest.load(root)
+    except ManifestError as e:
+        raise click.ClickException(str(e)) from None
+
+
 def _print_findings(findings: list[doctor.Finding], verbose: bool) -> None:
     for f in sorted(findings, key=lambda f: doctor.RANK[f.severity]):
         if f.severity == "ok" and not verbose:
@@ -94,10 +108,12 @@ def _print_findings(findings: list[doctor.Finding], verbose: bool) -> None:
 @click.option("--strict", is_flag=True, help="Fail on warnings too")
 @click.option("--fix", is_flag=True, help="Show the plan of safe repairs")
 @click.option("--yes", is_flag=True, help="With --fix: apply the plan")
-def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool) -> None:
+@click.option("--json", "as_json", is_flag=True, help="Print result and findings as JSON")
+def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool, as_json: bool) -> None:
     """Check a project against the standard. Exit 1 on errors (or warnings with --strict)."""
     root = find_root(path) or path.resolve()
-    click.echo(f"{root}")
+    if not as_json:
+        click.echo(f"{root}")
     if fix:
         try:
             m = Manifest.load(root)
@@ -122,9 +138,12 @@ def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool) ->
             _apply(root, acts)
         click.echo("")
     findings = doctor.run(root) + doctor.check_skill()
-    _print_findings(findings, verbose)
     w = doctor.worst(findings)
-    click.echo(f"result: {click.style(w, fg=COLORS[w])}")
+    if as_json:
+        click.echo(json.dumps({"result": w, "findings": [asdict(f) for f in findings]}, indent=2))
+    else:
+        _print_findings(findings, verbose)
+        click.echo(f"result: {click.style(w, fg=COLORS[w])}")
     sys.exit(1 if w == "error" or (strict and w == "warn") else 0)
 
 
@@ -151,20 +170,40 @@ def skill_status() -> None:
     sys.exit(0 if sev == "ok" else 1)
 
 
-@main.command("ls")
-@click.option("--check", is_flag=True, help="Run doctor on each and show error/warn counts")
-def ls(check: bool) -> None:
-    """List the projects in the index."""
+@main.command()
+@click.option("--json", "as_json", is_flag=True, help="Print one JSON object")
+def info(as_json: bool) -> None:
+    """Show this project: id, name, type, labels, standard, path."""
+    root, m = _require_root()
+    if as_json:
+        click.echo(json.dumps({"id": m.id, "name": m.name, "type": m.type, "labels": m.selector_labels(),
+                               "standard": m.standard, "path": str(root)}))
+        return
+    labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
+    click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  {root}")
+
+
+@main.command(context_settings={"ignore_unknown_options": True})
+@click.argument("argv", nargs=-1, required=True, type=click.UNPROCESSED)
+def run(argv: tuple[str, ...]) -> None:
+    """Run ARGV in this project's folder and environment (use `--` before it). Exit code passes through."""
+    root, _ = _require_root()
+    try:
+        sys.exit(subprocess.run(env.project_argv(root, list(argv)), cwd=root, check=False).returncode)
+    except OSError as e:
+        raise click.ClickException(str(e)) from None
+
+
+main.add_command(broadcast)
+
+
+@main.group("global")
+def global_() -> None:
+    """State that belongs to no single project (the index)."""
+
+
+@global_.command("ls")
+def global_ls() -> None:
+    """List the index as stored; nothing runs in the projects."""
     for e, m in projects.registered():
-        if m is None:
-            click.echo(f"{e.id:<4} {'(manifest missing)':<24} {e.path}")
-            continue
-        stat = ""
-        if m.standard < STANDARD:
-            stat = click.style("needs `cl9 doctor --fix`", fg="yellow")
-        elif check:
-            fs = doctor.run(Path(e.path))
-            ne = sum(f.severity == "error" for f in fs)
-            nw = sum(f.severity == "warn" for f in fs)
-            stat = click.style(f"{ne}E {nw}W", fg="red" if ne else ("yellow" if nw else "green"))
-        click.echo(f"{e.id:<4} {m.name:<24} {m.type:<12} {m.parent:<14} {e.path}  {stat}")
+        click.echo(f"{e.id:<4} {m.name if m else '(manifest missing)':<24} {e.path}")

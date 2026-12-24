@@ -136,7 +136,10 @@ own installers, not per project. `doctor` checks the cl9 skill is present and cu
 | `cl9 init PATH -t TYPE [--parent] [--session] [--resume-args]` | manifest, `.cl9/AGENTS.md` + pointer, wiki skeleton, `.cl9/local`, beads tracker |
 | `cl9 doctor [PATH] [--fix [--yes]]` (`lint`) | compliance report; `--fix` shows a plan of safe repairs, applies with `--yes` |
 | `cl9 skill install / status` | global skill |
-| `cl9 ls [--check]` | the registered projects (from the index) |
+| `cl9 info [--json]` | this project: id, name, type, labels, standard, path |
+| `cl9 run -- CMD` | run CMD in the project's folder and environment |
+| `cl9 broadcast [IDS] [-l k=v] CMD` | `cl9 CMD` in each selected project (portfolio list: `broadcast info`; check all: `broadcast doctor`) |
+| `cl9 global ls` | the index as stored |
 
 ## 8. Open questions
 
@@ -183,7 +186,7 @@ structure, never the prose.
   project stays on N-1 until the agent finishes and `doctor` passes the migration's check.
 - Git is the safety net: `upgrade` refuses on a dirty tree unless `--allow-dirty`, and leaves
   its changes uncommitted for review.
-- Portfolio: `cl9 ls --check` shows each project's standard; upgrades run per project, never
+- Portfolio: `cl9 broadcast doctor` shows each project's standard; upgrades run per project, never
   in bulk without a dry run.
 
 ### 9.4 What we expect to get wrong
@@ -222,7 +225,7 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
 - Identity: `uuid` identifies, `id` selects, `path` locates, `name` is a label that may clash (doctor
   warns); the local manifest is authoritative for the name; doctor warns if folder, name and GitHub
   repo differ (never renames).
-- Labels: free-form `[labels]` in the manifest; `type` and `status` (active/inactive) are labels.
+- Labels: free-form `[labels]` in the manifest; `status` (active/inactive) is a label; `type` is still a manifest field and selectable as the label `type`.
 - **One command set:** every command is project-local (`cl9 info|doctor|run|start|send|msg`);
   `cl9 broadcast [ids] [-l key=value] <cmd>` runs it in each selected project, inside its
   environment, with one confirmation and a summary. Guards live in the local commands.

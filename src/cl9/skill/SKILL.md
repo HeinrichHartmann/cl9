@@ -35,7 +35,10 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 ## Commands
 - `cl9 init PATH -t TYPE [--parent P]`: create what is missing and register the project; refuses on an existing cl9 project (use `cl9 doctor --fix`). Use `--dry-run` first.
 - `cl9 doctor [PATH] [--fix [--yes]]` (alias `lint`): compliance report; `-v` shows passing checks; `--fix` registers, migrates and repairs.
-- `cl9 ls [--check]`: the registered projects (from the index), with error/warning counts.
+- `cl9 info [--json]`: this project (id, name, type, labels, standard, path).
+- `cl9 run -- CMD`: run CMD in this project's folder and environment.
+- `cl9 broadcast [-l key=value] [--yes] [IDS] CMD [ARGS]` (options before IDS): run `cl9 CMD` in each selected project (`broadcast info` lists the portfolio, `broadcast doctor` checks it). Changing commands ask first; do not use `--yes` without the owner's go.
+- `cl9 global ls`: the index as stored.
 
 ## Before you finish
 Run `cl9 doctor` again, close or update beads tasks, and commit wiki changes. Do not push, post or send
