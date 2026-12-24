@@ -154,5 +154,5 @@ from cl9 v1 are not supported.
 - **THEN** it refuses and points to `cl9 doctor --fix`
 
 #### Scenario: Listing shows old projects
-- **WHEN** `cl9 ls` runs and a registered project is on standard 1
-- **THEN** it is listed and marked as needing `cl9 doctor --fix`; the listing does not fail
+- **WHEN** `cl9 broadcast info` runs and a registered project is on standard 1
+- **THEN** it is reported as skipped with "needs `cl9 doctor --fix`"; the others are listed

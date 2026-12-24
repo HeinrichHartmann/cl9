@@ -138,7 +138,7 @@ own installers, not per project. `doctor` checks the cl9 skill is present and cu
 | `cl9 skill install / status` | global skill |
 | `cl9 info [--json]` | this project: id, name, type, labels, standard, path |
 | `cl9 run -- CMD` | run CMD in the project's folder and environment |
-| `cl9 broadcast [IDS] [-l k=v] CMD` | `cl9 CMD` in each selected project (portfolio list: `broadcast info`; check all: `broadcast doctor`) |
+| `cl9 broadcast [-l k=v] [IDS] CMD` | `cl9 CMD` in each selected project (portfolio list: `broadcast info`; check all: `broadcast doctor`) |
 | `cl9 global ls` | the index as stored |
 
 ## 8. Open questions
@@ -227,7 +227,7 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
   repo differ (never renames).
 - Labels: free-form `[labels]` in the manifest; `status` (active/inactive) is a label; `type` is still a manifest field and selectable as the label `type`.
 - **One command set:** every command is project-local (`cl9 info|doctor|run|start|send|msg`);
-  `cl9 broadcast [ids] [-l key=value] <cmd>` runs it in each selected project, inside its
+  `cl9 broadcast [-l key=value] [ids] <cmd>` runs it in each selected project, inside its
   environment, with one confirmation and a summary. Guards live in the local commands.
 - Selection now: comma-separated ids and one `-l key=value`; default all; more selector forms only
   when needed, with exact kubectl semantics.

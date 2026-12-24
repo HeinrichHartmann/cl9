@@ -81,7 +81,7 @@ generic command:
 
 ```
 cl9 <cmd> [args]                      # this project (found by walking up to .cl9/)
-cl9 broadcast [IDS] [-l key=value] [--yes] [--keep-going] <cmd> [args]
+cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]   # options first
 ```
 `broadcast` resolves the selection from the index (§6), then runs `cl9 <cmd> [args]` in each
 selected project, as a subprocess with the project as working directory and inside its environment
