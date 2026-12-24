@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
 import click
 
-from . import __version__, doctor, skills, steps
+from . import __version__, doctor, migrations, projects, skills, steps
 from . import init as init_mod
 from .actions import Action, execute
-from .manifest import HARNESSES, TYPES, Manifest, ManifestError, find_root
+from .manifest import (
+    HARNESSES,
+    SCREEN_MANAGERS,
+    STANDARD,
+    TASK_PROVIDERS,
+    TYPES,
+    Manifest,
+    ManifestError,
+    find_root,
+)
 
 COLORS = {"error": "red", "warn": "yellow", "info": "cyan", "ok": "green"}
-DEFAULT_ROOT = os.environ.get("CL9_ROOT", str(Path.home() / "Projects"))
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
@@ -49,15 +56,21 @@ def _apply(root: Path, acts: list[Action]) -> None:
 @click.option("--harness", type=click.Choice(HARNESSES), default="claude", show_default=True)
 @click.option("--session", default="", help="Main session id (resume command is derived)")
 @click.option("--resume-args", default="", help="Extra args for the resume command, e.g. '--model Sonnet'")
+@click.option("--tasks-provider", type=click.Choice(TASK_PROVIDERS), default="beads", show_default=True)
+@click.option("--screen-manager", type=click.Choice(SCREEN_MANAGERS), default="herdr", show_default=True)
 @click.option("--dry-run", is_flag=True, help="Show the plan, write nothing")
 def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, session: str,
-         resume_args: str, dry_run: bool) -> None:
-    """Make PATH a cl9 project: write the manifest and add what is missing. Never overwrites."""
+         resume_args: str, tasks_provider: str, screen_manager: str, dry_run: bool) -> None:
+    """Make PATH a cl9 project: create what is missing and register it. Refuses on a cl9 project."""
     if not path.is_dir():
         raise click.UsageError(f"{path} is not a directory")
     root = path.resolve()
-    _, acts = init_mod.plan(root, name=name or path.name, type=ptype, parent=parent, harness=harness,
-                            session=session, resume_args=resume_args)
+    try:
+        _, acts = init_mod.plan(root, name=name or path.name, type=ptype, parent=parent, harness=harness,
+                                session=session, resume_args=resume_args, tasks_provider=tasks_provider,
+                                screen_manager=screen_manager)
+    except init_mod.AlreadyInitialised as e:
+        raise click.ClickException(str(e)) from None
     click.echo(str(root))
     _print_plan(acts)
     if dry_run:
@@ -90,6 +103,14 @@ def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool) ->
             m = Manifest.load(root)
         except ManifestError as e:
             raise click.ClickException(f"{e}; run `cl9 init` first") from None
+        if m.standard < STANDARD:
+            acts = migrations.plan(root, m.standard)
+            _print_plan(acts)
+            if not yes:
+                click.echo("plan only: re-run with --fix --yes to migrate; further repairs are planned after that")
+                return
+            _apply(root, acts)
+            m = Manifest.load(root)
         acts = steps.plan(root, m, steps.FIX_STEPS)
         if not acts:
             click.echo("nothing to fix")
@@ -131,26 +152,19 @@ def skill_status() -> None:
 
 
 @main.command("ls")
-@click.argument("root", default=DEFAULT_ROOT, type=click.Path(exists=True, file_okay=False, path_type=Path))
-@click.option("-a", "--all", "show_all", is_flag=True, help="Include folders that are not cl9 projects yet")
 @click.option("--check", is_flag=True, help="Run doctor on each and show error/warn counts")
-def ls(root: Path, show_all: bool, check: bool) -> None:
-    """List projects under ROOT (default $CL9_ROOT or ~/Projects)."""
-    rows = []
-    for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
-        try:
-            m = Manifest.load(d)
-            name, ptype, parent = m.name, m.type, m.parent
-        except ManifestError:
-            if not show_all:
-                continue
-            name, ptype, parent = d.name, "-", ""
+def ls(check: bool) -> None:
+    """List the projects in the index."""
+    for e, m in projects.registered():
+        if m is None:
+            click.echo(f"{e.id:<4} {'(manifest missing)':<24} {e.path}")
+            continue
         stat = ""
-        if check:
-            fs = doctor.run(d)
-            e = sum(f.severity == "error" for f in fs)
-            w = sum(f.severity == "warn" for f in fs)
-            stat = click.style(f"{e}E {w}W", fg="red" if e else ("yellow" if w else "green"))
-        rows.append((name, ptype, parent, stat, d.name))
-    for name, ptype, parent, stat, folder in rows:
-        click.echo(f"{name:<24} {ptype:<12} {parent:<14} {stat:<8} {folder if folder != name else ''}")
+        if m.standard < STANDARD:
+            stat = click.style("needs `cl9 doctor --fix`", fg="yellow")
+        elif check:
+            fs = doctor.run(Path(e.path))
+            ne = sum(f.severity == "error" for f in fs)
+            nw = sum(f.severity == "warn" for f in fs)
+            stat = click.style(f"{ne}E {nw}W", fg="red" if ne else ("yellow" if nw else "green"))
+        click.echo(f"{e.id:<4} {m.name:<24} {m.type:<12} {m.parent:<14} {e.path}  {stat}")

@@ -33,9 +33,9 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 - Siblings and unrelated projects: do not touch.
 
 ## Commands
-- `cl9 init PATH -t TYPE [--parent P]`: scaffold or complete a project. Never overwrites without `--force`; use `--dry-run` first.
-- `cl9 doctor [PATH]` (alias `lint`): compliance report; `-v` shows passing checks.
-- `cl9 ls [ROOT] --check`: all projects with error/warning counts.
+- `cl9 init PATH -t TYPE [--parent P]`: create what is missing and register the project; refuses on an existing cl9 project (use `cl9 doctor --fix`). Use `--dry-run` first.
+- `cl9 doctor [PATH] [--fix [--yes]]` (alias `lint`): compliance report; `-v` shows passing checks; `--fix` registers, migrates and repairs.
+- `cl9 ls [--check]`: the registered projects (from the index), with error/warning counts.
 
 ## Before you finish
 Run `cl9 doctor` again, close or update beads tasks, and commit wiki changes. Do not push, post or send

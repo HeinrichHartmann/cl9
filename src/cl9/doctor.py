@@ -7,7 +7,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import beads, section, skills, templates
+from . import beads, index, projects, section, skills, templates
 from .gitstate import GitState
 from .manifest import MANIFEST, STANDARD, Manifest, ManifestError
 from .wiki import Wiki
@@ -40,6 +40,39 @@ def check_manifest(root: Path) -> tuple[Manifest | None, list[Finding]]:
     if not m.main.session:
         out.append(Finding(INFO, "manifest", "no master session recorded", f"set [master] session/resume in {MANIFEST}"))
     return m, out
+
+
+def check_identity(root: Path, m: Manifest | None) -> list[Finding]:
+    if m is None:
+        return []
+    state, entry = projects.identity_state(root, m, index.load())
+    out: list[Finding] = []
+    if state == "unregistered":
+        out.append(Finding(WARN, "index", "not registered in the index", "cl9 doctor --fix"))
+    elif state == "moved":
+        out.append(Finding(WARN, "index", f"moved: registered at {entry.path}", "cl9 doctor --fix"))
+    elif state == "copy":
+        out.append(Finding(WARN, "index", f"duplicate identity: same uuid as the project at {entry.path}",
+                           "give the copy a new identity by hand (clear uuid and id in the manifest)"))
+    elif m.id != entry.id:
+        out.append(Finding(WARN, "index", f"manifest id {m.id} differs from index id {entry.id}", "cl9 doctor --fix"))
+    reg = projects.registered()
+    same = [e.id for e, pm in reg if pm and pm.name == m.name and e.uuid != m.uuid]
+    if same:
+        out.append(Finding(WARN, "index", f"name {m.name!r} is also used by project id {', '.join(map(str, same))}",
+                           "rename one in its manifest"))
+    if m.parent or m.parent_uuid:
+        pe, n = projects.parent_entry(m, reg)
+        if m.parent_uuid and pe is None:
+            out.append(Finding(WARN, "index", "parent_uuid is not in the index"))
+        elif n > 1:
+            out.append(Finding(WARN, "index", f"parent name {m.parent!r} is ambiguous ({n} projects); using id {pe.id}",
+                               "set parent_uuid in the manifest"))
+        elif not m.parent_uuid and n == 1:
+            out.append(Finding(WARN, "index", f"parent_uuid of {m.parent!r} not recorded", "cl9 doctor --fix"))
+        elif pe is None:
+            out.append(Finding(INFO, "index", f"parent {m.parent!r} is not registered"))
+    return out or [Finding(OK, "index", f"registered as id {m.id}")]
 
 
 def check_brief(root: Path) -> list[Finding]:
@@ -120,6 +153,8 @@ def check_wiki(root: Path, git: GitState) -> list[Finding]:
 
 
 def check_tasks(root: Path, m: Manifest | None) -> list[Finding]:
+    if m is not None and m.tasks_provider == "none":
+        return []
     out = []
     if not (root / ".beads").is_dir():
         out.append(Finding(ERROR, "tasks", "beads not initialized (.beads/ missing)", "cl9 doctor --fix"))
@@ -174,6 +209,7 @@ def run(root: Path) -> list[Finding]:
     root = root.resolve()
     git = GitState.read(root)
     m, findings = check_manifest(root)
+    findings += check_identity(root, m)
     findings += check_brief(root)
     findings += check_section(root, m)
     findings += check_wiki(root, git)

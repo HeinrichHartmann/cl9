@@ -1,30 +1,35 @@
-"""`cl9 init`: write the manifest, then add whatever is missing. Never overwrites."""
+"""`cl9 init`: create what is missing and register the project. Refuses when a manifest exists."""
 
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 
-from . import steps
+from . import index, steps
 from .actions import Action
-from .manifest import MANIFEST, Main, Manifest, ManifestError, default_resume
+from .manifest import MANIFEST, Main, Manifest, default_resume
+
+
+class AlreadyInitialised(Exception):
+    pass
 
 
 def plan(root: Path, *, name: str, type: str, parent: str = "", harness: str = "claude",
-         session: str = "", resume_args: str = "") -> tuple[Manifest, list[Action]]:
+         session: str = "", resume_args: str = "", tasks_provider: str = "beads",
+         screen_manager: str = "herdr") -> tuple[Manifest, list[Action]]:
     root = root.resolve()
-    acts: list[Action] = []
-    try:
-        m = Manifest.load(root)
-        acts.append(Action("skip", str(MANIFEST), f"exists ({m.name}, {m.type})"))
-    except ManifestError:
-        m = Manifest(name=name, type=type, parent=parent,
-                     main=Main(harness=harness, session=session,
-                               resume=default_resume(harness, session, resume_args)))
-        path, text = root / MANIFEST, m.to_toml()
+    if (root / MANIFEST).exists():
+        raise AlreadyInitialised(f"{root} is already a cl9 project; use `cl9 doctor --fix`")
+    m = Manifest(name=name, type=type, parent=parent, uuid=str(uuid.uuid4()),
+                 main=Main(harness=harness, session=session, resume=default_resume(harness, session, resume_args)),
+                 screen_manager=screen_manager, tasks_provider=tasks_provider)
 
-        def apply() -> None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
+    def apply() -> None:
+        idx = index.load()
+        m.id = idx.register(m.uuid, root).id
+        idx.save()
+        (root / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
+        m.save(root)
 
-        acts.append(Action("create", str(MANIFEST), f"{name} ({type})", apply))
-    return m, acts + steps.plan(root, m, steps.INIT_STEPS)
+    return m, [Action("create", str(MANIFEST), f"{name} ({type}); registers the project", apply)] \
+        + steps.plan(root, m, steps.INIT_STEPS)

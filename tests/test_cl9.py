@@ -1,14 +1,15 @@
 import os
+import shutil
 import stat
 import subprocess
 
 import pytest
 from click.testing import CliRunner
 
-from cl9 import beads, doctor, section, steps
+from cl9 import beads, doctor, index, projects, section, steps
 from cl9.actions import execute
 from cl9.cli import main
-from cl9.init import plan
+from cl9.init import AlreadyInitialised, plan
 from cl9.manifest import STANDARD, Manifest, find_root
 
 
@@ -26,8 +27,8 @@ def init(root, **kw):
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
-    monkeypatch.setenv("CL9_ROOT", str(tmp_path))
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CL9_HOME", str(tmp_path / "cl9home"))
+    monkeypatch.setenv("CL9_SKILL_HOME", str(tmp_path / "skills"))
     monkeypatch.setattr(beads, "init", lambda root: (root / ".beads").mkdir())
     monkeypatch.setattr(beads, "available", lambda: True)
 
@@ -56,16 +57,27 @@ def test_init_creates_standard(repo):
     assert "error" not in sev(doctor.run(repo), "git")
 
 
-def test_init_idempotent_and_keeps_existing(repo):
-    init(repo)
+def test_init_keeps_existing_and_refuses_twice(repo):
     (repo / "AGENTS.md").write_text("mine\n")
-    _, acts = init(repo)
-    assert {a.kind for a in acts} <= {"skip", "append"}
+    (repo / ".gitignore").write_text("x")
+    (repo / "wiki").mkdir()
+    (repo / "wiki/index.md").write_text("my index\n")
+    (repo / ".beads").mkdir()
+    (repo / ".beads/config.yaml").write_text("keep\n")
+    init(repo)
     text = (repo / "AGENTS.md").read_text()
-    assert text.startswith("mine\n") and section.has_pointer(text)
-    _, acts = init(repo)
-    assert {a.kind for a in acts} <= {"skip"}
-    assert (repo / ".gitignore").read_text().count(".cl9/") == 1
+    assert text.startswith("mine\n") and section.has_pointer(text) and text.count("\n") == 3
+    assert (repo / ".gitignore").read_text() == "x\n.cl9/\n"
+    assert (repo / "wiki/index.md").read_text() == "my index\n"
+    assert (repo / ".beads/config.yaml").read_text() == "keep\n" and len(list((repo / ".beads").iterdir())) == 1
+    assert index.load().by_path(repo).id == 1
+    before = {p: p.read_bytes() for p in repo.rglob("*") if p.is_file() and ".git/" not in str(p)}
+    with pytest.raises(AlreadyInitialised):
+        plan(repo, name="demo", type="research")
+    r = CliRunner().invoke(main, ["init", str(repo), "-t", "research"])
+    assert r.exit_code != 0 and "doctor --fix" in r.output
+    assert before == {p: p.read_bytes() for p in repo.rglob("*") if p.is_file() and ".git/" not in str(p)}
+    assert len(index.load().projects) == 1
 
 
 def test_init_session_resume(repo):
@@ -153,15 +165,83 @@ def test_fix_works_without_git(tmp_path):
     assert "warn" in sev(doctor.run(d), "git")
 
 
-def test_children_listed_in_parent_section(tmp_path):
-    for n, parent in (("boss", ""), ("kid", "boss")):
-        d = tmp_path / n
-        d.mkdir()
-        init(d, name=n, type="domain", parent=parent)
-    m = Manifest.load(tmp_path / "boss")
-    execute(tmp_path / "boss", steps.plan(tmp_path / "boss", m, steps.FIX_STEPS))
-    assert "**kid**" in (tmp_path / "boss" / ".cl9/AGENTS.md").read_text()
-    assert "Reports to: **boss**" in (tmp_path / "kid" / ".cl9/AGENTS.md").read_text()
+def make(tmp_path, name, **kw):
+    d = tmp_path / "elsewhere" / name
+    d.mkdir(parents=True)
+    init(d, name=name, type="domain", **kw)
+    return d
+
+
+def fix(d, *args):
+    r = CliRunner().invoke(main, ["doctor", str(d), "--fix", "--yes", *args])
+    assert "failed" not in r.output, r.output
+    return r
+
+
+def test_children_come_from_the_index(tmp_path):
+    boss = make(tmp_path, "boss")
+    parent_files = {p: p.read_bytes() for p in boss.rglob("*") if p.is_file()}
+    kid = make(tmp_path / "other", "kid", parent="boss")
+    assert parent_files == {p: p.read_bytes() for p in boss.rglob("*") if p.is_file()}  # child's init: parent unchanged
+    assert any("outdated" in f.message for f in doctor.run(boss))
+    fix(boss)
+    assert "**kid**" in (boss / ".cl9/AGENTS.md").read_text()
+    assert "Reports to: **boss**" in (kid / ".cl9/AGENTS.md").read_text()
+    fix(kid)
+    assert Manifest.load(kid).parent_uuid == Manifest.load(boss).uuid
+    assert not any("outdated" in f.message for f in doctor.run(boss))
+
+
+def test_unregistered_folder_is_invisible(tmp_path):
+    boss = make(tmp_path, "boss")
+    kid = make(tmp_path, "kid", parent="boss")
+    idx = index.Index()  # kid's registration is lost
+    idx.register(Manifest.load(boss).uuid, boss)
+    idx.save()
+    assert projects.children_of(Manifest.load(boss)) == []
+    assert [e.id for e, _ in projects.registered()] == [1]
+    assert any(f.check == "index" and "not registered" in f.message for f in doctor.run(kid))
+    fix(kid)
+    assert [c.name for c in projects.children_of(Manifest.load(boss))] == ["kid"]
+
+
+def test_doctor_moved_copied_symlinked(tmp_path):
+    a = make(tmp_path, "a")
+    uuid = Manifest.load(a).uuid
+    link = tmp_path / "link"
+    link.symlink_to(a)
+    fix(link)  # via a symlinked path: same project, nothing changes
+    assert [(e.id, e.path) for e in index.load().projects] == [(1, str(a.resolve()))]
+    copy = tmp_path / "copy"
+    shutil.copytree(a, copy)
+    assert any("duplicate identity" in f.message for f in doctor.run(copy))
+    fix(copy)
+    assert index.load().by_uuid(uuid).path == str(a.resolve()) and len(index.load().projects) == 1
+    shutil.rmtree(copy)
+    moved = tmp_path / "moved"
+    a.rename(moved)
+    assert any("moved" in f.message for f in doctor.run(moved))
+    fix(moved)
+    e = index.load().by_uuid(uuid)
+    assert (e.id, e.path) == (1, str(moved.resolve())) and len(index.load().projects) == 1
+
+
+def test_duplicate_and_ambiguous_names_and_renamed_parent(tmp_path):
+    p1 = make(tmp_path / "x", "twin")
+    p2 = make(tmp_path / "y", "twin")
+    kid = make(tmp_path, "kid", parent="twin")
+    assert any("also used" in f.message for f in doctor.run(p1)) and any("also used" in f.message for f in doctor.run(p2))
+    assert any("ambiguous" in f.message for f in doctor.run(kid))
+    pe, n = projects.parent_entry(Manifest.load(kid), projects.registered())
+    assert n == 2 and pe.id == 1  # lowest id
+    solo = make(tmp_path, "solo")
+    kid2 = make(tmp_path, "kid2", parent="solo")
+    fix(kid2)
+    m = Manifest.load(solo)
+    m.name = "renamed"
+    m.save(solo)
+    pe, _ = projects.parent_entry(Manifest.load(kid2), projects.registered())
+    assert pe.uuid == m.uuid
 
 
 def test_wiki_header_validation(repo):
@@ -176,7 +256,7 @@ def test_manifest_problems_and_standard(repo):
     good = p.read_text()
     p.write_text(good.replace('type = "research"', 'type = "nope"'))
     assert "error" in sev(doctor.run(repo), "manifest")
-    p.write_text(good.replace("standard = 1", "standard = 0"))
+    p.write_text(good.replace("standard = 2", "standard = 0"))
     assert any("migrations pending" in x.message for x in doctor.run(repo))
 
 

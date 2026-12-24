@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shlex
 import tomllib
 from dataclasses import dataclass, field
@@ -14,8 +13,8 @@ LOCAL_DIR = Path(".cl9") / "local"
 TYPES = ("development", "project", "domain", "operations", "research", "publishing")
 HARNESSES = ("claude", "opencode")
 SCREEN_MANAGERS = ("herdr", "tmux", "none")
-TASK_PROVIDERS = ("beads",)
-STANDARD = 1  # bump only together with a migration (ADR 0004)
+TASK_PROVIDERS = ("beads", "none")
+STANDARD = 2  # bump only together with a migration (ADR 0004)
 
 
 class ManifestError(Exception):
@@ -35,6 +34,9 @@ class Manifest:
     name: str
     type: str
     parent: str = ""
+    uuid: str = ""
+    id: int = 0
+    parent_uuid: str = ""
     main: Main = field(default_factory=Main)
     screen_manager: str = "herdr"
     screen_space: str = ""
@@ -57,6 +59,9 @@ class Manifest:
             name=data.get("name", ""),
             type=data.get("type", ""),
             parent=data.get("parent", ""),
+            uuid=data.get("uuid", ""),
+            id=int(data.get("id", 0)),
+            parent_uuid=data.get("parent_uuid", ""),
             main=Main(
                 harness=main.get("harness", "claude"),
                 session=main.get("session", ""),
@@ -86,15 +91,21 @@ class Manifest:
             out.append("`master.session` is set but `master.resume` is empty")
         return out
 
+    def save(self, root: Path) -> None:
+        (root / MANIFEST).write_text(self.to_toml())
+
     def to_toml(self) -> str:
         q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
         arr = lambda xs: "[" + ", ".join(q(x) for x in xs) + "]"
         return (
             f"# cl9 project manifest (see `cl9 doctor`)\n"
             f"standard = {self.standard}\n"
+            f"uuid = {q(self.uuid)}             # identity, never changes\n"
+            f"id = {self.id}                 # slot in the index (cl9 ls)\n"
             f"name = {q(self.name)}\n"
             f"type = {q(self.type)}            # {' | '.join(TYPES)}\n"
             f"parent = {q(self.parent)}             # advisory: who this project reports to\n"
+            f"parent_uuid = {q(self.parent_uuid)}\n"
             f"\n[master]\n"
             f"harness = {q(self.main.harness)}          # {' | '.join(HARNESSES)}\n"
             f"session = {q(self.main.session)}\n"
@@ -117,27 +128,6 @@ def find_root(start: Path) -> Path | None:
         if (d / MANIFEST).is_file():
             return d
     return None
-
-
-def portfolio_root() -> Path:
-    return Path(os.environ.get("CL9_ROOT", str(Path.home() / "Projects")))
-
-
-def projects(root: Path | None = None) -> list[tuple[Path, Manifest]]:
-    root = root or portfolio_root()
-    out = []
-    if not root.is_dir():
-        return out
-    for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
-        try:
-            out.append((d, Manifest.load(d)))
-        except ManifestError:
-            pass
-    return out
-
-
-def children_of(name: str, root: Path | None = None) -> list[str]:
-    return [m.name for _, m in projects(root) if m.parent == name]
 
 
 def default_resume(harness: str, session: str, extra: str = "") -> list[str]:

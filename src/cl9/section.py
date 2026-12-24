@@ -11,8 +11,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import __version__
-from .manifest import Manifest, children_of
+from . import __version__, projects
+from .manifest import Manifest
 
 FILE = Path(".cl9") / "AGENTS.md"
 POINTER = ("This project is managed via cl9 (agentic workflow federation); "
@@ -42,7 +42,7 @@ Everything under `.cl9/` is local to this machine and never committed.
 
 
 def expected(m: Manifest) -> str:
-    return render(m, children_of(m.name))
+    return render(m, [c.name for c in projects.children_of(m)])
 
 
 def body_without_header(text: str) -> str:

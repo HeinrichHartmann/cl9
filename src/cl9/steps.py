@@ -8,13 +8,14 @@ from __future__ import annotations
 import datetime as dt
 import os
 import shutil
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from . import beads, section, templates
+from . import beads, index, projects, section, templates
 from .actions import Action
 from .gitstate import GitState, git
-from .manifest import LOCAL_DIR, Manifest
+from .manifest import LOCAL_DIR, MANIFEST, Manifest
 
 CL9_DIR = Path(".cl9")
 
@@ -24,6 +25,47 @@ GITIGNORE_LINE = ".cl9/"  # all cl9 state is local to this machine
 
 def _real(p: Path) -> bool:
     return p.is_file() and not p.is_symlink()
+
+
+def identity(root: Path, m: Manifest) -> list[Action]:
+    """Register an unregistered project, update the path of a moved one, mirror the id into the
+    manifest and record `parent_uuid`. A copy is only reported by doctor."""
+    state, entry = projects.identity_state(root, m, index.load())
+    out: list[Action] = []
+    mf = root / MANIFEST
+    if state == "unregistered":
+        def register() -> None:
+            idx = index.load()
+            m.uuid = m.uuid or str(uuid.uuid4())
+            m.id = idx.register(m.uuid, root).id
+            idx.save()
+            m.save(root)
+
+        out.append(Action("rewrite", str(MANIFEST), "register in the index (uuid, id)", register, [mf]))
+    elif state == "moved":
+        def move() -> None:
+            idx = index.load()
+            idx.by_uuid(m.uuid).path = str(root)
+            idx.save()
+            m.id = idx.by_uuid(m.uuid).id
+            m.save(root)
+
+        out.append(Action("rewrite", str(MANIFEST), f"moved: index path {entry.path} -> {root}", move, [mf]))
+    elif state == "ok" and m.id != entry.id:
+        def mirror() -> None:
+            m.id = entry.id
+            m.save(root)
+
+        out.append(Action("rewrite", str(MANIFEST), f"id {m.id} -> {entry.id} (as in the index)", mirror, [mf]))
+    if state != "copy" and m.parent and not m.parent_uuid:
+        pe, n = projects.parent_entry(m, projects.registered())
+        if n == 1:
+            def link(pe: index.Entry = pe) -> None:
+                m.parent_uuid = pe.uuid
+                m.save(root)
+
+            out.append(Action("rewrite", str(MANIFEST), f"parent_uuid of {m.parent}", link, [mf]))
+    return out
 
 
 def local_dir(root: Path, m: Manifest) -> list[Action]:
@@ -138,7 +180,7 @@ def wiki(root: Path, m: Manifest) -> list[Action]:
 
 
 def beads_store(root: Path, m: Manifest) -> list[Action]:
-    if (root / ".beads").is_dir():
+    if m.tasks_provider == "none" or (root / ".beads").is_dir():
         return []
     if not beads.available():
         return [Action("skip", ".beads/", "`bd` not on PATH: install beads")]
@@ -151,7 +193,7 @@ def beads_store(root: Path, m: Manifest) -> list[Action]:
 def beads_hooks(root: Path, m: Manifest) -> list[Action]:
     """Undo beads' git-hook take-over (design §4.3). Never deletes .beads/hooks."""
     st = beads.BeadsState.read(root)
-    if not st.hooks_path:
+    if m.tasks_provider == "none" or not st.hooks_path:
         return []
     hooks = GitState.hooks_dir(root)
     out = [Action("git-config", "core.hooksPath", f"unset (was {st.hooks_path})",
@@ -174,7 +216,7 @@ def beads_hooks(root: Path, m: Manifest) -> list[Action]:
 
 
 INIT_STEPS: list[Step] = [local_dir, gitignore, brief_files, cl9_brief, pointer, wiki, beads_store]
-FIX_STEPS: list[Step] = [local_dir, gitignore, brief_move, brief_files, legacy_section, cl9_brief, pointer,
+FIX_STEPS: list[Step] = [identity, local_dir, gitignore, brief_move, brief_files, legacy_section, cl9_brief, pointer,
                          wiki, beads_store, beads_hooks]
 
 
