@@ -24,7 +24,7 @@
 
 - [x] 4.1 `tests/e2e/bin/fake-claude` (POSIX sh): `--resume <id>` or new id, banner, input loop, TERM/HUP → `SessionEnd`; verify start time < 1 s and the banner shows the resumed id
 - [x] 4.2 Hook events: read hook commands from the project's `.claude/settings.local.json` and run them with Claude-shaped JSON for SessionStart / UserPromptSubmit / Stop / Notification / SessionEnd, skip silently without hooks; verify with a stub hook registered in `settings.local.json` that records the event order
-- [ ] 4.3 Message reply: detect "reply with `cl9 msg reply <id>`" and run `cl9 msg reply <id>` with a canned reply on stdin; verify against a stub `cl9` (the fake calls `${CL9_BIN:-cl9}`) that records the call and its stdin (the msg change adds the real check)
+- [x] 4.3 Message reply: detect "reply with `cl9 msg reply <id>`" and run `cl9 msg reply <id>` with a canned reply on stdin; verify against a stub `cl9` (the fake calls `${CL9_BIN:-cl9}`) that records the call and its stdin (the msg change adds the real check)
 - [ ] 4.4 Switches `FAKE_CLAUDE_DELAY`, `FAKE_CLAUDE_TRUST`, `FAKE_CLAUDE_BLOCK`; verify the trust prompt fires `Notification` and blocks input until answered, and the permission block fires `UserPromptSubmit` then `Notification` with no `Stop` until released
 
 ## 5. Private tmux

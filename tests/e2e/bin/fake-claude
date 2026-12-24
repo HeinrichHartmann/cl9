@@ -5,6 +5,8 @@
 #
 # Hooks are read from ./.claude/settings.local.json in the fixed shape cl9 writes (ADR 0006,
 # pretty-printed JSON, one key per line): "<Event>": [ { "hooks": [ { "command": "<cmd>" } ] } ].
+# A prompt saying "reply with `cl9 msg reply <id>`" runs that command (via ${CL9_BIN:-cl9}) with a
+# canned reply naming the project on stdin.
 # Each command gets {"session_id", "hook_event_name", "cwd"} on stdin. No hooks: skipped silently.
 session=""
 while [ $# -gt 0 ]; do
@@ -33,6 +35,10 @@ fire SessionStart
 
 while IFS= read -r line; do
   fire UserPromptSubmit
+  id=$(printf '%s\n' "$line" | sed -n 's/.*reply with `cl9 msg reply \([^` ]*\)`.*/\1/p')
+  if [ -n "$id" ]; then
+    echo "reply from $(basename "$PWD"): done" | "${CL9_BIN:-cl9}" msg reply "$id"
+  fi
   echo "fake-claude: ok"
   fire Stop
 done
