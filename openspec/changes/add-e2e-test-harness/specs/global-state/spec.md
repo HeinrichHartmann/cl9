@@ -1,0 +1,33 @@
+# Spec Delta
+
+## Purpose
+
+Defines where cl9 keeps state that belongs to no single project, how that location is overridden,
+and that cl9 assumes no common root folder for projects.
+
+## ADDED Requirements
+
+### Requirement: Global state lives in CL9_HOME
+cl9 SHALL keep all state that belongs to no single project (the project index and future global
+files) under one directory: `$CL9_HOME` when set, otherwise `~/.cl9`. cl9 MUST NOT write global
+state anywhere else.
+
+#### Scenario: Default location
+- **WHEN** `CL9_HOME` is unset and cl9 writes global state
+- **THEN** it is written under `~/.cl9`
+
+#### Scenario: Overridden location
+- **WHEN** `CL9_HOME` is set to a directory and cl9 writes global state
+- **THEN** it is written under that directory and nothing is written under `~/.cl9`
+
+### Requirement: No projects root is assumed
+cl9 SHALL NOT assume that projects live under a common root folder. A project is any folder with
+`.cl9/project.toml`, wherever it is. The `CL9_ROOT` environment variable SHALL have no effect.
+
+#### Scenario: Project outside the usual folder
+- **WHEN** a project is created with `cl9 init` in an arbitrary directory (for example a temp folder)
+- **THEN** cl9 treats it as a project like any other
+
+#### Scenario: CL9_ROOT is ignored
+- **WHEN** `CL9_ROOT` is set and a cl9 command runs
+- **THEN** its behaviour is the same as without `CL9_ROOT`
