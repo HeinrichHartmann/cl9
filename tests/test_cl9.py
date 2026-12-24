@@ -409,3 +409,19 @@ def test_ls_marks_standard_1(tmp_path):
     r = CliRunner().invoke(main, ["ls"])
     assert r.exit_code == 0 and "boss" in r.output and "needs `cl9 doctor --fix`" in r.output
     assert str(d.resolve()) in r.output
+
+
+def test_providers_none_round_trip(repo, monkeypatch):
+    def boom(root):
+        raise AssertionError("bd must not run")
+
+    monkeypatch.setattr(beads, "init", boom)
+    r = CliRunner().invoke(main, ["init", str(repo), "-t", "research", "--tasks-provider", "none",
+                                  "--screen-manager", "tmux"])
+    assert r.exit_code == 0, r.output
+    m = Manifest.load(repo)
+    assert (m.tasks_provider, m.screen_manager) == ("none", "tmux")
+    assert not (repo / ".beads").exists()
+    assert "tasks" not in {f.check for f in doctor.run(repo)}
+    assert 'provider = "none"' in (repo / ".cl9/project.toml").read_text()
+    assert not steps.plan(repo, m, [steps.beads_store, steps.beads_hooks])
