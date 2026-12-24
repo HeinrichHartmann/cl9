@@ -39,7 +39,8 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 - `cl9 run -- CMD`: run CMD in this project's folder and environment.
 - `cl9 activate` / `cl9 deactivate`: set this project's label `status` to `active` / `inactive` (other labels and manifest content stay).
 - `cl9 broadcast [-l key=value] [--yes] [IDS] CMD [ARGS]` (options before IDS): run `cl9 CMD` in each selected project (`broadcast info` lists the portfolio, `broadcast doctor` checks it). Changing commands ask first; do not use `--yes` without the owner's go.
-- `cl9 global ls`: the index as stored.
+- `cl9 global ls`: the index as stored (removed entries marked).
+- `cl9 global doctor [--fix --yes]`: index health; `--fix --yes` tombstones entries whose folder or manifest is gone (index backed up first).
 
 ## Before you finish
 Run `cl9 doctor` again, close or update beads tasks, and commit wiki changes. Do not push, post or send

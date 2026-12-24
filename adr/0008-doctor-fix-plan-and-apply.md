@@ -16,7 +16,8 @@ not a transactional engine.
   git working tree is clean (tracked files committed) and refuses otherwise, so every change can be
   reviewed with `git diff` and undone with git. Projects that are not git repos are refused too.
 - The only files cl9 rewrites outside git's reach are its own, gitignored ones under `.cl9/`; the
-  manifest is copied to `.cl9/local/backups/` before a rewrite. No other backups.
+  manifest is copied to `.cl9/local/backups/` before a rewrite. The one other exception is the index: `cl9 global doctor --fix --yes` copies it to
+  `$CL9_HOME/backups/<ts>/index.toml` before tombstoning (it lives outside any git repo). No other backups.
 
 ## Consequences
 + One mental model: look at the list, say yes, check `git diff`.

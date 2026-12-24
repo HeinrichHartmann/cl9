@@ -10,7 +10,18 @@ from pathlib import Path
 
 import click
 
-from . import __version__, doctor, env, migrations, projects, skills, status, steps
+from . import (
+    __version__,
+    doctor,
+    env,
+    global_doctor,
+    index,
+    migrations,
+    projects,
+    skills,
+    status,
+    steps,
+)
 from . import init as init_mod
 from .actions import Action, execute
 from .broadcast import broadcast
@@ -247,6 +258,36 @@ def global_() -> None:
 
 @global_.command("ls")
 def global_ls() -> None:
-    """List the index as stored; nothing runs in the projects."""
-    for e, m in projects.registered():
-        click.echo(f"{e.id:<4} {m.name if m else '(manifest missing)':<24} {e.path}")
+    """List the index as stored (removed entries marked); nothing runs in the projects."""
+    live = {e.id: m for e, m in projects.registered()}
+    for e in sorted(index.load().projects, key=lambda e: e.id):
+        m = live.get(e.id)
+        name = m.name if m else "-"
+        click.echo(f"{e.id:<4} {'removed' if e.removed else 'live':<8} {name:<24} {e.path}")
+
+
+@global_.command("doctor")
+@click.option("--fix", is_flag=True, help="Show the plan: tombstone stale entries")
+@click.option("--yes", is_flag=True, help="With --fix: apply the plan (index backed up first)")
+def global_doctor_cmd(fix: bool, yes: bool) -> None:
+    """Check the index. Exit 1 on errors (stale entries); warnings do not fail."""
+    errors, warns = global_doctor.check()
+    for e, msg in errors:
+        click.echo(f"  {click.style('error', fg='red')} {e.id:<4} {msg}")
+    for msg in warns:
+        click.echo(f"  {click.style('warn ', fg='yellow')} {msg}")
+    if fix and errors:
+        click.echo("plan:")
+        for e, _ in errors:
+            click.echo(f"  tombstone  {e.id}  {e.path}")
+        if not yes:
+            click.echo("plan only: re-run with --fix --yes to apply")
+            click.echo("result: error (plan not applied)")
+            sys.exit(1)
+        else:
+            click.echo(f"backup: {global_doctor.tombstone(index.load(), [e.id for e, _ in errors])}")
+            errors = []
+    elif fix:
+        click.echo("nothing to fix")
+    click.echo(f"result: {'error' if errors else 'warn' if warns else 'ok'}")
+    sys.exit(1 if errors else 0)

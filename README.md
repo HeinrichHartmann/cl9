@@ -29,7 +29,8 @@ cl9 activate | deactivate                                      # set label statu
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
 cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
-cl9 global ls                                                  # the index as stored (live view: cl9 broadcast info)
+cl9 global ls                                                  # the index as stored, removed entries marked (live view: cl9 broadcast info)
+cl9 global doctor [--fix --yes]                                 # index health; --fix tombstones stale entries (index backed up)
 ```
 
 Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index.toml`). Skills install under
