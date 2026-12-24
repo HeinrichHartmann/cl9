@@ -4,6 +4,7 @@ overrides. HOME, PATH and git config are never touched."""
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -52,7 +53,8 @@ class Sandbox:
         self.projects.mkdir()
         env = {k: v for k, v in os.environ.items() if k not in CLEARED and not k.startswith(CLEARED_PREFIXES)}
         env.update(CL9_HOME=str(self.cl9_home), CL9_SKILL_HOME=str(self.skill_home),
-                   CL9_CLAUDE=str(FAKE_CLAUDE), CL9_BIN=str(DEV_CL9))
+                   CL9_CLAUDE=str(FAKE_CLAUDE), CL9_BIN=str(DEV_CL9),
+                   DO_NOT_TRACK="1")  # bd's own switch: without it every bd call queues a metrics file under ~/.beads
         self.env = env
 
     def run(self, argv, cwd: Path | None = None, check: bool = True, input: str | None = None, env: dict | None = None):
@@ -90,6 +92,33 @@ class Sandbox:
             self.git(path, "remote", "add", "origin", bare)
             self.git(path, "push", "-q", "-u", "origin", "main")
         return path
+
+
+PAGE = "---\ntype: {type}\nid: {id}\ntitle: {title}\nupdated: '2026-12-01'\nsources: []\n---\n# {title}\n\n{body}\n"
+ISSUES = ["Write the onboarding guide", "Fix the flaky import", "Decide on the release date"]
+
+
+def playground(sandbox: Sandbox) -> Path:
+    """A realistic project: valid wiki pages and one invalid, loose files, real beads issues."""
+    if not shutil.which("bd"):
+        pytest.skip("bd not installed")
+    p = sandbox.project("playground", type="project", upstream=True, tasks_provider="beads")
+    wiki = p / "wiki"
+    for rel, kind, title in (("architecture.md", "topic", "Architecture"), ("glossary.md", "topic", "Glossary"),
+                             ("people.d/alice/alice.md", "entity", "Alice")):
+        f = wiki / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(PAGE.format(type=kind, id=f.stem, title=title, body="Some prose."))
+    (wiki / "ideas.md").write_text("# Ideas\n\nNo header here.\n")  # the invalid page
+    (p / "notes.txt").write_text("loose notes\n")
+    (p / "data").mkdir()
+    (p / "data/sample.csv").write_text("a,b\n1,2\n")
+    for title in ISSUES:
+        sandbox.run(["bd", "create", title, "-p", "2", "--json"], cwd=p)
+    sandbox.git(p, "add", "-A")
+    sandbox.git(p, "commit", "-q", "-m", "playground content")
+    sandbox.git(p, "push", "-q")
+    return p
 
 
 @pytest.fixture

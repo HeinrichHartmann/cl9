@@ -17,3 +17,12 @@ def test_declared_portfolio_exists(sandbox):
     log = sandbox.run(["git", "-C", sandbox.root / "upstream/boss.git", "log", "--oneline", "main"]).stdout
     assert log.splitlines()[0].endswith(" x")
     assert len(sandbox.cl9("ls").stdout.splitlines()) == 3
+
+
+def test_playground_is_realistic(sandbox):
+    from conftest import ISSUES, playground
+    p = playground(sandbox)
+    out = sandbox.cl9("doctor", p, check=False).stdout
+    assert "1/5 pages fail the header schema: wiki/ideas.md" in out
+    listing = sandbox.run(["bd", "list"], cwd=p).stdout
+    assert all(title in listing for title in ISSUES)

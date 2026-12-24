@@ -32,8 +32,10 @@ about. Isolation uses only cl9's own overrides; `HOME`, `PATH` and git config st
   installed `cl9`;
 - `TMUX`, `TMUX_PANE`, `CLAUDE_*`, `HERDR_*` are removed from the environment;
 - no application state under `HOME` (caches are fine): the builder never runs `direnv allow`;
-  bd's configuration outside the project is checked once (task 3.3) and redirected with bd's own
-  settings if any exists;
+  bd checked once (task 3.3, bd 1.3.4): its issue data is embedded Dolt inside the project, but
+  every bd call queues an anonymous usage-metrics file under `~/.beads/eventsData/`. bd's own
+  switch `DO_NOT_TRACK=1` suppresses it, so the sandbox sets it for all subprocesses; bd only
+  reads `~/.config/bd/config.yaml`;
 - no machine-wide process inspection: the fake runs as `fake-claude`; tests find processes only via
   the private tmux server (`#{pane_pid}` and its descendants);
 - a suite-level check compares the cl9-owned real paths (`~/.cl9`, `~/.claude/skills/cl9`,
