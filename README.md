@@ -25,6 +25,7 @@ cl9 init [PATH] -t <type> [--parent P] [--tasks-provider beads|none] [--screen-m
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix [--yes]]              # compliance check (alias: cl9 lint); --fix registers, migrates, repairs (--fix --yes needs a clean git tree)
 cl9 info [--json]                                              # this project: id, name, type, labels, standard, path, master state
+cl9 activate | deactivate                                      # set label status=active|inactive in this project
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
 cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)

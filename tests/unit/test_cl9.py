@@ -600,6 +600,19 @@ def test_command_tree_matches_broadcast_tables():
         assert c.help, name
 
 
+def test_activate_deactivate_keep_other_labels(repo, monkeypatch):
+    init(repo)
+    f = repo / ".cl9/project.toml"
+    f.write_text(f.read_text() + "\n[labels]\nteam = \"x\"\n")
+    monkeypatch.chdir(repo)
+    assert CliRunner().invoke(main, ["activate"]).exit_code == 0
+    assert Manifest.load(repo).labels == {"status": "active", "team": "x"}
+    assert CliRunner().invoke(main, ["deactivate"]).exit_code == 0
+    assert Manifest.load(repo).labels == {"status": "inactive", "team": "x"}
+    assert "# cl9 project manifest" in f.read_text()
+    assert list((repo / ".cl9/local/backups").glob("*/.cl9/project.toml"))
+    assert list((repo / ".cl9/local/backups").glob("*/.cl9/project.toml"))
+
 OLD_MANIFEST = """standard = 2
 uuid = "11111111-1111-1111-1111-111111111111"
 id = 1

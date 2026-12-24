@@ -17,6 +17,7 @@ from .broadcast import broadcast
 from .gitstate import GitState
 from .manifest import (
     HARNESSES,
+    MANIFEST,
     SCREEN_MANAGERS,
     STANDARD,
     TASK_PROVIDERS,
@@ -202,6 +203,27 @@ def info(as_json: bool) -> None:
         return
     labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
     click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  master {state or '-'}  {root}")
+
+
+def _set_status(value: str) -> None:
+    root, m = _require_root()
+    if m.standard < STANDARD:
+        raise click.ClickException("needs `cl9 doctor --fix`")
+    m.labels["status"] = value
+    execute(root, [Action("rewrite", str(MANIFEST), f"status={value}", lambda: m.save(root), [root / MANIFEST])])
+    click.echo(f"{m.name}: status={value}")
+
+
+@main.command()
+def activate() -> None:
+    """Mark this project active (label status=active): it is restored after a reboot."""
+    _set_status("active")
+
+
+@main.command()
+def deactivate() -> None:
+    """Mark this project inactive (label status=inactive)."""
+    _set_status("inactive")
 
 
 @main.command(context_settings={"ignore_unknown_options": True})
