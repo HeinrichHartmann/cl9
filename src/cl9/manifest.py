@@ -42,6 +42,8 @@ class Manifest:
     main: Main = field(default_factory=Main)
     screen_manager: str = "herdr"
     screen_space: str = ""
+    screen_editor: str = ""
+    screen_wrap: list[str] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)
     tasks_provider: str = "beads"
     standard: int = STANDARD
@@ -73,6 +75,8 @@ class Manifest:
             ),
             screen_manager=screen.get("manager", "herdr"),
             screen_space=screen.get("space", ""),
+            screen_editor=screen.get("editor", ""),
+            screen_wrap=screen.get("wrap", []),  # kept as read; `problems` checks the types
             tools=list(data.get("tools", {}).get("cli", [])),
             tasks_provider=data.get("tasks", {}).get("provider", "beads"),
             standard=int(data.get("standard", 0)),
@@ -93,6 +97,10 @@ class Manifest:
             out.append(f"`master.harness` must be one of {', '.join(HARNESSES)}")
         if self.screen_manager not in SCREEN_MANAGERS:
             out.append(f"`screen.manager` must be one of {', '.join(SCREEN_MANAGERS)}")
+        if not isinstance(self.screen_editor, str):
+            out.append("`screen.editor` must be a string")
+        if not isinstance(self.screen_wrap, list) or not all(isinstance(x, str) for x in self.screen_wrap):
+            out.append("`screen.wrap` must be an array of strings")
         if self.tasks_provider not in TASK_PROVIDERS:
             out.append(f"`tasks.provider` must be one of {', '.join(TASK_PROVIDERS)}")
         if self.main.session and not self.main.resume:
@@ -103,6 +111,15 @@ class Manifest:
     def resume_command(self) -> list[str]:
         """The master session's resume command line as run (CL9_CLAUDE applied; the manifest keeps `claude`)."""
         return env.claude_cmd(self.main.resume)
+
+    def launch_argv(self, root: Path) -> list[str]:
+        """The master's command line: wrap, then the project environment, then resume (or a fresh session)."""
+        master = self.resume_command() if self.main.session else env.claude_cmd([self.main.harness])
+        return [*self.screen_wrap, *env.project_argv(root, master)]
+
+    def editor_argv(self, root: Path) -> list[str]:
+        """The editor pane's command line, in the project environment; empty when there is no editor pane."""
+        return env.project_argv(root, ["sh", "-c", self.screen_editor]) if self.screen_editor else []
 
     def save(self, root: Path) -> None:
         (root / MANIFEST).write_text(self.to_toml())
@@ -127,6 +144,8 @@ class Manifest:
             f"\n[screen]\n"
             f"manager = {q(self.screen_manager)}         # {' | '.join(SCREEN_MANAGERS)}\n"
             f"space = {q(self.screen_space)}\n"
+            f"editor = {q(self.screen_editor)}             # command line for the editor pane, empty = none\n"
+            f"wrap = {arr(self.screen_wrap)}              # argv prefix for the master, e.g. [\"caffeinate\", \"-i\"]\n"
             f"\n[tools]\n"
             f"cli = {arr(self.tools)}              # must be on PATH inside the harness/sandbox\n"
             f"\n[tasks]\n"

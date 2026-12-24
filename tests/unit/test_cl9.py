@@ -13,7 +13,7 @@ from cl9 import beads, broadcast, doctor, env, index, projects, section, steps
 from cl9.actions import execute
 from cl9.cli import main
 from cl9.init import AlreadyInitialised, plan
-from cl9.manifest import STANDARD, Manifest, find_root
+from cl9.manifest import STANDARD, Main, Manifest, find_root
 
 
 def sev(findings, check):
@@ -545,3 +545,39 @@ def test_command_tree_matches_broadcast_tables():
         has_json = any("--json" in o.opts for o in c.params if isinstance(o, click.Option))
         assert has_json == (name in broadcast.JSON), name
         assert c.help, name
+
+
+def test_screen_defaults_round_trip_and_types(repo):
+    m, _ = init(repo, editor="nvim .")
+    p = repo / ".cl9/project.toml"
+    m.screen_wrap = ["caffeinate", "-i"]
+    m.save(repo)
+    m2 = Manifest.load(repo)
+    assert (m2.screen_editor, m2.screen_wrap) == ("nvim .", ["caffeinate", "-i"])
+    old = p.read_text().replace('editor = "nvim ."', "").replace('wrap = ["caffeinate", "-i"]', "")
+    p.write_text("\n".join(line.split("#")[0] if line.startswith(("editor", "wrap")) else line for line in old.splitlines()))
+    m3 = Manifest.load(repo)
+    assert (m3.screen_editor, m3.screen_wrap) == ("", []) and not m3.problems()
+    p.write_text(p.read_text().replace("[screen]", '[screen]\nwrap = "caffeinate"'))
+    assert any("screen.wrap" in x for x in Manifest.load(repo).problems())
+    assert any("screen.wrap" in x.message for x in doctor.run(repo))
+
+
+def test_launch_argv_scenarios(tmp_path, monkeypatch):
+    monkeypatch.setenv("CL9_CLAUDE", "/x/claude")
+    monkeypatch.setattr(env.shutil, "which", lambda name: "/bin/direnv")
+    m = Manifest(name="d", type="research", main=Main(session="abc", resume=["claude", "--resume", "abc", "--model", "S"]),
+                 screen_wrap=["caffeinate", "-i"])
+    assert m.launch_argv(tmp_path) == ["caffeinate", "-i", "/x/claude", "--resume", "abc", "--model", "S"]
+    (tmp_path / ".envrc").write_text("")
+    assert m.launch_argv(tmp_path) == ["caffeinate", "-i", "direnv", "exec", str(tmp_path),
+                                       "/x/claude", "--resume", "abc", "--model", "S"]
+    m.main.session, m.screen_wrap = "", []
+    assert m.launch_argv(tmp_path) == ["direnv", "exec", str(tmp_path), "/x/claude"]
+    monkeypatch.setattr(env.shutil, "which", lambda name: None)
+    assert m.launch_argv(tmp_path) == ["/x/claude"]
+    assert m.editor_argv(tmp_path) == []
+    m.screen_editor = "nvim ."
+    assert m.editor_argv(tmp_path) == ["sh", "-c", "nvim ."]
+    monkeypatch.setattr(env.shutil, "which", lambda name: "/bin/direnv")
+    assert m.editor_argv(tmp_path) == ["direnv", "exec", str(tmp_path), "sh", "-c", "nvim ."]

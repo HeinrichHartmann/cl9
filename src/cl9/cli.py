@@ -62,9 +62,10 @@ def _apply(root: Path, acts: list[Action]) -> None:
 @click.option("--resume-args", default="", help="Extra args for the resume command, e.g. '--model Sonnet'")
 @click.option("--tasks-provider", type=click.Choice(TASK_PROVIDERS), default="beads", show_default=True)
 @click.option("--screen-manager", type=click.Choice(SCREEN_MANAGERS), default="herdr", show_default=True)
+@click.option("--editor", default="", help="Command line for the editor pane (empty = no editor pane)")
 @click.option("--dry-run", is_flag=True, help="Show the plan, write nothing")
 def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, session: str,
-         resume_args: str, tasks_provider: str, screen_manager: str, dry_run: bool) -> None:
+         resume_args: str, tasks_provider: str, screen_manager: str, editor: str, dry_run: bool) -> None:
     """Make PATH a cl9 project: create what is missing and register it. Refuses on a cl9 project."""
     if not path.is_dir():
         raise click.UsageError(f"{path} is not a directory")
@@ -72,7 +73,7 @@ def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, se
     try:
         _, acts = init_mod.plan(root, name=name or path.name, type=ptype, parent=parent, harness=harness,
                                 session=session, resume_args=resume_args, tasks_provider=tasks_provider,
-                                screen_manager=screen_manager)
+                                screen_manager=screen_manager, editor=editor)
     except init_mod.AlreadyInitialised as e:
         raise click.ClickException(str(e)) from None
     click.echo(str(root))
@@ -173,11 +174,14 @@ def skill_status() -> None:
 @main.command()
 @click.option("--json", "as_json", is_flag=True, help="Print one JSON object")
 def info(as_json: bool) -> None:
-    """Show this project: id, name, type, labels, standard, path."""
+    """Show this project: id, name, type, labels, standard, path; --json adds the screen config and launch argv."""
     root, m = _require_root()
     if as_json:
         click.echo(json.dumps({"id": m.id, "name": m.name, "type": m.type, "labels": m.selector_labels(),
-                               "standard": m.standard, "path": str(root)}))
+                               "standard": m.standard, "path": str(root),
+                               "screen": {"manager": m.screen_manager, "space": m.screen_space,
+                                          "editor": m.screen_editor, "wrap": m.screen_wrap,
+                                          "launch": m.launch_argv(root)}}))
         return
     labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
     click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  {root}")
