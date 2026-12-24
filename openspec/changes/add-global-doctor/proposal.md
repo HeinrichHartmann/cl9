@@ -4,7 +4,7 @@ deleted or its manifest removed. Today broadcast and `global ls` just show "mani
 forever. ADR 0005 §7 reserves `cl9 global doctor [--fix --yes]` for index health.
 
 ## What Changes
-- `cl9 global doctor`: checks the index only (never acts inside projects): entries whose folder is
+- `cl9 global doctor`: checks the index, reading manifests but running nothing in projects: entries whose folder is
   gone, whose manifest is missing, or whose manifest uuid differs from the entry; duplicate names
   among live entries (warn). Exit 1 on errors.
 - `--fix` plans, `--fix --yes` applies (ADR 0008): stale entries get a **tombstone**
@@ -21,7 +21,8 @@ the folder gives a new id), duplicate-name repair (names are the owner's).
 - `global-doctor`: index health checks, tombstones, their effect on selection and listing.
 
 ### Modified Capabilities
-- none (selection ignoring tombstones is specified here).
+- `project-index`: removal is now tombstoning by `global doctor --fix --yes` (its "removed by hand"
+  scenario stays valid); lookups skip tombstoned entries (specified in `global-doctor`).
 
 ## Impact
 `index.py` (`removed` field round-trip), `projects.py` (skip removed), new checks in a small
