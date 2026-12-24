@@ -29,7 +29,7 @@
 
 ## 5. Private tmux
 
-- [ ] 5.1 tmux helper: unique socket, `-f /dev/null`, start / list panes / capture / kill, polling waits with captured pane on timeout; skip without tmux; verify the fake runs in a pane and its banner is captured, and the default tmux server is untouched
+- [x] 5.1 tmux helper: unique socket, `-f /dev/null`, start / list panes / capture / kill, polling waits with captured pane on timeout; skip without tmux; verify the fake runs in a pane and its banner is captured, and the default tmux server is untouched
 
 ## 6. Lifecycle story
 

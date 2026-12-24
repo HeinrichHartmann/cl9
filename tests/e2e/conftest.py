@@ -189,3 +189,13 @@ def old_project(sandbox: Sandbox) -> Path:
 @pytest.fixture
 def sandbox(tmp_path):
     return Sandbox(tmp_path)
+
+
+@pytest.fixture
+def tmux(sandbox):
+    if not shutil.which("tmux"):
+        pytest.skip("tmux not installed")
+    from tmux import Tmux
+    t = Tmux(sandbox.env)
+    yield t
+    t.kill()
