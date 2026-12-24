@@ -26,8 +26,8 @@ delivers into the master session with guards, `.cl9/msgs/` records sent text and
       ...
   ```
 - The anchor is just a file and a position. cl9 does not know tasks, wiki pages or slides here;
-  the UI maps what was pressed to a file and line (a bead maps to its `bd show` id via
-  `file: .beads` and no line). `around` lets the agent find the spot when the file has changed and
+  the UI maps what was pressed to a file and line. Wiki pages and slide decks use file + line.
+  Tasks are not files: a task comment's anchor is `task: <bead-id>` instead of `file`/`line`. `around` lets the agent find the spot when the file has changed and
   shows the UI the original context when the anchor is stale. cl9 never re-attaches by guessing.
 
 ### 2. Delivery: the agent sees a short XML envelope
