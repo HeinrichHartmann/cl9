@@ -28,7 +28,17 @@ Each adapter SHALL implement `start(m, root)` and `send(terminal, text)`. A miss
 
 ### Requirement: tmux adapter
 The tmux adapter SHALL use the server named by `$CL9_TMUX` (`tmux -L`), or the default server when
-unset: start = `new-session -d -s cl9-<id> -c <root> -- <argv>`; send targets the pane id from `master.pid`.
+unset: start = `new-session -d -s cl9-<id> -c <root> -e HC_TERMINAL_ID= -- <argv>` (a tmux server
+started from a Herdr terminal would otherwise pass that terminal's id on); send targets the pane id
+from `master.pid`, through a paste buffer named after the pane.
+
+#### Scenario: tmux server started from a Herdr terminal
+- **WHEN** `cl9 start` runs with `HC_TERMINAL_ID=t1` set and starts the tmux server
+- **THEN** the master's `master.pid` has `terminal=tmux:<pane>`
+
+#### Scenario: Sends to two panes at once
+- **WHEN** two projects' masters are sent different texts concurrently
+- **THEN** each pane receives its own text
 
 #### Scenario: tmux start
 - **WHEN** `CL9_TMUX` names a private server and `cl9 start` runs in an active tmux project
@@ -60,7 +70,12 @@ herdr.space=<space> --label herdr.tab=<space>-master -- <argv>` (labels for disp
 ### Requirement: Fresh start chooses the session id
 When the manifest has no `[master] session` and the harness is `claude`, `start` SHALL generate a
 uuid, record it as `[master] session` with resume command `claude --resume <uuid>`, and launch
-`claude --session-id <uuid>`. This is the only manifest write `start` makes.
+`claude --session-id <uuid>`. When the launch fails, `start` SHALL restore the manifest. It makes no
+other manifest write.
+
+#### Scenario: Launch fails
+- **WHEN** a fresh start fails in the screen manager
+- **THEN** the manifest is byte-identical to before and the next `start` is again a fresh start
 
 #### Scenario: Fresh session recorded
 - **WHEN** an active project with no `[master] session` is started and the fake Claude starts

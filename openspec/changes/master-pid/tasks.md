@@ -8,9 +8,15 @@
 - [ ] 2.3 adapters: `send(terminal, text)` for tmux and herdr; drop `running()` by name
 - [ ] 2.4 send/msg guard via running check and `master.pid` terminal
 - [ ] 2.5 info (text + json); doctor deletes `.cl9/sessions/`, drops pointer sync
-- [ ] 2.6 ui: master state from the running check
 
 ## 3. Tests
 - [ ] 3.1 e2e: master started by hand in a private-tmux pane is found by start (no-op) and send (delivers)
 - [ ] 3.2 e2e: duplicate instance keeps the first pid; stale file taken over; non-master session writes nothing
 - [ ] 3.3 `make test` + `make lint` green
+
+## 4. Review fixes (cl9-98q)
+- [ ] 4.1 `started=` in master.pid; running = pid alive + same start time + not `ended`, in Python and the hook; drop the command-name match and `CL9_CLAUDE` from the hook; unreadable start time counts as running
+- [ ] 4.2 start restores the manifest when the launch fails
+- [ ] 4.3 tmux: `-e HC_TERMINAL_ID=` on new-session; paste buffer named per pane
+- [ ] 4.4 hook line match accepts leading whitespace and tabs around `=`
+- [ ] 4.5 tests for each new scenario in the specs
