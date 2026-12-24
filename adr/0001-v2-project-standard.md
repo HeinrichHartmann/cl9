@@ -184,4 +184,5 @@ fields follow the Signals page schema; relations are flat with advisory parents.
 ## Implementation status (2026-12-24)
 - **Built:** manifest (`.cl9/project.toml`), `cl9 init`, `cl9 doctor` / `lint` (manifest, identity, brief, cl9 section, wiki, tasks, tools, git, skill), wiki skeleton and header lint, brief scaffold, tool availability check, git state report, `cl9 skill install|status`.
 - **Changed since:** `init` no longer upgrades and has no `--force`; it refuses on a cl9 project (upgrades are `doctor --fix`, ADR 0004). `cl9 ls` is replaced by `cl9 broadcast info` / `cl9 global ls` (ADR 0005). The wiki schema is `wiki/schemas/page.schema.json`, not `wiki/schema.md`.
-- **Not built:** `cl9 resume` (to be specified; tracked in beads), MCP server declaration/check, sandbox (nono) beyond recording the profile name.
+- **Dropped:** `cl9 resume`; `cl9 start` resumes the recorded master session (ADR 0005), so no separate command.
+- **Not built:** MCP server declaration/check, sandbox (nono) beyond recording the profile name.
