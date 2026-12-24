@@ -27,10 +27,10 @@ unknown).
 ## ADDED Requirements
 
 ### Requirement: The hook maintains master.pid
-On every hook event (states as before: started, working, idle, blocked, ended) the hook SHALL read `[master] session` from
-`.cl9/project.toml` (line match). If it is empty or differs from the event's `session_id`, the hook
-SHALL do nothing. Otherwise it SHALL write `.cl9/master.pid` (temp file + rename) with lines
-`session=`, `pid=` (`$PPID`), `terminal=` (`herdr:$HC_TERMINAL_ID`, else `tmux:$TMUX_PANE`, else
+On every hook event (states as before) the hook SHALL read `[master] session` from
+`.cl9/project.toml` (line match). If it is not the event's `session_id`, it SHALL do nothing.
+Otherwise it SHALL write `.cl9/master.pid` (temp file + rename) with lines
+`session=`, `pid=` (`$PPID`), `started=` (that process's start time), `terminal=` (`herdr:$HC_TERMINAL_ID`, else `tmux:$TMUX_PANE`, else
 `-`), `state=`, `since=` (UTC).
 It SHALL be POSIX sh and always exit 0.
 
@@ -55,8 +55,9 @@ It SHALL be POSIX sh and always exit 0.
 - **THEN** it now holds S's current pid
 
 ### Requirement: A second live master does not take over
-When `master.pid` names a different pid that is alive and runs `claude`, the hook SHALL leave the
-file unchanged and, on `SessionStart`, print one line to stdout naming that pid and terminal.
+When `master.pid` names a different process that is still the running master (next requirement), the
+hook SHALL leave the file unchanged and, on `SessionStart`, print one line to stdout naming that pid
+and terminal.
 
 #### Scenario: Second instance
 - **WHEN** session S runs as pid P and a second process resumes S
@@ -64,9 +65,18 @@ file unchanged and, on `SessionStart`, print one line to stdout naming that pid 
 
 ### Requirement: One check for a running master
 cl9 SHALL decide "master running, and where" only from `.cl9/master.pid`: running when its session
-equals the manifest's and its pid is alive with command name `claude` (basename of the harness
-command; `CL9_CLAUDE` in tests). `start`, `send`, `info` and `cl9 ui` MUST use this one check.
+equals the manifest's, its state is not `ended`, its pid is alive and that process's start time
+equals `started=`. When the pid is alive but its start time cannot be read, it counts as running.
+`start`, `send`, `info` and `cl9 ui` MUST use this one check; the hook applies the same rule.
 
 #### Scenario: Pid reused
-- **WHEN** the file's pid is alive but runs another program
-- **THEN** the master is reported not running
+- **WHEN** the file's pid is alive but started at another time, e.g. another project's Claude after a reboot
+- **THEN** the master is reported not running, and the real master's next event takes the file
+
+#### Scenario: Session left inside a running Claude
+- **WHEN** `master.pid` says `state=ended` and its pid is still alive (`/clear` moved on to a new session)
+- **THEN** the master is reported not running and `send` refuses
+
+#### Scenario: Process start time unreadable
+- **WHEN** the hook runs in a sandbox where `ps` prints nothing and the file names another live pid
+- **THEN** the file is left unchanged
