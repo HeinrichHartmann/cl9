@@ -7,10 +7,14 @@ sources: []
 ---
 # cl9: knowledge base
 
-What this wiki covers.
+What cl9 is and how its pieces fit.
 
 ## Sections
-- ...
+- [[what-is-cl9]]: start here
+- [[project-shape]]: the files every project has
+- [[tasks-beads]], [[wiki]]: tasks and knowledge
+- [[doctor]]: checking and repairing
+- [[federation]]: fleet management
 
 ## Conventions
 | Path | Holds |
