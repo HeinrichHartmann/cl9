@@ -30,18 +30,23 @@ clause.
 - **THEN** the fake receives the line, runs `cl9 msg reply <id>`, and `cl9 msg show <id>` reports replied with the fake's text
 
 ### Requirement: send guards the master
-`send` SHALL refuse, sending nothing, when the master is not running, and when the master's state
-is `working` or `blocked`, unless `--force`. The state is the first word of
-`.cl9/sessions/<sid>.status`, `<sid>` from `.cl9/sessions/master` else `[master] session`; a missing
-pointer or file, `started`, `idle` and `ended` send.
+`send` SHALL refuse, sending nothing, when the running check reports the master not running ("master
+not running; `cl9 start`"), when `master.pid` has no terminal ("master not in a screen manager"), and
+when the master's state is `working` or `blocked`, unless `--force`. The state is the `state=` line of
+`.cl9/master.pid` (`state=`); `started`, `idle` and a missing file send. Delivery goes
+to the terminal named in `master.pid`.
 
 #### Scenario: Working master
-- **WHEN** the master's status file says `working`
+- **WHEN** `master.pid` says `state=working`
 - **THEN** `cl9 send "x"` fails naming the state, and `cl9 send --force "x"` delivers
 
 #### Scenario: Not running
 - **WHEN** no master session is running
 - **THEN** `cl9 send "x"` fails with "master not running; `cl9 start`"
+
+#### Scenario: Master started by hand
+- **WHEN** the master runs in a tmux pane cl9 did not create and holds `master.pid`
+- **THEN** `cl9 send "x"` delivers to that pane
 
 ### Requirement: Message ids
 The msg id SHALL be `$CL9_MSG_ID` when set, else `<yyyymmdd-hhmm>-<4 hex>` in UTC. Every id (env
