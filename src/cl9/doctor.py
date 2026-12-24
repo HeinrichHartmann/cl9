@@ -7,7 +7,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import beads, index, projects, section, skills, templates
+from . import beads, index, projects, section, skills, status, templates
 from .gitstate import GitState
 from .manifest import MANIFEST, STANDARD, Manifest, ManifestError
 from .wiki import Wiki
@@ -124,6 +124,23 @@ def check_section(root: Path, m: Manifest | None) -> list[Finding]:
     return out or [Finding(OK, "section", f"{section.FILE} current, briefs point to it")]
 
 
+def check_status_hook(root: Path, m: Manifest | None) -> list[Finding]:
+    if m is None:
+        return []
+    out = []
+    if p := status.script_problem(root):
+        out.append(Finding(WARN, "status", p, "cl9 doctor --fix"))
+    try:
+        if p := status.settings_problem(root):
+            out.append(Finding(WARN, "status", p, "cl9 doctor --fix"))
+    except status.SettingsError as e:
+        out.append(Finding(WARN, "status", str(e)))
+    gi = root / ".gitignore"
+    if str(status.SETTINGS) not in (gi.read_text().splitlines() if gi.exists() else []):
+        out.append(Finding(WARN, "status", f"{status.SETTINGS} is not in .gitignore", "cl9 doctor --fix"))
+    return out or [Finding(OK, "status", "status hook installed and registered")]
+
+
 def check_wiki(root: Path, git: GitState) -> list[Finding]:
     w = Wiki(root)
     if not w.exists:
@@ -214,6 +231,7 @@ def run(root: Path) -> list[Finding]:
     findings += check_identity(root, m)
     findings += check_brief(root)
     findings += check_section(root, m)
+    findings += check_status_hook(root, m)
     findings += check_wiki(root, git)
     findings += check_tasks(root, m)
     findings += check_tools(m)

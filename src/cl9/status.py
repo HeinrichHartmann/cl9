@@ -1,0 +1,97 @@
+"""Session status hook (ADR 0006): the packaged script, its registration in
+.claude/settings.local.json, and reading the status files it writes."""
+
+from __future__ import annotations
+
+import json
+from importlib import resources
+from pathlib import Path
+
+SCRIPT = Path(".cl9/hooks/status.sh")
+SETTINGS = Path(".claude/settings.local.json")
+SESSIONS = Path(".cl9/sessions")
+EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "Notification", "SessionEnd")
+SUFFIX = '.cl9/hooks/status.sh"'  # recognises cl9's entries whatever root they point at
+
+
+class SettingsError(Exception):
+    """settings.local.json is not what cl9 can merge into; it is never overwritten."""
+
+
+def packaged() -> str:
+    return resources.files("cl9").joinpath("hooks/status.sh").read_text()
+
+
+def script_problem(root: Path) -> str:
+    p = root / SCRIPT
+    if not p.is_file():
+        return f"{SCRIPT} missing"
+    return "" if p.read_text() == packaged() else f"{SCRIPT} differs from the packaged copy"
+
+
+def command(root: Path) -> str:
+    root = root.resolve()
+    if bad := [c for c in '"$`\\' if c in str(root)]:
+        raise SettingsError(f"project path {root} contains {bad[0]!r}, which cannot be quoted safely in a hook "
+                            "command; move the project to a path without \" $ ` \\")
+    return f'sh "{root / SCRIPT}"'
+
+
+def _load(root: Path) -> dict:
+    p = root / SETTINGS
+    if not p.exists():
+        return {}
+    try:
+        data = json.loads(p.read_text())
+    except ValueError as e:
+        raise SettingsError(f"{SETTINGS} is not valid JSON ({e}); fix it by hand") from None
+    hooks = data.get("hooks", {}) if isinstance(data, dict) else None
+    if not isinstance(hooks, dict) or not all(
+            isinstance(v, list) and all(isinstance(e, dict) for e in v) for v in hooks.values()):
+        raise SettingsError(f"{SETTINGS} has an unexpected shape (hooks must map events to lists of objects)")
+    return data
+
+
+def _is_ours(h: object) -> bool:
+    return isinstance(h, dict) and str(h.get("command", "")).endswith(SUFFIX)
+
+
+def merged(root: Path) -> dict:
+    """The settings with exactly one cl9 entry per event; everything else kept."""
+    data = _load(root)
+    hooks = data.setdefault("hooks", {})
+    ours = {"hooks": [{"type": "command", "command": command(root)}]}
+    for ev in EVENTS:
+        keep = []
+        for e in hooks.get(ev, []):
+            rest = [h for h in e.get("hooks", []) if not _is_ours(h)] if isinstance(e.get("hooks"), list) else None
+            if rest is None:
+                keep.append(e)
+            elif rest:
+                keep.append({**e, "hooks": rest})
+        hooks[ev] = [*keep, ours]
+    return data
+
+
+def settings_problem(root: Path) -> str:
+    """Empty when registered correctly; raises SettingsError on a file cl9 cannot merge into."""
+    command(root)  # refuses an unsafe path before anything else
+    p = root / SETTINGS
+    if not p.exists():
+        return f"{SETTINGS} missing: hooks not registered"
+    return "" if merged(root) == _load(root) else f"{SETTINGS}: cl9 hook entries missing or pointing elsewhere"
+
+
+def settings_text(root: Path) -> str:
+    return json.dumps(merged(root), indent=2) + "\n"
+
+
+def master_state(root: Path, session: str) -> tuple[str | None, str | None]:
+    """(state, since) of a session from its status file; (None, None) when unknown."""
+    if not session or "/" in session:
+        return None, None
+    try:
+        parts = (root / SESSIONS / f"{session}.status").read_text().split()
+    except OSError:
+        return None, None
+    return (parts[0], parts[2]) if len(parts) >= 3 else (None, None)

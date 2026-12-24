@@ -55,4 +55,4 @@ also moves cl9 v1 leftovers out of `.cl9/`.
 - Status files accumulate per session; `doctor` (or later `global index prune`) cleans up ended ones.
 
 ## Implementation status (2026-12-24)
-- **Not built.** Next after `add-screen-config`. The vocabulary change (`[master]`) is built (m0002).
+- **Built** (`add-status-hook`): hook script, install and registration by `init` / `doctor --fix`, `doctor` check, `cl9 info` master state. `.claude/settings.local.json` is gitignored. Not built: cleanup of ended status files, updating `[master] session` for a fresh session (comes with `start`). The vocabulary change (`[master]`) is built (m0002).
