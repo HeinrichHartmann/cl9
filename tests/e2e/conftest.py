@@ -65,6 +65,32 @@ class Sandbox:
     def cl9(self, *args, **kw):
         return self.run([DEV_CL9, *args], **kw)
 
+    def git(self, path: Path, *args, **kw):
+        ident = ["-c", "user.name=cl9 test", "-c", "user.email=test@cl9.invalid"]  # per command; git config untouched
+        return self.run(["git", "-C", path, *ident, *args], **kw)
+
+    def project(self, name: str, type: str = "development", parent: str = "", upstream: bool = False,
+                envrc: bool = False, tasks_provider: str = "none") -> Path:
+        """A git repo with an initial commit, an optional bare `origin` and `.envrc` (never allowed),
+        initialised with the real `cl9 init` and committed, so it starts out clean."""
+        path = self.projects / name
+        path.mkdir()
+        self.git(path, "init", "-q", "-b", "main")
+        self.git(path, "commit", "-q", "--allow-empty", "-m", "initial commit")
+        if envrc:
+            (path / ".envrc").write_text("export CL9_E2E=1\n")
+        args = ["init", path, "-t", type, "--tasks-provider", tasks_provider]
+        self.cl9(*args, *(["--parent", parent] if parent else []))
+        self.git(path, "add", "-A")
+        self.git(path, "commit", "-q", "-m", "cl9 init")
+        if upstream:
+            bare = self.root / "upstream" / f"{name}.git"
+            bare.parent.mkdir(exist_ok=True)
+            self.run(["git", "init", "-q", "--bare", "-b", "main", bare])
+            self.git(path, "remote", "add", "origin", bare)
+            self.git(path, "push", "-q", "-u", "origin", "main")
+        return path
+
 
 @pytest.fixture
 def sandbox(tmp_path):
