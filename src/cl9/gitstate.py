@@ -30,15 +30,35 @@ class GitState:
             counts = git(root, "rev-list", "--left-right", "--count", "HEAD...@{u}")
             if counts:
                 ahead, behind = (int(x) for x in counts.split())
-        status = git(root, "status", "--porcelain") or ""
-        return cls(True, upstream, ahead, behind, len([ln for ln in status.splitlines() if ln]))
+        return cls(True, upstream, ahead, behind, len(cls.dirt(root)))
+
+    @staticmethod
+    def dirt(root: Path, *pathspec: str) -> list[str]:
+        """Porcelain entries that count as dirt, one per entry. Untracked dirs holding their own
+        .git (dir or file: nested repo, worktree, submodule) are skipped; one inside an otherwise
+        untracked parent shows as the parent and still counts (accepted)."""
+        r = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "-z", *(("--", *pathspec) if pathspec else ())],
+                           check=False, capture_output=True)
+        fields = r.stdout.decode(errors="surrogateescape").split("\0") if r.returncode == 0 else []
+        out, i = [], 0
+        while i < len(fields):
+            f = fields[i]
+            i += 1
+            if len(f) < 4:
+                continue
+            if f[0] in "RC" or f[1] in "RC":
+                i += 1  # rename/copy: the extra path field
+            if f.startswith("?? ") and (root / f[3:].rstrip("/") / ".git").exists():
+                continue
+            out.append(f)
+        return out
 
     @staticmethod
     def unclean_reason(root: Path) -> str | None:
         """Why `doctor --fix --yes` must refuse (ADR 0008): not a git repo, or uncommitted/untracked files."""
         if git(root, "rev-parse", "--is-inside-work-tree") != "true":
             return "not a git repo: git is the safety net for --fix --yes; run `git init` and commit first"
-        if git(root, "status", "--porcelain", "--", ".", ":!.cl9"):  # .cl9/ is never committed
+        if GitState.dirt(root, ".", ":!.cl9"):  # .cl9/ is never committed
             return "git working tree is not clean: commit or stash first, so changes can be reviewed with `git diff`"
         return None
 
