@@ -165,5 +165,5 @@ cross-project task routing, MCP transport.
 ## Implementation status (2026-12-24)
 - **Built (§1, §4, §6, §7 mostly):** index `$CL9_HOME/index.toml` with uuid/id/path; parent links with `parent_uuid`; `doctor` unregistered/moved/copied; manifest `[labels]`; `cl9 info`, `cl9 run`, `cl9 broadcast` (ids, `-l key=value`, confirmation for changing commands, `--keep-going`, `--json`; options before ids), `cl9 global ls`; `cl9 global doctor [--fix --yes]` (§7: tombstones, index backup); §2 `cl9 activate`/`deactivate` (set the `status` label). OpenSpec: `project-index`, `global-doctor`, `broadcast`, `project-labels`.
 - **Planned:** `[screen]` fields and retiring spaces.toml (OpenSpec change `add-screen-config`).
-- **Built:** §3 adapters (tmux, herdr) with `start` and `send`; §5 `cl9 send`, `cl9 msg reply/ls/show` (OpenSpec `messages`).
+- **Built:** §3 adapters (tmux, herdr) with `start` and `send`; §5 `cl9 send`, `cl9 msg reply/ls/show` (OpenSpec `messages`). The herdr `start` also labels terminals `herdr.space=<space>` and `herdr.tab=<space>-master` (space from `[screen] space`, else a slug of the name), since Herdr only shows labelled terminals.
 - **Not built:** `cl9 global prune`, `cl9 label`.

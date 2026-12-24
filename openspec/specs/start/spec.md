@@ -39,12 +39,17 @@ or the default server when unset: start = `new-session -d -s cl9-<id> -c <root> 
 
 ### Requirement: herdr adapter
 The herdr adapter SHALL use `$CL9_HC` (default `hc`): start = `hc run --bg --no-parent
---outlive-parent --keep --name cl9-<id> --cwd <root> --label cl9.project=<uuid> -- env CL9_MASTER=1
-<argv>`; running = `hc ls --json --label cl9.project=<uuid>` lists at least one terminal.
+--outlive-parent --keep --name cl9-<id> --cwd <root> --label cl9.project=<uuid> --label herdr.space=<space> --label herdr.tab=<space>-master -- env
+CL9_MASTER=1 <argv>` (Herdr only shows terminals labelled with a space and tab; `<space>` is `[screen] space`
+if set, else a slug of the project name: lowercase, `[a-z0-9-]`); running = `hc ls --json --label cl9.project=<uuid>` lists at least one terminal.
 
 #### Scenario: herdr command line
 - **WHEN** the herdr adapter starts project 7 with uuid U
-- **THEN** it runs exactly `hc run --bg --no-parent --outlive-parent --keep --name cl9-7 --cwd <root> --label cl9.project=U -- env CL9_MASTER=1 <launch argv>`
+- **THEN** it runs exactly `hc run --bg --no-parent --outlive-parent --keep --name cl9-7 --cwd <root> --label cl9.project=U --label herdr.space=<space> --label herdr.tab=<space>-master -- env CL9_MASTER=1 <launch argv>`
+
+#### Scenario: herdr space label
+- **WHEN** the project has `[screen] space = "work"`, or none and the name "HeinrichHartmann.com"
+- **THEN** the labels are `herdr.space=work` and `herdr.tab=work-master`, or `herdr.space=heinrichhartmann-com` and `herdr.tab=heinrichhartmann-com-master`
 
 ### Requirement: Tests never reach the owner's screen manager
 The e2e sandbox SHALL always set `CL9_TMUX` to the harness's private socket and `CL9_HC` to a stub

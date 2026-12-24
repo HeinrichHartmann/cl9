@@ -891,9 +891,15 @@ def test_herdr_argv_and_parse(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
     h = screen.Herdr()
     assert h.start_argv(m, tmp_path) == ["/x/hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name",
-                                         "cl9-7", "--cwd", str(tmp_path), "--label", "cl9.project=U-1", "--", "env",
+                                         "cl9-7", "--cwd", str(tmp_path), "--label", "cl9.project=U-1", "--label",
+                                         "herdr.space=p", "--label", "herdr.tab=p-master", "--", "env",
                                          "CL9_MASTER=1", "/x/fake", "--resume", "S"]
     assert h.ls_argv(m) == ["/x/hc", "ls", "--json", "--label", "cl9.project=U-1"]
+    m.screen_space = "work"
+    assert h.start_argv(m, tmp_path)[12:16] == ["--label", "herdr.space=work", "--label", "herdr.tab=work-master"]
+    m.screen_space, m.name = "", "HeinrichHartmann.com"
+    assert h.start_argv(m, tmp_path)[12:16] == ["--label", "herdr.space=heinrichhartmann-com", "--label",
+                                                "herdr.tab=heinrichhartmann-com-master"]
     assert h.parse_ls('[{"id": "t1"}]') and not h.parse_ls("[]")
     assert h.parse_ls('{"terminals": [{"id": 1}]}') and not h.parse_ls("{}")
     with pytest.raises(screen.ScreenError):
