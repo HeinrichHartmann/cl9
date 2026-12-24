@@ -34,11 +34,24 @@ class GitState:
 
     @staticmethod
     def dirt(root: Path, *pathspec: str) -> list[str]:
-        """Porcelain status lines that count as dirt. Nested git repos (untracked `?? dir/` holding
-        its own .git dir or file) are not cl9's business and are skipped."""
-        out = git(root, "status", "--porcelain", "--untracked-files=all", *(("--", *pathspec) if pathspec else ())) or ""
-        return [ln for ln in out.splitlines()
-                if ln and not (ln.startswith("?? ") and (root / ln[3:].strip('"').rstrip("/") / ".git").exists())]
+        """Porcelain entries that count as dirt, one per entry. Untracked dirs holding their own
+        .git (dir or file: nested repo, worktree, submodule) are skipped; one inside an otherwise
+        untracked parent shows as the parent and still counts (accepted)."""
+        r = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "-z", *(("--", *pathspec) if pathspec else ())],
+                           check=False, capture_output=True)
+        fields = r.stdout.decode(errors="surrogateescape").split("\0") if r.returncode == 0 else []
+        out, i = [], 0
+        while i < len(fields):
+            f = fields[i]
+            i += 1
+            if len(f) < 4:
+                continue
+            if f[0] in "RC" or f[1] in "RC":
+                i += 1  # rename/copy: the extra path field
+            if f.startswith("?? ") and (root / f[3:].rstrip("/") / ".git").exists():
+                continue
+            out.append(f)
+        return out
 
     @staticmethod
     def unclean_reason(root: Path) -> str | None:

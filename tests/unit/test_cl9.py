@@ -1006,8 +1006,11 @@ def test_nested_git_repo_is_not_dirt(repo):
     from cl9.gitstate import GitState
     init(repo)
     commit_all(repo)
+    (repo / "vendor").mkdir()
+    (repo / "vendor" / "keep.txt").write_text("k\n")  # tracked parent: nested repo is listed on its own
+    commit_all(repo)
     nested = repo / "vendor" / "lib"
-    nested.mkdir(parents=True)
+    nested.mkdir()
     subprocess.run(["git", "init", "-q", str(nested)], check=True)
     (nested / "f.txt").write_text("x\n")
     assert GitState.unclean_reason(repo) is None
@@ -1016,3 +1019,23 @@ def test_nested_git_repo_is_not_dirt(repo):
     (repo / "stray.txt").write_text("x\n")  # ordinary untracked file still counts
     assert "not clean" in GitState.unclean_reason(repo)
     assert GitState.read(repo).dirty == 1
+
+
+def test_nested_git_dir_file_and_odd_names(repo):
+    from cl9.gitstate import GitState
+    init(repo)
+    commit_all(repo)
+    (repo / "vendor").mkdir()
+    (repo / "vendor" / "keep.txt").write_text("k\n")
+    commit_all(repo)
+    odd = repo / "vendor" / "lib é x"
+    odd.mkdir()
+    subprocess.run(["git", "init", "-q", str(odd)], check=True)
+    (odd / "f.txt").write_text("x\n")
+    wt = repo / "wt"
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "--detach", str(wt)], check=True)
+    assert (wt / ".git").is_file()
+    assert GitState.dirt(repo) == []
+    (repo / "a.txt").write_text("x\n")
+    (repo / "b.txt").write_text("x\n")
+    assert len(GitState.dirt(repo)) == 2
