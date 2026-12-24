@@ -26,6 +26,8 @@ def test_lifecycle(sandbox):
     # repair and upgrade, two passes: parents list children registered after them
     for _ in range(2):
         for p in portfolio:
+            sandbox.git(p, "add", "-A")  # --fix --yes needs a clean tree
+            sandbox.git(p, "commit", "-q", "--allow-empty", "-m", "before doctor --fix")
             sandbox.cl9("doctor", p, "--fix", "--yes")
 
     index = tomllib.loads((sandbox.cl9_home / "index.toml").read_text())["project"]

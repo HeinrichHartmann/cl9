@@ -14,6 +14,7 @@ from . import __version__, doctor, env, migrations, projects, skills, steps
 from . import init as init_mod
 from .actions import Action, execute
 from .broadcast import broadcast
+from .gitstate import GitState
 from .manifest import (
     HARNESSES,
     SCREEN_MANAGERS,
@@ -119,6 +120,8 @@ def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool, as
             m = Manifest.load(root)
         except ManifestError as e:
             raise click.ClickException(f"{e}; run `cl9 init` first") from None
+        if yes and (why := GitState.unclean_reason(root)):
+            raise click.ClickException(why)
         if m.standard < STANDARD:
             acts = migrations.plan(root, m.standard)
             _print_plan(acts)

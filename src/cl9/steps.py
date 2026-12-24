@@ -89,7 +89,7 @@ def gitignore(root: Path, m: Manifest) -> list[Action]:
         text = gi.read_text() if gi.exists() else ""
         gi.write_text(text + ("" if not text or text.endswith("\n") else "\n") + GITIGNORE_LINE + "\n")
 
-    return [Action("append" if gi.exists() else "create", ".gitignore", GITIGNORE_LINE, apply, [gi])]
+    return [Action("append" if gi.exists() else "create", ".gitignore", GITIGNORE_LINE, apply)]
 
 
 def brief_files(root: Path, m: Manifest) -> list[Action]:
@@ -114,7 +114,7 @@ def brief_move(root: Path, m: Manifest) -> list[Action]:
         claude.rename(agents)
         claude.symlink_to("AGENTS.md")
 
-    return [Action("move", "CLAUDE.md", "-> AGENTS.md, CLAUDE.md becomes a link", apply, [claude])]
+    return [Action("move", "CLAUDE.md", "-> AGENTS.md, CLAUDE.md becomes a link", apply)]
 
 
 def _brief_targets(root: Path) -> list[Path]:
@@ -149,7 +149,7 @@ def pointer(root: Path, m: Manifest) -> list[Action]:
             if not section.has_pointer(text):  # a brief created earlier in this plan may have it
                 p.write_text(section.add_pointer(text))
 
-        out.append(Action("append", p.name, "cl9 pointer line", apply, [p]))
+        out.append(Action("append", p.name, "cl9 pointer line", apply))
     return out
 
 
@@ -163,7 +163,7 @@ def legacy_section(root: Path, m: Manifest) -> list[Action]:
         def apply(p: Path = p) -> None:
             p.write_text(section.strip_legacy(p.read_text()))
 
-        out.append(Action("rewrite", p.name, "remove old cl9 section (now in .cl9/AGENTS.md)", apply, [p]))
+        out.append(Action("rewrite", p.name, "remove old cl9 section (now in .cl9/AGENTS.md)", apply))
     return out
 
 
@@ -201,7 +201,7 @@ def beads_hooks(root: Path, m: Manifest) -> list[Action]:
         return []
     hooks = GitState.hooks_dir(root)
     out = [Action("git-config", "core.hooksPath", f"unset (was {st.hooks_path})",
-                  lambda: git(root, "config", "--local", "--unset", "core.hooksPath"), saved=st.hooks_path)]
+                  lambda: git(root, "config", "--local", "--unset", "core.hooksPath"))]
     for src in st.displaced:
         if hooks is None:
             break

@@ -102,14 +102,14 @@ def test_dry_run_writes_nothing(repo):
     assert not (repo / ".cl9").exists() and not (repo / "AGENTS.md").exists()
 
 
-def test_fix_moves_claude_md_with_backup(repo):
+def test_fix_moves_claude_md_no_file_backup(repo):
     (repo / "CLAUDE.md").write_text("old brief\n")
     init(repo)
     m = Manifest.load(repo)
     bdir = execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
     assert os.readlink(repo / "CLAUDE.md") == "AGENTS.md"
     assert (repo / "AGENTS.md").read_text().startswith("old brief")
-    assert (bdir / "CLAUDE.md").read_text().startswith("old brief\n")
+    assert bdir is None  # only the manifest is ever backed up
 
 
 def test_pointer_in_both_briefs(repo):
@@ -128,9 +128,8 @@ def test_fix_removes_legacy_section_and_regenerates(repo):
     (repo / ".cl9/AGENTS.md").write_text("stale\n")
     assert "warn" in sev(doctor.run(repo), "section")
     m = Manifest.load(repo)
-    bdir = execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
+    execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
     assert "BEGIN CL9" not in p.read_text() and section.has_pointer(p.read_text())
-    assert "BEGIN CL9" in (bdir / "AGENTS.md").read_text()
     assert "Reports to" in (repo / ".cl9/AGENTS.md").read_text()
     assert "warn" not in sev(doctor.run(repo), "section")
 
@@ -156,7 +155,7 @@ def test_fix_undoes_beads_hooks(repo):
     restored = repo / ".git" / "hooks" / "pre-commit"
     assert "mine" in restored.read_text() and restored.stat().st_mode & stat.S_IXUSR
     assert (hooks / "pre-commit").exists()  # beads files untouched
-    assert ".beads/hooks" in (bdir / "saved.txt").read_text()
+    assert bdir is None
 
 
 def test_fix_works_without_git(tmp_path):
@@ -175,7 +174,16 @@ def make(tmp_path, name, **kw):
     return d
 
 
+def commit_all(d):
+    """Make the tree clean (git init if needed): `--fix --yes` refuses otherwise."""
+    git = ["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+
+
 def fix(d, *args):
+    commit_all(d)
     r = CliRunner().invoke(main, ["doctor", str(d), "--fix", "--yes", *args])
     assert "failed" not in r.output, r.output
     return r
@@ -274,8 +282,38 @@ def test_cli_fix_plan_then_yes(repo):
     (repo / "CLAUDE.md").unlink()
     r = CliRunner().invoke(main, ["doctor", str(repo), "--fix"])
     assert "plan only" in r.output and not (repo / "CLAUDE.md").is_symlink()
+    commit_all(repo)
     r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
     assert (repo / "CLAUDE.md").is_symlink(), r.output
+
+
+def test_fix_yes_refuses_unclean_or_non_git(tmp_path, repo):
+    init(repo)
+    (repo / "CLAUDE.md").unlink()
+    def run(d):
+        return CliRunner().invoke(main, ["doctor", str(d), "--fix", "--yes"])
+
+    r = run(repo)  # untracked files, no commit
+    assert r.exit_code != 0 and "not clean" in r.output and not (repo / "CLAUDE.md").exists()
+    commit_all(repo)
+    (repo / "AGENTS.md").write_text("changed\n")  # tracked file modified
+    assert "not clean" in run(repo).output
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / ".cl9").mkdir()
+    shutil.copy(repo / ".cl9/project.toml", plain / ".cl9/project.toml")
+    assert "not a git repo" in run(plain).output
+
+
+def test_manifest_is_backed_up_before_rewrite(repo):
+    init(repo)
+    m = Manifest.load(repo)
+    m.id = 99
+    mf = repo / ".cl9/project.toml"
+    before = mf.read_text()
+    from cl9.actions import Action
+    bdir = execute(repo, [Action("rewrite", ".cl9/project.toml", "t", lambda: m.save(repo), [mf])])
+    assert bdir is not None and (bdir / ".cl9/project.toml").read_text() == before
 
 
 def test_skill_install_openspec_layout(tmp_path):
