@@ -17,7 +17,9 @@ not a transactional engine.
   `.cl9/`, which never shows in `git diff`; agents' trees are often dirty; so the check mostly blocked the
   one command that has to work everywhere.) Changes to tracked files are small and show in `git diff`
   next to the project's own edits.
-- `bd init` commits whatever is staged, so that repair is skipped, with a note, while anything is staged.
+- `bd init` commits staged work and changes in its own integration files (`.gitignore`, `AGENTS.md`,
+  `CLAUDE.md`, `.claude/`, `.codex/`, `.cursor/`, `.agents/`), so that repair is skipped, with a note, while
+  any of those is present. Outside a git repo `bd init` creates one; the plan says so.
 - The manifest is copied to `.cl9/local/backups/` before a rewrite. The one other exception is the index: `cl9 global doctor --fix --yes` copies it to
   `$CL9_HOME/backups/<ts>/index.toml` before tombstoning (it lives outside any git repo). No other backups.
 
@@ -27,8 +29,8 @@ not a transactional engine.
 - cl9's edits can land in the same diff as an agent's unfinished work.
 
 ## Implementation status (2026-12-24)
-- **Built:** plan / `--yes`, `init --dry-run`, stop at first failure.
-- **To build:** removing the clean-tree and not-a-git-repo refusals from `doctor --fix --yes`.
+- **Built:** plan / `--yes`, `init --dry-run`, stop at first failure; no clean-tree or not-a-git-repo
+  refusal in `doctor --fix --yes`.
 - **Built:** Backups are reduced to the manifest, copied to
   `.cl9/local/backups/<ts>/` before a rewrite; no other file backups, no saved git-config values (the plan
   note shows the old value).

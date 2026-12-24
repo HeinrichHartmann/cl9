@@ -179,7 +179,7 @@ def make(tmp_path, name, **kw):
 
 
 def commit_all(d):
-    """Make the tree clean (git init if needed): `--fix --yes` refuses otherwise."""
+    """Commit everything but .cl9/ (git init if needed)."""
     git = ["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@t.invalid"]
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run([*git, "add", "-A"], check=True)
@@ -188,7 +188,6 @@ def commit_all(d):
 
 
 def fix(d, *args):
-    commit_all(d)
     r = CliRunner().invoke(main, ["doctor", str(d), "--fix", "--yes", *args])
     assert "failed" not in r.output, r.output
     return r
@@ -287,27 +286,45 @@ def test_cli_fix_plan_then_yes(repo):
     (repo / "CLAUDE.md").unlink()
     r = CliRunner().invoke(main, ["doctor", str(repo), "--fix"])
     assert "plan only" in r.output and not (repo / "CLAUDE.md").is_symlink()
-    commit_all(repo)
     r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
     assert (repo / "CLAUDE.md").is_symlink(), r.output
 
 
-def test_fix_yes_refuses_unclean_or_non_git(tmp_path, repo):
+def test_fix_yes_on_dirty_tree_keeps_uncommitted_changes(repo):
     init(repo)
-    (repo / "CLAUDE.md").unlink()
-    def run(d):
-        return CliRunner().invoke(main, ["doctor", str(d), "--fix", "--yes"])
-
-    r = run(repo)  # untracked files, no commit
-    assert r.exit_code != 0 and "not clean" in r.output and not (repo / "CLAUDE.md").exists()
+    (repo / "notes.md").write_text("committed\n")
+    (repo / "AGENTS.md").write_text("committed brief\n")  # without the pointer line
+    (repo / ".gitignore").write_text("build/\n")  # without .cl9/
     commit_all(repo)
-    (repo / "AGENTS.md").write_text("changed\n")  # tracked file modified
-    assert "not clean" in run(repo).output
-    plain = tmp_path / "plain"
-    plain.mkdir()
-    (plain / ".cl9").mkdir()
-    shutil.copy(repo / ".cl9/project.toml", plain / ".cl9/project.toml")
-    assert "not a git repo" in run(plain).output
+    head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=False, capture_output=True, text=True).stdout
+    (repo / "notes.md").write_text("my uncommitted edit\n")  # tracked file modified
+    (repo / "AGENTS.md").write_text("WIP brief\n")
+    (repo / ".gitignore").write_text("build/\nWIP/\n")
+    (repo / "junk.txt").write_text("x")  # untracked
+    (repo / ".cl9/AGENTS.md").write_text("stale\n")  # outdated: needs repair
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
+    assert r.exit_code == 0 and "failed" not in r.output, r.output
+    assert "Reports to" in (repo / ".cl9/AGENTS.md").read_text()
+    assert (repo / "notes.md").read_text() == "my uncommitted edit\n"
+    assert (repo / "junk.txt").read_text() == "x"
+    brief = (repo / "AGENTS.md").read_text()
+    assert brief.startswith("WIP brief\n") and section.has_pointer(brief)  # edit kept, pointer added
+    ignore = (repo / ".gitignore").read_text()
+    assert ignore.startswith("build/\nWIP/\n") and ".cl9/" in ignore
+    now = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=False, capture_output=True, text=True).stdout
+    assert now == head  # nothing committed
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
+    assert "nothing to fix" in r.output, r.output
+
+
+def test_fix_yes_outside_git(tmp_path):
+    d = tmp_path / "plain"
+    d.mkdir()
+    init(d)
+    (d / "CLAUDE.md").unlink()
+    r = CliRunner().invoke(main, ["doctor", str(d), "--fix", "--yes"])
+    assert r.exit_code == 0 and "failed" not in r.output, r.output
+    assert (d / "CLAUDE.md").is_symlink()
 
 
 def test_manifest_is_backed_up_before_rewrite(repo):
@@ -320,18 +337,6 @@ def test_manifest_is_backed_up_before_rewrite(repo):
     bdir = execute(repo, steps.plan(repo, Manifest.load(repo), steps.FIX_STEPS))
     assert bdir is not None and (bdir / ".cl9/project.toml").read_text() == before
     assert mf.read_text() != before
-
-
-def test_fix_yes_ignores_cl9_dir_and_nothing_to_fix_succeeds(repo):
-    init(repo)
-    commit_all(repo)
-    (repo / ".cl9/local").mkdir(parents=True, exist_ok=True)
-    (repo / ".cl9/local/scratch.txt").write_text("x")  # untracked, never committed
-    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
-    assert "not clean" not in r.output, r.output
-    (repo / "junk.txt").write_text("x")  # dirty tree but nothing to fix: still fine
-    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
-    assert "not clean" not in r.output and "nothing to fix" in r.output, r.output
 
 
 def test_skill_install_openspec_layout(tmp_path):
@@ -351,7 +356,25 @@ def test_bd_init_skipped_when_index_has_staged_changes(repo):
     (repo / "x.txt").write_text("x")
     subprocess.run(["git", "-C", str(repo), "add", "x.txt"], check=True)
     _, acts = plan(repo, name="demo", type="research")
-    assert any(a.path == ".beads/" and a.kind == "skip" and "staged" in a.note for a in acts)
+    assert any(a.path == ".beads/" and a.kind == "skip" and "staged files" in a.note for a in acts)
+
+
+def test_bd_init_skipped_when_its_integration_files_are_dirty(repo):
+    (repo / "AGENTS.md").write_text("committed\n")
+    commit_all(repo)
+    (repo / "AGENTS.md").write_text("committed\nWIP\n")  # unstaged
+    _, acts = plan(repo, name="demo", type="research")
+    skip = [a for a in acts if a.path == ".beads/"]
+    assert len(skip) == 1 and skip[0].kind == "skip" and "uncommitted changes (AGENTS.md)" in skip[0].note, skip
+    assert (repo / "AGENTS.md").read_text().startswith("committed\nWIP\n")
+    assert subprocess.run(["git", "-C", str(repo), "diff", "--quiet", "--", "AGENTS.md"], check=False).returncode == 1  # still uncommitted
+
+
+def test_bd_init_note_says_it_creates_a_git_repo(tmp_path):
+    d = tmp_path / "plain"
+    d.mkdir()
+    _, acts = plan(d, name="demo", type="research")
+    assert any(a.path == ".beads/" and a.kind == "run" and "creates a git repo" in a.note for a in acts)
 
 
 def test_env_defaults_and_overrides(monkeypatch, tmp_path):
@@ -1019,11 +1042,9 @@ def test_nested_git_repo_is_not_dirt(repo):
     nested.mkdir()
     subprocess.run(["git", "init", "-q", str(nested)], check=True)
     (nested / "f.txt").write_text("x\n")
-    assert GitState.unclean_reason(repo) is None
     assert GitState.read(repo).dirty == 0
     assert not any("uncommitted" in f.message for f in doctor.check_git(repo, GitState.read(repo)))
     (repo / "stray.txt").write_text("x\n")  # ordinary untracked file still counts
-    assert "not clean" in GitState.unclean_reason(repo)
     assert GitState.read(repo).dirty == 1
 
 

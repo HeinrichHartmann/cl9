@@ -91,9 +91,12 @@ worktrees (#1127).
 ### 4.3a bd init and git
 `bd init` always ends with a git commit ("bd init: initialize beads issue tracking"), also
 with `--skip-agents --skip-hooks --non-interactive`, and that commit includes anything already
-staged (reproduced 2026-12-24; upstream #1989; no `--no-commit`). It commits only beads' config
-(`config.yaml`, `metadata.json`, `.gitignore`, README), which the beads docs mark git-tracked;
-issues stay in Dolt (`refs/dolt/data`). **Policy: we follow beads here, no override.** cl9 does
+staged (reproduced 2026-12-24; upstream #1989; no `--no-commit`), and unstaged or untracked changes in its
+integration files (`.gitignore`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.codex/`, `.cursor/`, `.agents/`;
+reproduced with bd 1.3.4). Its own part is beads' config (`config.yaml`, `metadata.json`, `.gitignore`,
+README), which the beads docs mark git-tracked; issues stay in Dolt (`refs/dolt/data`). So cl9 skips the
+step, with a note, while anything is staged or those files have changes. Outside a git repo `bd init`
+creates one. **Policy: we follow beads here, no override.** cl9 does
 not undo or wrap the commit; a clean history is not a goal. `cl9 init` lists `bd init` as an
 external step in its plan so the commit is expected.
 
@@ -184,8 +187,8 @@ structure, never the prose.
   new sections) are **migration skills**: the migration ships instructions
   (`migrations/NNNN_<slug>.md`), `upgrade` prints them for the project's master agent, and the
   project stays on N-1 until the agent finishes and `doctor` passes the migration's check.
-- Git is the safety net: `upgrade` refuses on a dirty tree unless `--allow-dirty`, and leaves
-  its changes uncommitted for review.
+- Git is the safety net: `doctor --fix --yes` works on a dirty tree (ADR 0008) and leaves its
+  changes uncommitted for review next to the project's own edits.
 - Portfolio: `cl9 broadcast doctor` shows each project's standard; upgrades run per project, never
   in bulk without a dry run.
 
