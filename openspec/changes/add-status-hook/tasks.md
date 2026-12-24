@@ -10,5 +10,5 @@
 - [ ] 3.1 read the master's status file; `info` text and `--json` `master`
 
 ## 4. e2e and docs
-- [ ] 4.1 e2e: init a project, fake Claude runs a prompt, `cl9 info --json` shows idle; settings kept
-- [ ] 4.2 ADR 0006 implementation status, design.md, skill text; `make test`; `openspec validate add-status-hook --strict`
+- [ ] 4.1 e2e: `init --session S`, fake Claude `--resume S` runs a prompt, `cl9 info --json` shows idle; blocked/released with `FAKE_CLAUDE_BLOCK=1`; settings kept; moved project re-registered once
+- [ ] 4.2 ADR 0006 implementation status (cleanup of ended status files: not built), design.md, skill text; `make test`; `openspec validate add-status-hook --strict`
