@@ -3,6 +3,7 @@
 # <state> <event> <iso-time> <pid> in <project>/.cl9/sessions/<session-id>.status, only on a change.
 # POSIX sh, no jq. Always exits 0: it must never block the harness.
 input=$(cat)
+# session_id extraction stops at the first quote; ids with a slash or leading dot are rejected below.
 sid=$(printf '%s' "$input" | sed -n 's/.*"session_id" *: *"\([^"]*\)".*/\1/p' | head -n 1)
 ev=$(printf '%s' "$input" | sed -n 's/.*"hook_event_name" *: *"\([^"]*\)".*/\1/p' | head -n 1)
 case "$ev" in

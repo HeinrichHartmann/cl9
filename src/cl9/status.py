@@ -30,6 +30,10 @@ def script_problem(root: Path) -> str:
 
 
 def command(root: Path) -> str:
+    root = root.resolve()
+    if bad := [c for c in '"$`\\' if c in str(root)]:
+        raise SettingsError(f"project path {root} contains {bad[0]!r}, which cannot be quoted safely in a hook "
+                            "command; move the project to a path without \" $ ` \\")
     return f'sh "{root / SCRIPT}"'
 
 
@@ -71,6 +75,7 @@ def merged(root: Path) -> dict:
 
 def settings_problem(root: Path) -> str:
     """Empty when registered correctly; raises SettingsError on a file cl9 cannot merge into."""
+    command(root)  # refuses an unsafe path before anything else
     p = root / SETTINGS
     if not p.exists():
         return f"{SETTINGS} missing: hooks not registered"

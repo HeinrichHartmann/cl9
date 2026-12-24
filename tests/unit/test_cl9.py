@@ -712,7 +712,7 @@ def test_status_hook_each_event_and_unknown(repo):
         assert run_hook(repo, event).returncode == 0
         parts = status_file(repo).read_text().split()
         assert parts[:2] == [state, event] and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", parts[2])
-        assert parts[3].isdigit()
+        assert parts[3] == str(os.getpid())  # $PPID: the process that spawned the hook
     before = status_file(repo).read_text()
     assert run_hook(repo, "PreToolUse").returncode == 0 and status_file(repo).read_text() == before
     assert sorted(p.name for p in status_file(repo).parent.iterdir()) == ["s1.status"]  # no temp files
@@ -799,3 +799,10 @@ def test_info_master_state(repo, monkeypatch):
     d = json.loads(CliRunner().invoke(main, ["info", "--json"]).output)
     assert d["master"] == {"session": "s1", "state": "idle", "since": "2026-12-24T10:00:00Z"}
     assert "master idle" in CliRunner().invoke(main, ["info"]).output
+
+
+def test_status_command_refuses_unsafe_root(tmp_path):
+    bad = tmp_path / "a$b"
+    bad.mkdir()
+    with pytest.raises(status.SettingsError):
+        status.command(bad)
