@@ -239,3 +239,30 @@ def test_skill_install_follows_skill_home(tmp_path, monkeypatch):
     assert (tmp_path / "s/.agents/skills/cl9/SKILL.md").is_file()
     assert (tmp_path / "s/.claude/skills/cl9").is_symlink()
     assert not (tmp_path / "home/.agents").exists()
+
+
+def test_index_ids_uuid_lookup_and_no_reuse(tmp_path, monkeypatch):
+    from cl9 import index
+    monkeypatch.setenv("CL9_HOME", str(tmp_path / "h"))
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    dirs = [real] + [tmp_path / n for n in ("b", "c")]
+    idx = index.load()
+    assert idx.projects == [] and idx.next_id == 1
+    for i, d in enumerate(dirs):
+        idx.register(f"u{i}", d)
+    idx.save()
+    idx = index.load()
+    assert [e.id for e in idx.projects] == [1, 2, 3]
+    assert idx.by_uuid("u1").path == str(dirs[1].resolve())
+    assert idx.by_path(link).uuid == "u0"  # via a symlinked spelling
+    assert idx.by_uuid("nope") is None and idx.by_uuid("") is None
+    # remove entry 2 by editing the file: id 2 stays taken
+    text = (tmp_path / "h/index.toml").read_text()
+    head, _, rest = text.partition("[[project]]\nid = 2")
+    (tmp_path / "h/index.toml").write_text(head + "[[project]]\nid = 3" + rest.split("[[project]]\nid = 3", 1)[1])
+    idx = index.load()
+    assert [e.id for e in idx.projects] == [1, 3]
+    assert idx.register("u9", tmp_path / "d").id == 4
