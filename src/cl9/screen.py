@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -64,9 +65,16 @@ class Herdr:
     def ls_argv(self, m: Manifest) -> list[str]:
         return [env.hc(), "ls", "--json", "--label", f"cl9.project={m.uuid}"]
 
+    @staticmethod
+    def space(m: Manifest) -> str:
+        """`[screen] space`, else a slug of the project name (lowercase, [a-z0-9-])."""
+        return m.screen_space or re.sub(r"[^a-z0-9]+", "-", m.name.lower()).strip("-") or "cl9"
+
     def start_argv(self, m: Manifest, root: Path) -> list[str]:
+        space = self.space(m)
         return [env.hc(), "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", f"cl9-{m.id}",
-                "--cwd", str(root), "--label", f"cl9.project={m.uuid}", "--", "env", "CL9_MASTER=1",
+                "--cwd", str(root), "--label", f"cl9.project={m.uuid}",
+                "--label", f"herdr.space={space}", "--label", f"herdr.tab={space}-master", "--", "env", "CL9_MASTER=1",
                 *m.launch_argv(root)]
 
     @staticmethod
