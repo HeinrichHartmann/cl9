@@ -17,5 +17,5 @@ Agents learn how to work in a cl9 project from the `cl9` skill. It must match th
 - Other harnesses need their own link when we support them.
 
 ## Implementation status (2026-12-24)
-- **Built:** install, status, doctor check. An e2e test for install/status against
-  `CL9_SKILL_HOME` is still to add.
+- **Built:** install, status, doctor check; e2e journey (missing, install, ok, tampered,
+  outdated, reinstall, ok) against `CL9_SKILL_HOME` in `tests/e2e/test_skill.py`.
