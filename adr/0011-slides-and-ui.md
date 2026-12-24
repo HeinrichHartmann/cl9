@@ -1,4 +1,4 @@
-# ADR 0011: `presentations/` in the standard; `cl9 ui` shows presentations, tasks and wiki
+# ADR 0011: `slides/` in the standard; `cl9 ui` shows tasks, wiki and slides
 
 **Date**: 2026-12-24
 **Status**: Accepted; not built, 2026-12-24
@@ -16,19 +16,21 @@ data; tasks (beads) and wiki already are, presentations need a standard place.
 
 ## Decision
 
-### 1. Presentations live in `./presentations/`
-- Every cl9 project has a committed top-level `presentations/` folder for decks the project keeps.
-  One folder per deck: `presentations/<yyyy-mm-dd-name>/slides.md`, its images beside it.
+### 1. Slide decks live in `./slides/`
+- Every cl9 project has a committed top-level `slides/` folder for decks the project keeps.
+  One folder per deck: `slides/<yyyy-mm-dd-name>/slides.md`, its images beside it.
 - Format: Markdown slides in Slidev syntax (slides separated by `---`, frontmatter first) with a
   small header: `title`, `date`.
 - This is the most common community layout for several Slidev/Marp decks in one repo
   (`presentations/`, then `slides/`, `decks/`); no agent-specific standard exists (researched
-  2026-12-24). Top level, not a dot folder: dot folders hold tool state.
+  2026-12-24); the owner chose `slides/` as the word that fits. Top level, not a dot folder: dot
+  folders hold tool state.
 - `init` and `doctor --fix` create the folder; `doctor` checks deck headers, never content.
 
 ### 2. `cl9 ui`
 - Starts a local, loopback-only server with views over the project's standard data:
-  **presentations**, **tasks** (beads), **wiki**. That is all it does.
+  **tasks** (beads), **wiki**, **slides**, as the three top-level navigation items. That is all it
+  does. Mobile first.
 - `cl9 global ui` is the same UI with a project selector fed by the index.
 - Agent Canvas is not a dependency; what is worth keeping (deck rendering, components) is brought
   into cl9.
@@ -36,7 +38,7 @@ data; tasks (beads) and wiki already are, presentations need a standard place.
 ### 3. Nothing special for status or board meetings
 - cl9 defines no status deck, master presentation or board-meeting format. An agent that wants to
   compile one does so with the existing commands (`cl9 broadcast send`, `cl9 broadcast msg show`)
-  and writes the result as an ordinary presentation. Collected data stays where the send/collect
+  and writes the result as an ordinary deck in `slides/`. Collected data stays where the send/collect
   flow puts it: in each project's `.cl9/` (ADR 0005 §5).
 
 ## Open decision
@@ -51,5 +53,5 @@ data; tasks (beads) and wiki already are, presentations need a standard place.
 - Option (a) adds Node to cl9's runtime requirements.
 
 ## Implementation status (2026-12-24)
-- **Not built.** Next: OpenSpec changes for `presentations/` in the standard (with migration), then
+- **Not built.** Next: OpenSpec changes for `slides/` in the standard (with migration), then
   `cl9 ui`.
