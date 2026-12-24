@@ -581,7 +581,7 @@ def test_broadcast_passes_arguments_unchanged(tmp_path, monkeypatch):
         stdout = iter(["hi\n"])
         wait = lambda self: 0
 
-    monkeypatch.setattr(broadcast, "run_one", lambda argv, root, merge: calls.append(argv) or Done())
+    monkeypatch.setattr(broadcast, "run_one", lambda argv, root, merge, extra_env: calls.append(argv) or Done())
     r = CliRunner().invoke(main, ["broadcast", "--yes", "run", "--", "sh", "-c", "echo hi"])
     assert r.exit_code == 0 and "1 a| hi" in r.output
     assert calls == [[*env.cl9_bin(), "run", "--", "sh", "-c", "echo hi"]]
@@ -593,10 +593,10 @@ def test_command_tree_matches_broadcast_tables():
             yield (*path, c.name), c
             yield from walk(c, (*path, c.name))
 
-    tree = {" ".join(p): c for p, c in walk(main)}
+    tree = {p: c for p, c in walk(main)}
     assert broadcast.READ_ONLY.keys() <= tree.keys() and broadcast.JSON <= tree.keys()
     for name, c in tree.items():
-        if name == "broadcast":  # its own --json aggregates; it is not a broadcastable command
+        if name == ("broadcast",):  # its own --json aggregates; it is not a broadcastable command
             continue
         has_json = any("--json" in o.opts for o in c.params if isinstance(o, click.Option))
         assert has_json == (name in broadcast.JSON), name
@@ -908,3 +908,83 @@ def test_master_pointer_beats_manifest_and_doctor_warns(repo):
     assert any(f.check == "master" and f.severity == "warn" for f in doctor.run(repo))
     (repo / ".cl9/sessions/master").write_text("../x\n")
     assert status.master_session(repo, "OLD") == "OLD"
+
+
+def test_send_argv_tmux_and_herdr(monkeypatch):
+    from cl9 import screen
+    m = start_manifest("tmux")
+    monkeypatch.setenv("CL9_TMUX", "sock")
+    pre = ["tmux", "-f", "/dev/null", "-L", "sock"]
+    assert screen.Tmux().send_argvs(m) == [
+        [*pre, "load-buffer", "-b", "cl9-7", "-"], [*pre, "paste-buffer", "-b", "cl9-7", "-p", "-d", "-t", "cl9-7"],
+        [*pre, "send-keys", "-t", "cl9-7", "Enter"]]
+    monkeypatch.setenv("CL9_HC", "/x/hc")
+    assert screen.Herdr().send_argv(start_manifest("herdr"), "a\nb") == ["/x/hc", "send", "cl9-7", "a\nb"]
+
+
+def test_msg_ids_and_header_roundtrip(tmp_path, monkeypatch):
+    from cl9 import msgs
+    monkeypatch.delenv("CL9_MSG_ID", raising=False)
+    assert re.fullmatch(r"\d{8}-\d{4}-[0-9a-f]{4}", msgs.new_id())
+    monkeypatch.setenv("CL9_MSG_ID", "shared-1")
+    assert msgs.new_id() == "shared-1"
+    monkeypatch.setenv("CL9_MSG_ID", "../x")
+    with pytest.raises(click.ClickException):
+        msgs.new_id()
+    with pytest.raises(click.ClickException):
+        msgs.sent_path(tmp_path, "a/b")
+    msgs.write(tmp_path / "f", {"msg": "m1", "status": "partial"}, "body\n---\nmore\n\n")
+    assert (tmp_path / "f").read_text() == "---\nmsg: m1\nstatus: partial\n---\nbody\n---\nmore\n"
+    assert msgs.read(tmp_path / "f") == ({"msg": "m1", "status": "partial"}, "body\n---\nmore")
+    assert msgs.read(tmp_path / "none") is None
+
+
+def test_broadcast_tables_by_tuple():
+    assert broadcast.table_key(["msg", "ls"]) == ("msg", "ls") and broadcast.table_key(["msg", "reply", "x"]) == ("msg",)
+    assert broadcast.read_only(["info"]) and broadcast.read_only(["msg", "show", "x"])
+    assert not broadcast.read_only(["doctor", "--fix"]) and not broadcast.read_only(["msg", "reply", "x"])
+    assert not broadcast.read_only(["send", "hi"])
+
+
+class FakeScreen:
+    def __init__(self):
+        self.on, self.sent = True, []
+
+    def running(self, m):
+        return self.on
+
+    def send(self, m, text):
+        self.sent.append(text)
+
+
+def test_send_guard_clause_and_files(repo, monkeypatch):
+    from cl9 import screen
+    init(repo, name="demo", type="research", session="S", screen_manager="tmux")
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("CL9_MSG_ID", "m1")
+    fake = FakeScreen()
+    monkeypatch.setattr(screen, "adapter", lambda m: fake)
+
+    def run(*a, input=None):
+        return CliRunner().invoke(main, list(a), input=input)
+
+    assert run("send", "\n\n").exit_code != 0 and fake.sent == []
+    fake.on = False
+    assert "master not running; `cl9 start`" in run("send", "x").output
+    fake.on = True
+    (repo / ".cl9/sessions").mkdir(parents=True, exist_ok=True)
+    (repo / ".cl9/sessions/S.status").write_text("working UserPromptSubmit 2026-12-24T10:00:00Z 1\n")
+    r = run("send", "x")
+    assert r.exit_code != 0 and "working" in r.output and fake.sent == [] and not (repo / ".cl9/msgs/m1.sent").exists()
+    r = run("send", "--force", "line1\nline2\n\n")
+    assert r.exit_code == 0 and r.output.strip() == "m1"
+    assert fake.sent == ["line1\nline2 (reply with `cl9 msg reply m1`)"]
+    assert (repo / ".cl9/msgs/m1.sent").read_text().endswith("---\nline1\nline2\n")
+    assert json.loads(run("msg", "show", "m1", "--json").output) == {
+        "msg": "m1", "sent": True, "replied": False, "status": None, "reply": None}
+    assert run("msg", "reply", "nope").exit_code != 0 and run("msg", "reply", "../x").exit_code != 0
+    assert not (repo / ".cl9/msgs/nope.reply.md").exists()
+    assert run("msg", "reply", "m1", "--status", "partial", input="hello\n").exit_code == 0
+    s = json.loads(run("msg", "show", "m1", "--json").output)
+    assert (s["replied"], s["status"], s["reply"]) == (True, "partial", "hello")
+    assert json.loads(run("msg", "ls", "--json").output)[0]["replied"] is True

@@ -17,6 +17,7 @@ from . import (
     global_doctor,
     index,
     migrations,
+    msgs,
     projects,
     screen,
     skills,
@@ -258,6 +259,87 @@ def start() -> None:
     except screen.ScreenError as e:
         raise click.ClickException(str(e)) from None
     click.echo(f"{m.name}: started in {m.screen_manager}")
+
+
+@main.command()
+@click.argument("text")
+@click.option("--force", is_flag=True, help="Send even when the master is working or blocked")
+def send(text: str, force: bool) -> None:
+    """Send TEXT to this project's master session, plus a reply instruction; prints the msg id."""
+    root, m = _require_root()
+    text = text.rstrip("\n")
+    if not text.strip():
+        raise click.ClickException("empty text")
+    mid = msgs.new_id()
+    ad = screen.adapter(m)
+    if ad is None:
+        raise click.ClickException("no screen manager configured")
+    try:
+        if not ad.running(m):
+            raise click.ClickException("master not running; `cl9 start`")
+        state, _ = status.master_state(root, status.master_session(root, m.main.session))
+        if state in ("working", "blocked") and not force:
+            raise click.ClickException(f"master is {state}; wait, or use --force")
+        msgs.write(msgs.sent_path(root, mid), {"msg": mid, "date": msgs.now()}, text)  # before sending: the reply needs it
+        try:
+            ad.send(m, f"{text} (reply with `cl9 msg reply {mid}`)")
+        except screen.ScreenError:
+            msgs.sent_path(root, mid).unlink(missing_ok=True)
+            raise
+    except screen.ScreenError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(mid)
+
+
+@main.group()
+def msg() -> None:
+    """Messages sent to this project's master and the replies (.cl9/msgs/)."""
+
+
+@msg.command("reply")
+@click.argument("msg_id")
+@click.option("-f", "--file", "file", type=click.Path(dir_okay=False, path_type=Path), help="Reply text file (default: stdin)")
+@click.option("--status", "state", type=click.Choice(msgs.STATUSES), default="done", show_default=True)
+def msg_reply(msg_id: str, file: Path | None, state: str) -> None:
+    """Write the reply to message MSG_ID (text from FILE or stdin)."""
+    root, m = _require_root()
+    if not msgs.sent_path(root, msg_id).exists():
+        raise click.ClickException(f"no message {msg_id} was sent to this project")
+    try:
+        body = file.read_text() if file else sys.stdin.read()
+    except OSError as e:
+        raise click.ClickException(str(e)) from None
+    msgs.write(msgs.reply_path(root, msg_id), {"project": m.name, "msg": msg_id, "date": msgs.now(), "status": state}, body)
+    click.echo(f"replied to {msg_id} ({state})")
+
+
+@msg.command("ls")
+@click.option("--json", "as_json", is_flag=True, help="Print a JSON array")
+def msg_ls(as_json: bool) -> None:
+    """List the messages sent to this project: id, date, replied, reply status."""
+    root, _ = _require_root()
+    rows = msgs.listing(root)
+    if as_json:
+        click.echo(json.dumps(rows))
+        return
+    for r in rows:
+        click.echo(f"{r['msg']:<24} {r['date'] or '-':<22} {'replied' if r['replied'] else 'open':<8} {r['status'] or '-'}")
+
+
+@msg.command("show")
+@click.argument("msg_id")
+@click.option("--json", "as_json", is_flag=True, help="Print one JSON object")
+def msg_show(msg_id: str, as_json: bool) -> None:
+    """Show message MSG_ID: sent, replied and the reply."""
+    root, _ = _require_root()
+    s = msgs.summary(root, msg_id)
+    if as_json:
+        click.echo(json.dumps(s))
+        return
+    click.echo(f"{msg_id}: {'sent' if s['sent'] else 'not sent'}, "
+               + (f"replied ({s['status'] or '-'})" if s["replied"] else "not replied"))
+    if s["reply"]:
+        click.echo(s["reply"])
 
 
 @main.command(context_settings={"ignore_unknown_options": True})
