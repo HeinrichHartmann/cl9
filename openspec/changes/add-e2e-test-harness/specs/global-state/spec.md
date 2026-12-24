@@ -8,9 +8,10 @@ and that cl9 assumes no common root folder for projects.
 ## ADDED Requirements
 
 ### Requirement: Global state lives in CL9_HOME
-cl9 SHALL keep all state that belongs to no single project (the project index and future global
-files) under one directory: `$CL9_HOME` when set, otherwise `~/.cl9`. cl9 MUST NOT write global
-state anywhere else.
+cl9 SHALL keep its own state that belongs to no single project (the project index and future global
+files) under one directory: `$CL9_HOME` when set, otherwise `~/.cl9`, and MUST NOT write its own
+global state anywhere else. Skill installs under `HOME` (`~/.agents/skills`, `~/.claude/skills`)
+are the one exception, because harnesses read them there.
 
 #### Scenario: Default location
 - **WHEN** `CL9_HOME` is unset and cl9 writes global state
@@ -21,8 +22,9 @@ state anywhere else.
 - **THEN** it is written under that directory and nothing is written under `~/.cl9`
 
 ### Requirement: No projects root is assumed
-cl9 SHALL NOT assume that projects live under a common root folder. A project is any folder with
-`.cl9/project.toml`, wherever it is. The `CL9_ROOT` environment variable SHALL have no effect.
+cl9 SHALL NOT assume that projects live under a common root folder and SHALL NOT scan folders to
+find projects. A project is any folder with `.cl9/project.toml` that is registered in the index,
+wherever it is. The `CL9_ROOT` environment variable SHALL have no effect.
 
 #### Scenario: Project outside the usual folder
 - **WHEN** a project is created with `cl9 init` in an arbitrary directory (for example a temp folder)

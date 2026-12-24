@@ -8,12 +8,26 @@ portfolios, with a fake Claude in a private tmux server, never touching the owne
 ## ADDED Requirements
 
 ### Requirement: Tests are isolated from the owner's machine state
-Every end-to-end test SHALL run with `HOME` and `CL9_HOME` pointing into a fresh temporary folder
-and MUST NOT read or write the owner's real `~/.cl9`, `~/.claude`, `~/.agents` or projects.
+Every end-to-end test SHALL run with `HOME` and `CL9_HOME` pointing into a fresh temporary folder,
+a sandbox git identity, and inherited `TMUX`, `TMUX_PANE`, `CLAUDE_*` and `HERDR_*` variables
+removed. It MUST NOT read or write the owner's real `~/.cl9`, `~/.claude`, `~/.agents` or the
+projects in the owner's real index.
 
 #### Scenario: Real state untouched
 - **WHEN** the end-to-end suite runs
-- **THEN** no file under the real `~/.cl9`, `~/.claude`, `~/.agents` or `~/Projects` is created or changed
+- **THEN** no file under the real `~/.cl9`, `~/.claude` or `~/.agents` is created or changed
+
+#### Scenario: No real paths in subprocesses
+- **WHEN** the harness starts any subprocess
+- **THEN** its environment contains neither the real `HOME` nor the real `CL9_HOME`, and no `TMUX`, `TMUX_PANE`, `CLAUDE_*` or `HERDR_*` variable
+
+### Requirement: Only the fake Claude is reachable
+Subprocesses SHALL get a minimal `PATH`: a sandbox `bin` directory holding the fake `claude` and
+links to the tools the tests need, not the owner's `PATH`.
+
+#### Scenario: claude resolves to the fake
+- **WHEN** a subprocess looks up `claude`
+- **THEN** it finds the fake, and no other `claude` executable is on its `PATH`
 
 ### Requirement: Portfolio builder creates realistic projects
 The harness SHALL provide a way to declare a portfolio (names, labels such as type, parent links,
@@ -48,12 +62,13 @@ lines, and exit cleanly when terminated. Real Claude MUST NOT be started by the 
 
 #### Scenario: Starts fast
 - **WHEN** the fake is started
-- **THEN** its banner appears within one second
+- **THEN** its banner appears within one second (asserted)
 
 ### Requirement: Fake Claude emits the hook events cl9 relies on
-The fake SHALL run the project's cl9 status hook with Claude-shaped JSON on stdin for
-`SessionStart`, `UserPromptSubmit`, `Stop`, `Notification` and `SessionEnd`, in the same order as a
-real session would. When no cl9 hook is installed it SHALL skip the hook without failing.
+The fake SHALL find its hook commands where Claude does, in the project's
+`.claude/settings.local.json` (the fixed shape cl9 writes, ADR 0006), and run them with
+Claude-shaped JSON on stdin for `SessionStart`, `UserPromptSubmit`, `Stop`, `Notification` and
+`SessionEnd`, in real-session order. Without registered hooks it SHALL skip them silently.
 
 #### Scenario: One prompt, two state changes
 - **WHEN** the fake receives one input line
@@ -63,9 +78,9 @@ real session would. When no cl9 hook is installed it SHALL skip the hook without
 When an input contains an instruction of the form "reply with `cl9 msg reply <id>`", the fake SHALL
 run that command with a canned reply that names the project, then fire `Stop`.
 
-#### Scenario: Message gets a reply
+#### Scenario: Message triggers the reply command
 - **WHEN** the fake receives a message containing "reply with `cl9 msg reply m1`"
-- **THEN** a reply for `m1` exists in that project afterwards
+- **THEN** it runs `cl9 msg reply m1` with a canned reply naming the project on stdin (the change that adds `cl9 msg` checks the stored reply end to end)
 
 ### Requirement: Fake Claude can simulate stuck states
 The fake SHALL support switches (environment variables) to simulate a slow turn, a folder-trust
@@ -75,6 +90,10 @@ the middle of a turn.
 #### Scenario: Trust prompt
 - **WHEN** the fake starts with the trust-prompt switch on
 - **THEN** it shows a trust question, fires `Notification`, and does not process prompts until it receives the answer
+
+#### Scenario: Permission block
+- **WHEN** the fake processes a prompt with the permission-block switch on
+- **THEN** it fires `UserPromptSubmit` then `Notification`, and fires no `Stop` until the block is released
 
 ### Requirement: Private tmux server is the screen manager under test
 End-to-end tests that need a screen manager SHALL use a private, headless tmux server with a unique
@@ -105,4 +124,4 @@ status) instead of adding a separate harness.
 
 #### Scenario: Story against today's commands
 - **WHEN** the lifecycle test runs before any federation feature exists
-- **THEN** it creates a portfolio including the playground and old project, runs `cl9 doctor` on each, applies `cl9 doctor --fix --yes`, and every project ends without errors
+- **THEN** it creates a portfolio including the playground and old project, registers all in the index, runs `cl9 doctor` on each, applies `cl9 doctor --fix --yes`, and the only remaining finding is the playground's invalid wiki page

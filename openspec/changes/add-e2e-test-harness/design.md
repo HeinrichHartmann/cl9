@@ -22,14 +22,22 @@ owner's machine. Testing philosophy: ADR 0007.
 ## Decisions
 
 **Subprocess, not CliRunner, for e2e.** E2e tests call `cl9` as a process with a constructed
-environment (`HOME`, `CL9_HOME`, `PATH` with the fake `claude` first). This catches entry-point,
-environment and `direnv`-style issues CliRunner hides. Unit tests keep CliRunner.
-Alternative: CliRunner everywhere, faster but misses exactly the wiring bugs we care about.
+environment. This catches entry-point, environment and `direnv`-style issues CliRunner hides. Unit
+tests keep CliRunner. Alternative: CliRunner everywhere, faster but misses the wiring bugs we care
+about. Details that keep it fast and correct with a redirected `HOME`:
+- call the venv's `cl9` binary directly (next to `sys.executable`), never `uv run` (a temp `HOME`
+  loses uv's cache); set `UV_CACHE_DIR` only if uv is ever invoked;
+- `GIT_CONFIG_GLOBAL` points to a sandbox gitconfig with `user.name`/`user.email`, so the builder's
+  commits and `bd init`'s auto-commit work;
+- minimal `PATH`: sandbox `bin/` with the fake `claude` and symlinks to git, bd, tmux, sh, sed, the
+  coreutils used, direnv if present, and the venv's `cl9`; not prepended to the real `PATH`;
+- `TMUX`, `TMUX_PANE`, `CLAUDE_*`, `HERDR_*` removed from the environment.
 
 **Fake Claude as a POSIX `sh` script in `tests/e2e/bin/claude`.** Starts in milliseconds, no
 interpreter dependency, readable. Session id: `--resume <id>` or a generated id
-(`date +%s` + `$$`). It writes `{"session_id":…, "hook_event_name":…, "cwd":…}` JSON to the hook
-(`.cl9/hooks/status.sh`) if present. Message handling: `sed` extracts the id from
+(`date +%s` + `$$`). It reads its hook commands from the project's `.claude/settings.local.json` (the fixed shape
+cl9 writes, ADR 0006; extracted with `sed`, no jq) and pipes
+`{"session_id":…, "hook_event_name":…, "cwd":…}` JSON to them; without hooks it skips them. Message handling: `sed` extracts the id from
 "reply with `cl9 msg reply <id>`" and pipes a canned reply into `cl9 msg reply <id>`. Switches:
 `FAKE_CLAUDE_DELAY` (seconds per turn), `FAKE_CLAUDE_TRUST=1`, `FAKE_CLAUDE_BLOCK=1`. Traps TERM/HUP
 to fire `SessionEnd`. Alternative: a Python fake, more expressive but slower to start and further
@@ -37,8 +45,8 @@ from how a real binary behaves under tmux.
 
 **tmux helper.** A small test helper wraps `tmux -L <socket> -f /dev/null` (no user config): start
 server, list panes with `#{pane_id} #{@cl9_project} #{pane_current_command}`, `capture-pane`, kill
-server. Waiting uses polling with short timeouts (≤ 2 s) on files or pane content, never fixed
-sleeps. The tmux screen-manager adapter itself is built in the federation change that needs it;
+server. Waiting uses polling with a 2 s timeout on files or pane content, never fixed sleeps;
+the only timing assertion is "fake banner within 1 s". The tmux screen-manager adapter itself is built in the federation change that needs it;
 this change provides the harness helper and a smoke test that the fake runs and is visible in tmux.
 
 **Portfolio builder as a pytest fixture returning a small builder object.** Declarative
@@ -47,9 +55,12 @@ commit, optional bare repo as `origin`, then runs `cl9 init` as a subprocess. Pl
 project are named presets built on it. Real `bd` is used for the playground issues
 (`bd create … --json`); the builder skips the test if `bd` is missing.
 
-**`CL9_HOME` via one helper.** `cl9` gets a single function returning the global state directory;
-nothing else reads the env var. `CL9_ROOT` is removed; `cl9 ls` requires an explicit folder until
-the index exists; `children_of()` takes the folder to search explicitly.
+**`CL9_HOME` and the index.** One function returns the global state directory; nothing else reads
+the env var. The index (`index.toml`: `next_id` + `[[project]] id, path, registered`) is read and
+written by one module, atomically (temp file + rename, guarded by a lock file for concurrent
+`init`). `init` registers; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and
+children from the index only. `CL9_ROOT` and folder scans are removed; no backward compatibility:
+the owner re-runs `cl9 init` once on existing projects to register them.
 
 **Layout.** `tests/unit/` (existing tests moved), `tests/e2e/` (conftest with fixtures,
 `bin/claude`, `tmux.py` helper, `test_lifecycle.py`). Marker `e2e` registered in `pyproject.toml`;
@@ -68,5 +79,6 @@ the index exists; `children_of()` takes the folder to search explicitly.
 
 ## Migration Plan
 
-Move existing tests to `tests/unit/` and switch them from `CL9_ROOT` to explicit folders /
-`CL9_HOME`. No user-facing migration: `CL9_ROOT` was only used by tests and the `ls` default.
+Move existing tests to `tests/unit/` and switch them from `CL9_ROOT` to `CL9_HOME`. Owner's
+portfolio: run `cl9 init` once in each of the 18 projects to register them (manifests already
+exist, so nothing else changes). No compatibility code.

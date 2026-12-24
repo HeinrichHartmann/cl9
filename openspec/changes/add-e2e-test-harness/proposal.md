@@ -12,13 +12,17 @@ without spawning real Claude sessions.
 
 ## What Changes
 
-- **New:** `CL9_HOME` environment variable relocates all global cl9 state (default `~/.cl9`), so a
-  test (or a second setup) runs against an isolated index.
-- **BREAKING (pre-release):** remove `CL9_ROOT`. cl9 assumes no root folder for projects; projects
-  can live anywhere. Where cl9 needs "all projects" (today `ls` and parent/child lookup) it will
-  read the index once that exists; until then those paths take an explicit argument.
+- **New:** `CL9_HOME` environment variable relocates cl9's own global state (default `~/.cl9`), so
+  a test (or a second setup) runs against an isolated index. Skill installs under `HOME`
+  (`~/.agents/skills`, `~/.claude/skills`) are the one exception.
+- **New:** the project index `$CL9_HOME/index.toml` (ADR 0005), minimal: `cl9 init` registers the
+  project with the next low-integer id; ids are never reused. cl9 assumes the index exists: "all
+  projects" and a project's children come from the index only.
+- **BREAKING (pre-release), no backward compatibility:** remove `CL9_ROOT` and every folder scan.
+  Existing projects are registered by hand once (re-running `cl9 init`).
 - **New:** a pytest end-to-end harness under `tests/e2e/`:
-  - sandbox fixture: temp folder as `HOME` and `CL9_HOME`, clean environment;
+  - sandbox fixture: temp folder as `HOME` and `CL9_HOME`, sandbox git identity, minimal `PATH`,
+    inherited `TMUX*`/`CLAUDE_*`/`HERDR_*` variables cleared;
   - portfolio builder: declaratively creates projects (git repo, optional bare upstream, optional
     `.envrc`, parent links), including one realistic "playground" project (wiki pages with valid
     and invalid headers, loose files, real beads issues) and one "old" project (v1 leftovers,
@@ -37,8 +41,10 @@ without spawning real Claude sessions.
 ## Capabilities
 
 ### New Capabilities
-- `global-state`: where cl9 keeps state that belongs to no single project (`CL9_HOME`, default
-  `~/.cl9`) and that cl9 assumes no projects root.
+- `global-state`: where cl9 keeps its own global state (`CL9_HOME`, default `~/.cl9`), and that cl9
+  assumes no projects root.
+- `project-index`: the index of known projects (low-integer ids, registration by `init`), the only
+  source for "all projects" and for a project's children.
 - `e2e-harness`: the end-to-end test harness contract: isolation, portfolio builder, fake Claude,
   private tmux screen manager, markers and skip rules.
 
@@ -47,11 +53,12 @@ without spawning real Claude sessions.
 
 ## Impact
 
-- Code: `src/cl9/manifest.py` (`portfolio_root`, `projects`, `children_of` lose the `CL9_ROOT`
-  default), `src/cl9/cli.py` (`ls` root argument becomes required until the index exists), new
-  `src/cl9/paths.py` (or similar) for `CL9_HOME`.
+- Code: `src/cl9/manifest.py` (`portfolio_root`/`projects`/`children_of` replaced by index
+  lookups), `src/cl9/init.py` (registers), `src/cl9/cli.py` (`ls` reads the index), the generated
+  `.cl9/AGENTS.md` (children from the index), new modules for `CL9_HOME` and the index.
+- Owner's portfolio: the 18 existing projects need one `cl9 init` each to be registered.
 - Tests: new `tests/e2e/` (fixtures, `fake-claude` script, tmux helper, lifecycle test); existing
-  unit tests switch from `CL9_ROOT` to explicit roots / `CL9_HOME`.
+  unit tests switch from `CL9_ROOT` to `CL9_HOME` and the index.
 - Dev dependencies: none new in Python; `tmux` and `bd` as optional system tools for e2e.
-- Docs: `docs/design.md` (§10 isolation), ADR 0005 (no projects root). Real Claude, the Herdr adapter
+- Docs: `docs/design.md` (§10), ADR 0005 (no projects root, index only, no backward compatibility). Real Claude, the Herdr adapter
   and performance are out of scope.
