@@ -14,6 +14,6 @@ tags: [federation]
 - **start**: `cl9 broadcast start` restores every active master session (Herdr or tmux).
 - **messages**: `cl9 broadcast send "…"`, agents answer with `cl9 msg reply`, collect with
   `cl9 broadcast --json msg show <id>`.
-- **status hook** writes each session's state to `.cl9/sessions/`.
+- **status hook** writes the master session's pid, terminal and state to `.cl9/master.pid` (only the master is tracked).
 
 Built on [[doctor]] and the [[project-shape]].

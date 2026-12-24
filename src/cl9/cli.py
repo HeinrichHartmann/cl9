@@ -255,6 +255,7 @@ def start() -> None:
         argv = m.fresh_argv(root, sid)
     else:
         argv = m.launch_argv(root)
+    (root / status.MASTER_PID).unlink(missing_ok=True)  # nobody runs: a leftover record must not outlive this launch
     try:
         ad.start(m, root, argv)
     except Exception as e:

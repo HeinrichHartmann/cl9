@@ -816,6 +816,8 @@ def test_hook_terminal_and_since(repo):
     hook(repo, "SessionStart", TMUX_PANE="%3")
     assert read_pid(repo)["terminal"] == "tmux:%3"
     hook(repo, "SessionStart", TMUX_PANE="%3", HC_TERMINAL_ID="t9")
+    assert read_pid(repo)["terminal"] == "tmux:%3"  # the pane wins over an inherited Herdr id
+    hook(repo, "SessionStart", HC_TERMINAL_ID="t9")
     assert read_pid(repo)["terminal"] == "herdr:t9"
     pid_file(repo).write_text(f"session=s1\npid={os.getpid()}\nstarted={status.started_of(os.getpid())}\n"
                               "terminal=-\nstate=idle\nsince=2000-01-01T00:00:00Z\n")
@@ -979,13 +981,13 @@ def test_tmux_argv(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
     t = screen.Tmux()
     assert t.start_argv(m, tmp_path) == ["tmux", "-f", "/dev/null", "-L", "sock", "new-session", "-d", "-s", "cl9-7", "-c", str(tmp_path),
-                                         "-e", "HC_TERMINAL_ID=", "--", "/x/fake", "--resume", "S"]
+                                         "--", "/x/fake", "--resume", "S"]
     assert not hasattr(t, "running")
     pre = ["tmux", "-f", "/dev/null", "-L", "sock"]
     assert t.send_argvs("%3") == [
-        [*pre, "load-buffer", "-b", "cl9-send-%3", "-"], [*pre, "paste-buffer", "-b", "cl9-send-%3", "-p", "-d", "-t", "%3"],
+        [*pre, "load-buffer", "-b", f"cl9-send-{os.getpid()}", "-"], [*pre, "paste-buffer", "-b", f"cl9-send-{os.getpid()}", "-p", "-d", "-t", "%3"],
         [*pre, "send-keys", "-t", "%3", "Enter"]]
-    assert t.send_argvs("%4")[0][-2] == "cl9-send-%4"  # concurrent sends to two panes never share a buffer
+    assert t.send_argvs("%4")[0][-2] == f"cl9-send-{os.getpid()}"  # per sending process, whatever the pane
     monkeypatch.delenv("CL9_TMUX")
     assert screen.Tmux.argv("ls") == ["tmux", "-f", "/dev/null", "ls"]  # unset: the default server
     monkeypatch.delenv("CL9_TMUX_CONF")

@@ -4,6 +4,7 @@ Only `send` types into a session."""
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -25,6 +26,15 @@ def _run(argv: list[str], input: str | None = None) -> subprocess.CompletedProce
         raise ScreenError(f"cannot run {argv[0]}: {e}") from None
 
 
+def _start_failed(what: str, stderr: str, m: Manifest) -> str:
+    """The error for a failed launch; a taken name gets the plain explanation."""
+    err = stderr.strip()
+    if any(w in err.lower() for w in ("duplicate", "already exists", "already in use")):
+        return (f"a terminal cl9-{m.id} is still open; resume the master session there or close it "
+                f"({what}: {err})")
+    return f"{what} failed: {err}"
+
+
 class Tmux:
     @staticmethod
     def session(m: Manifest) -> str:
@@ -37,18 +47,17 @@ class Tmux:
 
     def start_argv(self, m: Manifest, root: Path, argv: list[str] | None = None) -> list[str]:
         return self.argv("new-session", "-d", "-s", self.session(m), "-c", str(root),
-                         "-e", "HC_TERMINAL_ID=",  # emptied: the pane is a tmux pane, not the Herdr terminal that ran `cl9 start`
                          "--", *(argv or m.launch_argv(root)))
 
     def start(self, m: Manifest, root: Path, argv: list[str] | None = None) -> None:
         """Start the master; `argv` overrides the launch command (a fresh session with its id)."""
         r = _run(self.start_argv(m, root, argv))
         if r.returncode != 0:
-            raise ScreenError(f"tmux new-session failed: {r.stderr.strip()}")
+            raise ScreenError(_start_failed("tmux new-session", r.stderr, m))
 
     def send_argvs(self, pane: str) -> list[list[str]]:
         """load-buffer (text on stdin), paste as one bracketed paste and delete the buffer, then Enter."""
-        buf = f"cl9-send-{pane}"  # per pane: two concurrent sends must not share a buffer
+        buf = f"cl9-send-{os.getpid()}"  # per sending process: concurrent sends never share a buffer
         return [self.argv("load-buffer", "-b", buf, "-"), self.argv("paste-buffer", "-b", buf, "-p", "-d", "-t", pane),
                 self.argv("send-keys", "-t", pane, "Enter")]
 
@@ -74,7 +83,7 @@ class Herdr:
     def start(self, m: Manifest, root: Path, argv: list[str] | None = None) -> None:
         r = _run(self.start_argv(m, root, argv))
         if r.returncode != 0:
-            raise ScreenError(f"hc run failed: {r.stderr.strip()}")
+            raise ScreenError(_start_failed("hc run", r.stderr, m))
 
     def send_argv(self, terminal: str, text: str) -> list[str]:
         return [env.hc(), "send", terminal, text]

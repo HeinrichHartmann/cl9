@@ -1,7 +1,7 @@
 # ADR 0006: Session status via a local shell hook
 
 **Date**: 2026-12-24
-**Status**: Accepted; built (hook, start pointer), 2026-12-24
+**Status**: Accepted; built (hook, master.pid), 2026-12-24
 **Design**: docs/design.md §10 (federation), ADR 0005
 
 ## Context
@@ -23,26 +23,22 @@ calls), plugin JS functions (Claude-specific). Measured on this machine: `sh` < 
   **`.claude/settings.local.json`** (local, gitignored by Claude Code, never committed).
 - Events: `SessionStart` → started, `UserPromptSubmit` → working, `Stop` → idle (waiting for input),
   `Notification` → blocked (needs permission or input), `SessionEnd` → ended. No per-tool events.
-- The script extracts `session_id` from stdin with `sed` (no jq dependency) and writes, only when
-  the state changed, via temp file + rename:
-  `.cl9/sessions/<session-id>.status` with one line: `<state> <event> <iso-time> <pid>`.
-  Two writes per normal turn; nothing while idle.
-- **Master session first, others as a by-product.** The hook fires for every Claude session in the
-  folder, so cl9 gets an overview of all sessions (id, start, last state, end): useful for "what ran
-  when", but nothing depends on it. The master session is the one cl9 tracks, restores and messages:
-  the one in `[master] session`. `cl9 start` launches it with `CL9_MASTER=1` after deleting
-  `.cl9/sessions/master`; on `SessionStart` with `CL9_MASTER=1` the hook writes the session id to
-  `.cl9/sessions/master` only when that file is missing (children inherit the variable, the first
-  session wins). The master is detected by `CL9_MASTER` plus this pointer, not by a screen-manager
-  label. `info` prefers the pointer; `doctor` warns when it differs from `[master] session` and
-  `doctor --fix` copies it (and the resume command) into the manifest. Readers
-  (`doctor`, `global ls`, `global restore`, `global msg send`) use the master session's file.
+- The script extracts `session_id` from stdin with `sed` (no jq dependency). **Only the master
+  session is tracked** (changed by the master-pid change, 2026-12-24): the hook reads
+  `[master] session` from `.cl9/project.toml` by line match and does nothing for any other session.
+  For the master it writes `.cl9/master.pid` on every event (temp file + rename), `key=value` lines:
+  `session`, `pid` (`$PPID`, the harness), `started` (the pid's start time), `terminal`
+  (`tmux:<pane>`, `herdr:<id>` or `-`), `state`, `since`. "Running" means the session matches the
+  manifest, the state is not `ended` and the pid is alive with the recorded start time; `start`,
+  `send`, `info` and the UI use that one check. A second live instance of the master leaves the
+  file alone and is told it is a duplicate. `CL9_MASTER`, the `.cl9/sessions/master` pointer and
+  the per-session `.cl9/sessions/*.status` files are gone; `doctor --fix` deletes `.cl9/sessions/`.
 - `init` installs the script and merges cl9's hook entries into `settings.local.json` without
   touching other entries; `doctor` checks script version and registration; `doctor --fix` repairs.
 - Narrow, deliberate exception to "cl9 does not write harness settings": only
   `.claude/settings.local.json`, only cl9's own entries, local only.
 - Later, when cl9 ships an MCP server for messaging, the hooks may move to `mcp_tool`; the
-  `.cl9/sessions/*.status` contract stays.
+  `.cl9/master.pid` contract stays.
 
 ### Vocabulary
 "Master session" / "master agent" replaces "main session" / "main agent" (2026-12-24). The manifest
@@ -56,7 +52,6 @@ also moves cl9 v1 leftovers out of `.cl9/`.
 + < 5 ms per event, no Python or cl9 needed at hook time (works inside sandboxes).
 - Claude-only for now; other harnesses need their own hook equivalent.
 - Hooks load only after the folder is trusted (same prompt as today).
-- Status files accumulate per session; `doctor` (or later `global index prune`) cleans up ended ones.
 
 ## Implementation status (2026-12-24)
 - **Built** (`add-status-hook`): hook script, install and registration by `init` / `doctor --fix`, `doctor` check, `cl9 info` master state. `.claude/settings.local.json` is gitignored. Not built: cleanup of ended status files, updating `[master] session` for a fresh session (comes with `start`). The vocabulary change (`[master]`) is built (m0002).

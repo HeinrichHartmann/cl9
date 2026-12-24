@@ -58,10 +58,12 @@ def read_pid_file(p):
 def test_fresh_start_records_the_session_once(sandbox, tmux):
     p = make(sandbox, "p")
     before = (p / ".cl9/project.toml").read_bytes()
+    (p / ".cl9/master.pid").write_text("session=gone\npid=999999\nstarted=x\nterminal=-\nstate=idle\nsince=x\n")  # leftover
     assert b'session = ""' in before
     tmux.start("cl9-1", "sleep 60")  # the session name is taken: the launch fails
     r = sandbox.cl9("start", cwd=p, check=False)
-    assert r.returncode == 1 and "tmux new-session failed" in r.stderr
+    assert r.returncode == 1 and "cl9-1 is still open" in r.stderr
+    assert not (p / ".cl9/master.pid").exists()  # the stale record was dropped before the launch
     assert (p / ".cl9/project.toml").read_bytes() == before  # a failed launch leaves the manifest untouched
     tmux.run("kill-session", "-t", "cl9-1")
     sandbox.cl9("start", cwd=p, env={"HC_TERMINAL_ID": "outer-terminal"})  # launched from a Herdr terminal

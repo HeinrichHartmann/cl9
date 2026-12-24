@@ -21,8 +21,8 @@ master=$(sed -n '/^\[master\]/,/^\[/s/^[[:space:]]*session[[:space:]]*=[[:space:
 [ -n "$master" ] && [ "$master" = "$sid" ] || exit 0
 file="$dir/master.pid"
 terminal=-
-if [ -n "$HC_TERMINAL_ID" ]; then terminal="herdr:$HC_TERMINAL_ID"
-elif [ -n "$TMUX_PANE" ]; then terminal="tmux:$TMUX_PANE"; fi
+if [ -n "$TMUX_PANE" ]; then terminal="tmux:$TMUX_PANE"
+elif [ -n "$HC_TERMINAL_ID" ]; then terminal="herdr:$HC_TERMINAL_ID"; fi
 # start time of a pid, trimmed; empty when ps cannot say (macOS sandbox) or the pid is gone
 started_of() { LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
 oldpid="" oldterm="" oldstate="" oldsince="" oldstarted=""
