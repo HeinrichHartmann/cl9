@@ -1,6 +1,6 @@
 # {name}: day-one brief
 
-You are the main agent of **{name}** ({type}). Read this first; it is what you
+You are the master agent of **{name}** ({type}). Read this first; it is what you
 would need on your first day in this role. Keep it current, keep it short.
 
 ## Purpose
