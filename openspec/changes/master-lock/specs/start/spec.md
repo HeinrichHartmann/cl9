@@ -1,0 +1,68 @@
+## MODIFIED Requirements
+
+### Requirement: start only acts on active projects
+`cl9 start` SHALL exit 0 without starting anything, printing the reason, when the project's
+`status` label is not `active`, and when the resolver reports the master running (printing its
+terminal). Otherwise it SHALL start `Manifest.launch_argv(root)` through the adapter of
+`[screen] manager` and print what it started. It is a changing command under `broadcast`.
+
+#### Scenario: Inactive project
+- **WHEN** `cl9 start` runs in a project without `status=active`
+- **THEN** nothing is started and it says the project is not active
+
+#### Scenario: Master started by hand
+- **WHEN** the master session runs in a pane cl9 did not create and holds the lock
+- **THEN** `cl9 start` starts nothing and names that pane
+
+#### Scenario: Reboot restore
+- **WHEN** `cl9 broadcast --yes start` runs over three projects, two active, none running
+- **THEN** exactly the two active projects get a running master session, and a second run starts nothing
+
+### Requirement: Screen-manager adapters
+Each adapter SHALL implement `start(m, root)` and `send(terminal, text)`. A missing, unknown or
+`none` manager SHALL fail `start` with "no screen manager configured".
+
+#### Scenario: No manager
+- **WHEN** `[screen] manager = "none"` and the project is active
+- **THEN** `cl9 start` fails with "no screen manager configured"
+
+### Requirement: tmux adapter
+The tmux adapter SHALL use the server named by `$CL9_TMUX` (`tmux -L`), or the default server when
+unset: start = `new-session -d -s cl9-<id> -c <root> -- <argv>`; send targets the pane id from the
+lock.
+
+#### Scenario: tmux start
+- **WHEN** `CL9_TMUX` names a private server and `cl9 start` runs in an active tmux project
+- **THEN** session `cl9-<id>` exists there running the fake Claude in the project root
+
+### Requirement: herdr adapter
+The herdr adapter SHALL use `$CL9_HC` (default `hc`): start = `hc run --bg --no-parent
+--outlive-parent --keep --name cl9-<id> --cwd <root> --label cl9.project=<uuid> --label
+herdr.space=<space> --label herdr.tab=<space>-master -- <argv>` (labels for display; `<space>` is
+`[screen] space` if set, else a slug of the project name); send targets the terminal id from the lock.
+
+#### Scenario: herdr command line
+- **WHEN** the herdr adapter starts project 7 with uuid U
+- **THEN** it runs exactly `hc run --bg --no-parent --outlive-parent --keep --name cl9-7 --cwd <root> --label cl9.project=U --label herdr.space=<space> --label herdr.tab=<space>-master -- <launch argv>`
+
+#### Scenario: herdr space label
+- **WHEN** the project has `[screen] space = "work"`, or none and the name "HeinrichHartmann.com"
+- **THEN** the labels are `herdr.space=work` and `herdr.tab=work-master`, or `herdr.space=heinrichhartmann-com` and `herdr.tab=heinrichhartmann-com-master`
+
+## REMOVED Requirements
+
+### Requirement: Master session id after a fresh start
+**Reason**: replaced by the manifest session plus the hook-written lock; the pointer file,
+`CL9_MASTER` and the pointer→manifest sync go away.
+**Migration**: `doctor --fix` deletes a leftover `.cl9/sessions/master`.
+
+## ADDED Requirements
+
+### Requirement: Fresh start chooses the session id
+When the manifest has no `[master] session` and the harness is `claude`, `start` SHALL generate a
+uuid, record it as `[master] session` with resume command `claude --resume <uuid>`, and launch
+`claude --session-id <uuid>`. This is the only manifest write `start` makes.
+
+#### Scenario: Fresh session recorded
+- **WHEN** an active project with no `[master] session` is started and the fake Claude starts
+- **THEN** the manifest has the generated session, and after the fake's first event `master.lock` names it
