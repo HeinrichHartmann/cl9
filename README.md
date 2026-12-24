@@ -1,5 +1,7 @@
 # cl9 v2: project standard
 
+[![test](https://github.com/HeinrichHartmann/cl9/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/HeinrichHartmann/cl9/actions/workflows/test.yml)
+
 `cl9` scaffolds and lints projects so a federation of agent-run workspaces looks and
 works the same way. It does **not** start, configure or track agent sessions; harnesses
 (Claude Code, OpenCode) run stock, inside a screen manager (Herdr) and optionally a
