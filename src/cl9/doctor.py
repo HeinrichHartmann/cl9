@@ -49,6 +49,8 @@ def check_identity(root: Path, m: Manifest | None) -> list[Finding]:
     out: list[Finding] = []
     if state == "unregistered":
         out.append(Finding(WARN, "index", "not registered in the index", "cl9 doctor --fix"))
+    elif entry is None:
+        pass  # identity_state returns an entry for every other state
     elif state == "moved":
         out.append(Finding(WARN, "index", f"moved: registered at {entry.path}", "cl9 doctor --fix"))
     elif state == "copy":
@@ -65,7 +67,7 @@ def check_identity(root: Path, m: Manifest | None) -> list[Finding]:
         pe, n = projects.parent_entry(m, reg)
         if m.parent_uuid and pe is None:
             out.append(Finding(WARN, "index", "parent_uuid is not in the index"))
-        elif n > 1:
+        elif n > 1 and pe is not None:
             out.append(Finding(WARN, "index", f"parent name {m.parent!r} is ambiguous ({n} projects); using id {pe.id}",
                                "set parent_uuid in the manifest"))
         elif not m.parent_uuid and n == 1:
@@ -138,7 +140,7 @@ def check_wiki(root: Path, git: GitState) -> list[Finding]:
         if p.error:
             bad.append(f"{p.path.relative_to(root)}: {p.error}")
         elif req:
-            miss = [f for f in req if f not in p.header]
+            miss = [f for f in req if f not in (p.header or {})]
             if miss:
                 bad.append(f"{p.path.relative_to(root)}: missing {', '.join(miss)}")
     if bad:
