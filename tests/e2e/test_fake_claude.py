@@ -93,3 +93,56 @@ def test_message_triggers_the_reply_command(sandbox):
     p.terminate()
     p.wait(timeout=2)
     assert calls.read_text() == "args: msg reply m1\nreply from hooked: done\n"
+
+
+def names(log):
+    return [e["hook_event_name"] for e in seen(log)]
+
+
+def send(p, text):
+    p.stdin.write(text + "\n")
+    p.stdin.flush()
+
+
+def test_trust_prompt_blocks_input_until_answered(sandbox):
+    proj, log = hooked_project(sandbox)
+    p = start(cwd=proj, env={**sandbox.env, "FAKE_CLAUDE_TRUST": "1"})
+    p.stdout.readline()
+    assert "trust" in p.stdout.readline()
+    assert wait_for(lambda: names(log) == ["Notification"])
+    send(p, "hello")  # ignored
+    time.sleep(0.2)
+    assert names(log) == ["Notification"]
+    send(p, "y")
+    assert wait_for(lambda: names(log) == ["Notification", "SessionStart"])
+    send(p, "hello")
+    assert wait_for(lambda: names(log)[-2:] == ["UserPromptSubmit", "Stop"])
+    p.terminate()
+    p.wait(timeout=2)
+
+
+def test_permission_block_holds_stop_until_released(sandbox):
+    proj, log = hooked_project(sandbox)
+    p = start(cwd=proj, env={**sandbox.env, "FAKE_CLAUDE_BLOCK": "1"})
+    p.stdout.readline()
+    send(p, "hello")
+    assert wait_for(lambda: names(log) == ["SessionStart", "UserPromptSubmit", "Notification"])
+    time.sleep(0.2)
+    assert "Stop" not in names(log)
+    send(p, "y")
+    assert wait_for(lambda: names(log)[-1] == "Stop")
+    p.terminate()
+    p.wait(timeout=2)
+
+
+def test_slow_turn(sandbox):
+    proj, log = hooked_project(sandbox)
+    p = start(cwd=proj, env={**sandbox.env, "FAKE_CLAUDE_DELAY": "0.4"})
+    p.stdout.readline()
+    send(p, "hello")
+    assert wait_for(lambda: "UserPromptSubmit" in names(log))
+    time.sleep(0.15)
+    assert "Stop" not in names(log)
+    assert wait_for(lambda: names(log)[-1] == "Stop")
+    p.terminate()
+    p.wait(timeout=2)

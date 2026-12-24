@@ -5,6 +5,8 @@
 #
 # Hooks are read from ./.claude/settings.local.json in the fixed shape cl9 writes (ADR 0006,
 # pretty-printed JSON, one key per line): "<Event>": [ { "hooks": [ { "command": "<cmd>" } ] } ].
+# Switches: FAKE_CLAUDE_DELAY=<seconds> (slow turn), FAKE_CLAUDE_TRUST=1 (trust prompt at start),
+# FAKE_CLAUDE_BLOCK=1 (permission block in each turn).
 # A prompt saying "reply with `cl9 msg reply <id>`" runs that command (via ${CL9_BIN:-cl9}) with a
 # canned reply naming the project on stdin.
 # Each command gets {"session_id", "hook_event_name", "cwd"} on stdin. No hooks: skipped silently.
@@ -31,10 +33,29 @@ finish() { fire SessionEnd; exit 0; }
 trap finish TERM HUP
 
 echo "fake-claude session $session"
+
+# FAKE_CLAUDE_TRUST=1: ask the folder-trust question first; prompts are ignored until it is answered
+if [ -n "$FAKE_CLAUDE_TRUST" ]; then
+  echo "fake-claude: do you trust the files in this folder? (y/n)"
+  fire Notification
+  while IFS= read -r line; do
+    case "$line" in y|yes) break ;; esac
+  done
+fi
 fire SessionStart
 
 while IFS= read -r line; do
   fire UserPromptSubmit
+  # FAKE_CLAUDE_BLOCK=1: stop on a permission question; no Stop until it is answered
+  if [ -n "$FAKE_CLAUDE_BLOCK" ]; then
+    echo "fake-claude: permission needed (y/n)"
+    fire Notification
+    while IFS= read -r answer; do
+      case "$answer" in y|yes) break ;; esac
+    done
+  fi
+  # FAKE_CLAUDE_DELAY=<seconds>: a slow turn
+  [ -z "$FAKE_CLAUDE_DELAY" ] || sleep "$FAKE_CLAUDE_DELAY"
   id=$(printf '%s\n' "$line" | sed -n 's/.*reply with `cl9 msg reply \([^` ]*\)`.*/\1/p')
   if [ -n "$id" ]; then
     echo "reply from $(basename "$PWD"): done" | "${CL9_BIN:-cl9}" msg reply "$id"
