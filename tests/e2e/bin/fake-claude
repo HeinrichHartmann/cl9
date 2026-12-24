@@ -1,0 +1,21 @@
+#!/bin/sh
+# fake-claude: a stand-in for `claude` in end-to-end tests (selected through CL9_CLAUDE).
+# Starts in milliseconds, keeps a session id (--resume <id> or a new one), prints a banner and
+# reads input lines until it is terminated.
+session=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --resume) session="$2"; shift ;;
+  esac
+  shift
+done
+[ -n "$session" ] || session="fake-$(date +%s)-$$"
+
+finish() { exit 0; }
+trap finish TERM HUP
+
+echo "fake-claude session $session"
+
+while IFS= read -r line; do
+  echo "fake-claude: ok"
+done
