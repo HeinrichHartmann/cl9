@@ -46,8 +46,8 @@ machine.
 ### Requirement: Portfolio builder creates realistic projects
 The harness SHALL provide a way to declare a portfolio (names, labels such as type, parent links,
 optional bare upstream repo, optional `.envrc` that is never allowed) and create it in the sandbox
-as real git repos, initialised with the real `cl9 init`; the old-project preset is registered with
-`cl9 init --register-only` so its outdated layout survives.
+as real git repos, initialised with the real `cl9 init`. The old-project preset is a v1-style
+folder without a v2 manifest, so `cl9 init` registers it and leaves its outdated content alone.
 
 #### Scenario: Declared portfolio exists
 - **WHEN** a test declares three projects, one with a parent and one with an upstream
@@ -64,7 +64,7 @@ invalid header, loose files, and real beads issues) and an "old" project in an o
 
 #### Scenario: Old project needs upgrading
 - **WHEN** the old-project fixture is created
-- **THEN** `cl9 doctor` reports it as not current and `cl9 doctor --fix --yes` brings it to a clean state without losing its own content
+- **THEN** after `cl9 init`, its existing wiki, beads and brief are unchanged, `cl9 doctor` reports it as not current, and `cl9 doctor --fix --yes` brings it to a clean state without losing its own content
 
 ### Requirement: Fake Claude stands in for the harness
 The harness SHALL provide a fast fake Claude executable, selected through `CL9_CLAUDE`. It SHALL accept `--resume <id>`

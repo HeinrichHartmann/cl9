@@ -22,11 +22,15 @@ without spawning real Claude sessions.
   - `CL9_BIN`: the cl9 executable cl9 and its helpers call back into (default `cl9`); tests always
     set it to the dev build under test, never the installed one.
 - **New:** the project index `$CL9_HOME/index.toml` (ADR 0005), minimal: `cl9 init` registers the
-  project with the next low-integer id (paths stored resolved); ids are never reused;
-  `cl9 init --register-only` registers without changing anything else. cl9 assumes the index
-  exists: "all projects" and a project's children come from the index only.
+  project with the next low-integer id (paths stored resolved); ids are never reused. cl9 assumes
+  the index exists: "all projects" and a project's children come from the index only.
+- **Changed: `cl9 init` is non-intrusive.** It creates what is missing from templates (`.cl9/`,
+  manifest, wiki skeleton, beads, brief, `CLAUDE.md` link, `.gitignore`) and registers the project;
+  it never changes a file or tool state that already exists, and refuses on an initialised project
+  (manifest present). Bringing existing content in line is `cl9 doctor --fix`'s job, including
+  registering an unregistered project.
 - **BREAKING (pre-release), no backward compatibility:** remove `CL9_ROOT` and every folder scan.
-  Existing projects are registered once with `cl9 init --register-only`, after the owner's go.
+  The owner's existing projects are registered once by `cl9 doctor --fix`, after the owner's go.
 - **New:** a pytest end-to-end harness under `tests/e2e/`:
   - sandbox fixture: temp folders for `CL9_HOME` and `CL9_SKILL_HOME`, `CL9_CLAUDE` = the fake,
     `CL9_BIN` = the dev build, inherited `TMUX*`/`CLAUDE_*`/`HERDR_*` variables cleared; `HOME`,

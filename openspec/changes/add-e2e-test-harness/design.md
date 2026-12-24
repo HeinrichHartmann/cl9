@@ -58,8 +58,8 @@ this change provides the harness helper and a smoke test that the fake runs and 
 **Portfolio builder as a pytest fixture returning a small builder object.** Declarative
 `project(name, type=…, parent=…, upstream=True, envrc=False)` → creates folder, `git init`, initial
 commit, optional bare repo as `origin`, optional `.envrc` (never allowed), then runs `cl9 init` as
-a subprocess; the old-project preset writes its outdated layout first and is registered with
-`cl9 init --register-only`. Tests that need a removed index entry edit the index file directly. Playground and old
+a subprocess; the old-project preset writes its outdated v1 layout (no v2 manifest) first, so
+`cl9 init` registers it and leaves the old content for `doctor --fix`. Tests that need a removed index entry edit the index file directly. Playground and old
 project are named presets built on it. Real `bd` is used for the playground issues
 (`bd create … --json`); the builder skips the test if `bd` is missing.
 
@@ -70,7 +70,8 @@ Claude command line (resume commands, later `start`) substitutes `CL9_CLAUDE` fo
 **`CL9_HOME` and the index.** The index (`index.toml`: `next_id` + `[[project]] id, path, registered`) is read and
 written by one module, atomically (temp file + rename, guarded by a lock file for concurrent
 `init`); paths are stored resolved (`Path.resolve()`), so symlinked spellings map to one
-entry. `init` registers; `init --register-only` only registers; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and
+entry. `init` creates only what is missing (never modifies existing files or tool state), refuses
+when a manifest exists, and registers; `doctor --fix` registers an unregistered manifest; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and
 children from the index only. `CL9_ROOT` and folder scans are removed; no backward compatibility:
 the owner re-runs `cl9 init` once on existing projects to register them.
 
@@ -92,5 +93,5 @@ the owner re-runs `cl9 init` once on existing projects to register them.
 ## Migration Plan
 
 Move existing tests to `tests/unit/` and switch them to the cl9 overrides. Owner's portfolio: after
-the owner's go, run `cl9 init --register-only` in each of the 18 projects (dry run first); nothing
-else in those projects changes. No compatibility code.
+the owner's go, run `cl9 doctor --fix` (plan first, then `--yes`) in each of the 18 projects; it
+registers them and applies whatever else doctor reports. No compatibility code.

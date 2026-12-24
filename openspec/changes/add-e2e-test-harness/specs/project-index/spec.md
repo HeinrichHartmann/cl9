@@ -8,33 +8,50 @@ cl9 uses for "all projects" and for relations between projects.
 ## ADDED Requirements
 
 ### Requirement: Init registers the project
-`cl9 init` SHALL register the project in `$CL9_HOME/index.toml` with its resolved absolute path
-(symlinks resolved) and the next free id. Running `cl9 init` again on a registered project, by any
-spelling of its path, SHALL keep its id.
+`cl9 init` (and `cl9 doctor --fix` for a manifest without registration) SHALL register the project
+in `$CL9_HOME/index.toml` with its resolved absolute path (symlinks resolved) and the next free id.
+Registering again, by any spelling of the path, SHALL keep its id.
 
 #### Scenario: First registrations
 - **WHEN** three projects are created with `cl9 init` in a fresh `CL9_HOME`
 - **THEN** the index lists them with ids 1, 2 and 3 in creation order
 
-#### Scenario: Re-running init
-- **WHEN** `cl9 init` runs again on a registered project
+#### Scenario: Registering again
+- **WHEN** `cl9 doctor --fix` runs on a registered project
 - **THEN** its id is unchanged and no new entry is added
 
-#### Scenario: Init via a symlinked path
-- **WHEN** a registered project is initialised again through a symlink to its folder (e.g. `/var/...` vs `/private/var/...`)
+#### Scenario: Via a symlinked path
+- **WHEN** a registered project is reached through a symlink to its folder (e.g. `/var/...` vs `/private/var/...`) and `cl9 doctor --fix` runs
 - **THEN** its id is unchanged and no new entry is added
 
-### Requirement: Registration without other changes
-`cl9 init --register-only` SHALL register an existing project (one with a manifest) in the index
-and MUST NOT create, change or remove any other file, nor run external tools.
+### Requirement: Init creates what is missing and changes nothing that exists
+`cl9 init` SHALL create, from templates, only what is missing (`.cl9/` with manifest and generated
+`.cl9/AGENTS.md`, wiki skeleton, beads tracker, `AGENTS.md`, `CLAUDE.md` link, `.gitignore`) and
+register the project. It MUST NOT modify, replace or remove any existing file, wiki page or tracker.
 
-#### Scenario: Old project stays as it is
-- **WHEN** `cl9 init --register-only` runs on a project in an outdated layout
-- **THEN** the project is in the index and every file in its folder is unchanged
+#### Scenario: Existing content is left alone
+- **WHEN** `cl9 init` runs in a folder that already has a wiki, a beads tracker, an `AGENTS.md` and a `.gitignore`
+- **THEN** those are byte-identical afterwards, the project is registered, and `cl9 doctor` reports what still needs `doctor --fix` (e.g. the missing pointer line, the missing `.cl9/` ignore line)
 
-#### Scenario: No manifest
-- **WHEN** `cl9 init --register-only` runs in a folder without a manifest
-- **THEN** it fails with a message to run `cl9 init` with a type, and registers nothing
+#### Scenario: Missing pieces are created
+- **WHEN** `cl9 init` runs in an empty folder
+- **THEN** the manifest, `.cl9/AGENTS.md`, wiki skeleton, beads tracker, `AGENTS.md` with the pointer line, `CLAUDE.md` link and a `.gitignore` ignoring `.cl9/` exist, and the project is registered
+
+### Requirement: Init refuses on an initialised project
+`cl9 init` SHALL refuse, without changing anything, when the folder already has a cl9 manifest,
+and point to `cl9 doctor --fix`.
+
+#### Scenario: Second init
+- **WHEN** `cl9 init` runs on a folder that has `.cl9/project.toml`
+- **THEN** it exits with an error naming `cl9 doctor --fix` and no file changes
+
+### Requirement: Doctor registers unregistered projects
+`cl9 doctor` SHALL report a project whose manifest exists but which is not in the index, and
+`cl9 doctor --fix` SHALL register it, keeping all other behaviour of `--fix`.
+
+#### Scenario: Manifest without registration
+- **WHEN** a folder has a manifest but no index entry and `cl9 doctor --fix --yes` runs
+- **THEN** the project is registered with the next free id
 
 ### Requirement: Moved projects are reported
 When a project's folder no longer exists at its registered path, or a project's manifest is found
