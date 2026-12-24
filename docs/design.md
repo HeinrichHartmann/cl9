@@ -132,7 +132,6 @@ own installers, not per project. `doctor` checks the cl9 skill is present and cu
 |---|---|
 | `cl9 init PATH -t TYPE [--parent] [--session] [--resume-args]` | manifest, `.cl9/AGENTS.md` + pointer, wiki skeleton, `.cl9/local`, beads tracker |
 | `cl9 doctor [PATH] [--fix [--yes]]` (`lint`) | compliance report; `--fix` shows a plan of safe repairs, applies with `--yes` |
-| `cl9 upgrade [PATH] [--dry-run]` | run pending migrations (§9) and rewrite cl9-owned parts |
 | `cl9 skill install / status` | global skill |
 | `cl9 ls [ROOT] [--check]` | portfolio view |
 
@@ -166,14 +165,14 @@ structure, never the prose.
   This is separate from the cl9 package version: many releases share one standard; the
   standard only bumps when a migration exists.
 - `doctor` compares it with the current standard: older → warn "N migrations pending,
-  run `cl9 upgrade`"; newer → error "upgrade cl9".
+  run `cl9 doctor --fix`"; newer → error "upgrade cl9".
 
 ### 9.3 Migrations
 - Live in the package as `src/cl9/migrations/NNNN_<slug>.py`, numbered, applied in order,
   each moving `standard` from N-1 to N.
 - Each migration has `plan(root) -> list[Action]` and `apply(root, actions)`, is idempotent,
-  and touches only cl9-owned content. `cl9 upgrade --dry-run` prints the combined plan;
-  `cl9 upgrade` applies it and bumps `standard` only when every step succeeded.
+  and touches only cl9-owned content. `cl9 doctor --fix` prints the combined plan (migrations first, then repairs);
+  `--yes` applies it and bumps `standard` only when every step succeeded.
 - **Mechanical vs. judgment.** Mechanical steps (rename a field, move a folder, rewrite the
   fence) are code. Steps that need judgment (split a page, re-file tasks, rewrite a brief to
   new sections) are **migration skills**: the migration ships instructions

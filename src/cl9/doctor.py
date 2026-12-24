@@ -34,11 +34,11 @@ def check_manifest(root: Path) -> tuple[Manifest | None, list[Finding]]:
         return m, [Finding(ERROR, "manifest", p, f"edit {MANIFEST}") for p in probs]
     out = [Finding(OK, "manifest", f"{m.name} ({m.type}), standard {m.standard}")]
     if m.standard < STANDARD:
-        out.append(Finding(WARN, "manifest", f"standard {m.standard} < {STANDARD}: migrations pending", "cl9 upgrade"))
+        out.append(Finding(WARN, "manifest", f"standard {m.standard} < {STANDARD}: migrations pending", "cl9 doctor --fix"))
     elif m.standard > STANDARD:
         out.append(Finding(ERROR, "manifest", f"standard {m.standard} is newer than this cl9 ({STANDARD})", "upgrade cl9"))
     if not m.main.session:
-        out.append(Finding(INFO, "manifest", "no main session recorded", f"set [main] session/resume in {MANIFEST}"))
+        out.append(Finding(INFO, "manifest", "no master session recorded", f"set [master] session/resume in {MANIFEST}"))
     return m, out
 
 

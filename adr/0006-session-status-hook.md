@@ -19,7 +19,7 @@ calls), plugin JS functions (Claude-specific). Measured on this machine: `sh` < 
 ## Decision
 - cl9 **ships** one small POSIX shell script as part of the package (`src/cl9/hooks/status.sh`,
   versioned and tested with cl9). `init` / `doctor --fix` install it as `.cl9/hooks/status.sh`;
-  `doctor` compares it with the packaged copy; `cl9 upgrade` replaces it. It registers as a `command` hook in the project's
+  `doctor` compares it with the packaged copy; `doctor --fix` replaces it after a cl9 upgrade. It registers as a `command` hook in the project's
   **`.claude/settings.local.json`** (local, gitignored by Claude Code, never committed).
 - Events: `SessionStart` → started, `UserPromptSubmit` → working, `Stop` → idle (waiting for input),
   `Notification` → blocked (needs permission or input), `SessionEnd` → ended. No per-tool events.

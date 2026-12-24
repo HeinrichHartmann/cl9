@@ -14,7 +14,14 @@ changes without hand work, but cl9 must not overwrite what projects wrote themse
   project** (AGENTS.md outside the fence, wiki prose, task text, code, harness settings).
   Tasks and wiki structure are explicitly cl9's.
 - Each project records `standard = N` in its manifest. Numbered migrations in the package move
-  N-1 → N; `cl9 upgrade` runs the pending ones in order (dry run first, refuses on a dirty tree).
+  N-1 → N. **`doctor --fix` runs pending migrations first, then the usual repairs**, as one plan
+  with backups, applied with `--yes`. No separate upgrade command.
+- **No backward compatibility in the main code path.** Normal commands only understand the
+  current standard and refuse older projects ("run `cl9 doctor --fix`"). Migrations are
+  self-contained: they work on raw files (TOML as data, file moves), never on cl9's current model
+  classes, so they keep working as the model evolves.
+- Pre-release (no users besides the owner), format changes may be applied by hand without a
+  migration; e.g. `[main]` → `[master]` and the v1 `.cl9/` cleanup on 2026-12-24.
 - Mechanical steps are code; steps needing judgment are migration skills that the project's main
   agent carries out, verified by `doctor` before the standard is bumped.
 - Migrations touch only owned content.

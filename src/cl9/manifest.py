@@ -51,7 +51,7 @@ class Manifest:
             raise ManifestError(f"no manifest at {path}") from None
         except tomllib.TOMLDecodeError as e:
             raise ManifestError(f"invalid TOML in {path}: {e}") from None
-        main = data.get("main", {})
+        main = data.get("master", {})
         screen = data.get("screen", {})
         return cls(
             name=data.get("name", ""),
@@ -77,13 +77,13 @@ class Manifest:
         if self.type not in TYPES:
             out.append(f"`type` must be one of {', '.join(TYPES)} (got {self.type!r})")
         if self.main.harness not in HARNESSES:
-            out.append(f"`main.harness` must be one of {', '.join(HARNESSES)}")
+            out.append(f"`master.harness` must be one of {', '.join(HARNESSES)}")
         if self.screen_manager not in SCREEN_MANAGERS:
             out.append(f"`screen.manager` must be one of {', '.join(SCREEN_MANAGERS)}")
         if self.tasks_provider not in TASK_PROVIDERS:
             out.append(f"`tasks.provider` must be one of {', '.join(TASK_PROVIDERS)}")
         if self.main.session and not self.main.resume:
-            out.append("`main.session` is set but `main.resume` is empty")
+            out.append("`master.session` is set but `master.resume` is empty")
         return out
 
     def to_toml(self) -> str:
@@ -95,7 +95,7 @@ class Manifest:
             f"name = {q(self.name)}\n"
             f"type = {q(self.type)}            # {' | '.join(TYPES)}\n"
             f"parent = {q(self.parent)}             # advisory: who this project reports to\n"
-            f"\n[main]\n"
+            f"\n[master]\n"
             f"harness = {q(self.main.harness)}          # {' | '.join(HARNESSES)}\n"
             f"session = {q(self.main.session)}\n"
             f"resume = {arr(self.main.resume)}\n"
