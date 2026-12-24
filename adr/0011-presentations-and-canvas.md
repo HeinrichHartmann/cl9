@@ -37,19 +37,28 @@ presentations live and how they are labelled removes that mismatch.
 - The master agent owns the decks; `.cl9/AGENTS.md` says where they are and that a briefing follows
   the standard structure: Needs you, Goal, Milestones, Progress, Since last, Confidence and risks.
 
+### 1b. The status presentation lives in `.cl9/status/`
+- Every project has one current **status presentation**: `.cl9/status/slides.md` (same format and
+  header, `kind: status`), written by the master agent in the standard briefing structure (Needs
+  you, Goal, Milestones, Progress, Since last, Confidence and risks).
+- It is local and gitignored with the rest of `.cl9/`: replaced, not accumulated; it never touches
+  git or the clean-tree rule (ADR 0008). A status worth keeping is copied into `presentations/`.
+- `./presentations/` holds what the project keeps (design reviews, talks, decisions): committed.
+
 ### 2. `cl9 canvas` is the project UI
-- A local, loopback-only web UI per project with three views over standard data: **tasks**
-  (beads), **wiki**, **presentations** (`presentations/`). Portrait rendering for mobile is a UI option.
+- A local, loopback-only web UI per project with four views over standard data: **status**
+  (`.cl9/status/`), **presentations** (`./presentations/`), **wiki**, **tasks** (beads). Portrait rendering for mobile is a UI option.
 - Comments on a deck reach the master agent through cl9's own transport (`cl9 send`,
   `.cl9/msgs/`, ADR 0005 §5), with the same guards; no separate delivery path.
 - Agent Canvas is not a dependency; what is worth keeping (deck format, components, comment UX)
   is brought into cl9.
 
-### 3. Fleet view: the board meeting
-- A board meeting is broadcast plus a known place: `cl9 broadcast send "Create a briefing
-  presentation in presentations/"`, `cl9 broadcast msg show <id>` tracks who replied.
-- The fleet view (later `cl9 global canvas`) shows each registered project's newest
-  `kind: briefing` deck (latest date prefix) side by side. No prose is assembled by cl9.
+### 3. Global UI: the same UI with a project dropdown
+- `cl9 global canvas` is the project UI plus a project selector fed by the index; switching swaps
+  the project context, nothing else differs.
+- The **overview** (board meeting) steps through every project's status presentation in that UI.
+- Refresh: `cl9 broadcast send "Update your status presentation in .cl9/status/"`;
+  `cl9 broadcast msg show <id>` tracks who answered.
 
 ## Open decision
 - **UI runtime.** (a) Slidev, i.e. a Node dependency started by `cl9 canvas`; keeps the component
