@@ -11,5 +11,5 @@
 - [x] 3.2 `make test`, `make e2e`, `openspec validate add-screen-config --strict`
 
 ## 4. Owner portfolio (needs the owner's go)
-- [ ] 4.1 throwaway import script in `.cl9/local/` editing the `[screen]` TOML text: dry run listing per project the editor/wrap it would write
-- [ ] 4.2 with go: apply, check `cl9 broadcast info`, archive spaces.toml
+- [x] 4.1 throwaway import script in `.cl9/local/` editing the `[screen]` TOML text: dry run listing per project the editor/wrap it would write
+- [x] 4.2 with go: apply, check `cl9 broadcast info`, archive spaces.toml
