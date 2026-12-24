@@ -1,4 +1,4 @@
-# ADR 0005: Federation, step 1 — project index, restore, briefings
+# ADR 0005: Federation, step 1 — project index, restore, fan-out
 
 **Date**: 2026-12-24
 **Status**: Proposed
@@ -11,8 +11,9 @@ knows all projects and can act across them. Two user stories drive it:
 1. **Restore.** "I restarted my machine; bring the screen manager (Herdr today; tmux/cmux/others
    later) back into a defined state": the main session of every *active* project running in its
    space, nothing else.
-2. **Briefings.** "Ask every active main agent the same question and collect the answers in a
-   form cl9 defines", as done by hand for the 2026-12-23 board meeting.
+2. **Fan-out.** "Send every active main agent the same message and collect the replies", as
+   done by hand for the 2026-12-23 board-meeting briefings. cl9 defines how replies come back,
+   not what is asked.
 
 Observations that shape it:
 - Only **main sessions** are long-lived and worth restoring. Sub-agent and side sessions are
@@ -59,21 +60,29 @@ reported, never answered. The boot hook (today `.bin/boot-guardian`) brings up t
 session only; restoring the rest stays the owner's call (`cl9 restore`, or the guardian runs it
 on request).
 
-### 5. `cl9 brief` (the briefing story)
-- `cl9 brief "<question>" [--template board|status|…]` creates a request id, shows the target
-  list (active projects with a running main session) and sends only with `--yes`.
-- The message tells each agent to write its answer to **`.cl9/briefings/<request-id>.md`** in its
-  own project, with a YAML header (`project`, `request`, `date`, `status: done|partial`) and the
-  template's sections, and not to act on anything else.
-- `cl9 brief collect <request-id>` gathers the files into `~/.cl9/briefings/<request-id>/`,
-  lists who has not answered, and can render one document (e.g. the agentcanvas deck).
+### 5. Fan-out and collect (the briefing story, content-agnostic)
+cl9 owns the **transport**, not the message: it does not know what a briefing is.
+- `cl9 global send "<message>" [--to <project>…]` creates a request id, shows the target list
+  (active projects with a running main session) and sends only with `--yes`. The message is the
+  owner's text; cl9 appends one fixed instruction: write your reply to
+  **`.cl9/replies/<request-id>.md`** with a YAML header (`project`, `request`, `date`,
+  `status: done|partial|declined`).
+- `cl9 global collect <request-id>` gathers the reply files into `~/.cl9/replies/<request-id>/`,
+  lists who has not replied, and prints the paths (`--json` for tools). What the replies mean,
+  and any rendering (a board deck, a digest), is up to the caller.
 - Files first because every harness can write a file; an MCP endpoint can replace the transport
-  later without changing the contract (path + header + sections).
+  later without changing the contract (path + header).
 - Busy or blocked panes are skipped and reported, not interrupted.
+
+### 6. Command layout: project-local vs. `cl9 global`
+- `cl9 <cmd>` acts on the current project only: `init`, `doctor [--fix]`, `activate`, `deactivate`,
+  `skill`.
+- `cl9 global <cmd>` acts across the index: `ls [--check]` (moves from `cl9 ls`), `restore`,
+  `send`, `collect`, and later `index prune`.
 
 ## Consequences
 + The reboot story becomes one command, with a dry run.
-+ Briefings get a fixed, machine-readable format; the board deck can be generated.
++ Replies come back in a fixed, machine-readable place; a board deck or digest can be built on top.
 + No new store: one index file plus manifests.
 - Session ids change when a main session is replaced (notes, 2026-12-24); `cl9` must update
   `[main] session` when it starts a fresh one, or detect it from `~/.claude/sessions/<pid>.json`.

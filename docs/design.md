@@ -216,9 +216,12 @@ wiki, git, `[main]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`.
 - Index: `init` registers, `doctor` checks, `doctor --fix` registers; pruning later.
 - `[main] state = active|inactive`; `cl9 activate/deactivate`.
 - Screen-manager adapter (Herdr first): running / start / send / status, keyed by `cl9.project` label.
-- `cl9 restore [--dry-run]`: start the main session of every active project that is not running.
-- `cl9 brief "<q>" --yes` / `cl9 brief collect <id>`: answers in `.cl9/briefings/<id>.md` with a
-  fixed header, gathered into `~/.cl9/briefings/<id>/`.
+- `cl9 global restore [--dry-run]`: start the main session of every active project that is not running.
+- `cl9 global send "<msg>" --yes` / `cl9 global collect <id>`: content-agnostic fan-out; replies in
+  `.cl9/replies/<id>.md` with a fixed header, gathered into `~/.cl9/replies/<id>/`. cl9 owns the
+  transport, not the meaning (briefings, digests are built on top).
+- Command layout: `cl9 <cmd>` is project-local; `cl9 global <cmd>` works across the index
+  (`ls` moves there).
 - `spaces.toml` fields move into manifests (`[screen]`), then it is retired.
 
 Only main sessions are long-lived and restored; sub-agents are short-lived. Anything that changes
