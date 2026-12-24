@@ -1,0 +1,83 @@
+"""Screen-manager adapters (add-start): each is a thin CLI wrapper with `running(m)` and `start(m, root)`.
+Argv builders are separate so tests can assert them; nothing here ever sends input to a session."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from . import env
+from .manifest import Manifest
+
+
+class ScreenError(Exception):
+    pass
+
+
+def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, check=False)
+    except OSError as e:
+        raise ScreenError(f"cannot run {argv[0]}: {e}") from None
+
+
+class Tmux:
+    @staticmethod
+    def session(m: Manifest) -> str:
+        return f"cl9-{m.id}"
+
+    @staticmethod
+    def argv(*args: str) -> list[str]:
+        sock = env.tmux_server()
+        return ["tmux", *(["-L", sock] if sock else []), *args]
+
+    def running(self, m: Manifest) -> bool:
+        # `=`: exact session name, not a prefix (cl9-1 vs cl9-10)
+        return _run(self.argv("has-session", "-t", "=" + self.session(m))).returncode == 0
+
+    def start_argv(self, m: Manifest, root: Path) -> list[str]:
+        return self.argv("new-session", "-d", "-s", self.session(m), "-c", str(root), "-e", "CL9_MASTER=1", "--",
+                         *m.launch_argv(root))
+
+    def start(self, m: Manifest, root: Path) -> None:
+        r = _run(self.start_argv(m, root))
+        if r.returncode != 0:
+            raise ScreenError(f"tmux new-session failed: {r.stderr.strip()}")
+
+
+class Herdr:
+    def ls_argv(self, m: Manifest) -> list[str]:
+        return [env.hc(), "ls", "--json", "--label", f"cl9.project={m.uuid}"]
+
+    def start_argv(self, m: Manifest, root: Path) -> list[str]:
+        return [env.hc(), "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", f"cl9-{m.id}",
+                "--cwd", str(root), "--label", f"cl9.project={m.uuid}", "--", "env", "CL9_MASTER=1",
+                *m.launch_argv(root)]
+
+    @staticmethod
+    def parse_ls(text: str) -> bool:
+        """True when `hc ls --json` lists at least one terminal (a list, or an object holding one)."""
+        try:
+            data = json.loads(text)
+        except ValueError:
+            raise ScreenError("hc ls --json: unreadable output") from None
+        if isinstance(data, dict):
+            data = data.get("terminals", [])
+        return bool(data)
+
+    def running(self, m: Manifest) -> bool:
+        r = _run(self.ls_argv(m))
+        if r.returncode != 0:
+            raise ScreenError(f"hc ls failed: {r.stderr.strip()}")
+        return self.parse_ls(r.stdout)
+
+    def start(self, m: Manifest, root: Path) -> None:
+        r = _run(self.start_argv(m, root))
+        if r.returncode != 0:
+            raise ScreenError(f"hc run failed: {r.stderr.strip()}")
+
+
+def adapter(m: Manifest) -> Tmux | Herdr | None:
+    """The adapter of `[screen] manager`; None for none, missing or unknown."""
+    return Tmux() if m.screen_manager == "tmux" else Herdr() if m.screen_manager == "herdr" else None

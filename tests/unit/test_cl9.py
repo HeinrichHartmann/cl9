@@ -33,6 +33,8 @@ def init(root, **kw):
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_HOME", str(tmp_path / "cl9home"))
     monkeypatch.setenv("CL9_SKILL_HOME", str(tmp_path / "skills"))
+    monkeypatch.setenv("CL9_TMUX", "cl9-unit-never-started")  # no unit test may reach the default tmux or a real hc
+    monkeypatch.setenv("CL9_HC", "/nonexistent/hc")
     monkeypatch.setattr(beads, "init", lambda root: (root / ".beads").mkdir())
     monkeypatch.setattr(beads, "available", lambda: True)
 
@@ -806,3 +808,58 @@ def test_status_command_refuses_unsafe_root(tmp_path):
     bad.mkdir()
     with pytest.raises(status.SettingsError):
         status.command(bad)
+
+
+def start_manifest(manager):
+    return Manifest(name="p", type="research", uuid="U-1", id=7, screen_manager=manager,
+                    main=Main(session="S", resume=["claude", "--resume", "S"]))
+
+
+def test_screen_adapter_selection():
+    from cl9 import screen
+    assert isinstance(screen.adapter(start_manifest("tmux")), screen.Tmux)
+    assert isinstance(screen.adapter(start_manifest("herdr")), screen.Herdr)
+    assert screen.adapter(start_manifest("none")) is None
+    assert screen.adapter(start_manifest("bogus")) is None
+
+
+def test_tmux_argv(tmp_path, monkeypatch):
+    from cl9 import screen
+    m = start_manifest("tmux")
+    monkeypatch.setenv("CL9_TMUX", "sock")
+    monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
+    t = screen.Tmux()
+    assert t.start_argv(m, tmp_path) == ["tmux", "-L", "sock", "new-session", "-d", "-s", "cl9-7", "-c", str(tmp_path),
+                                         "-e", "CL9_MASTER=1", "--", "/x/fake", "--resume", "S"]
+    seen = []
+    monkeypatch.setattr(screen, "_run", lambda argv: seen.append(argv) or subprocess.CompletedProcess(argv, 1, "", ""))
+    assert t.running(m) is False
+    assert seen == [["tmux", "-L", "sock", "has-session", "-t", "=cl9-7"]]
+    monkeypatch.delenv("CL9_TMUX")
+    assert screen.Tmux.argv("ls") == ["tmux", "ls"]  # unset: the default server
+
+
+def test_herdr_argv_and_parse(tmp_path, monkeypatch):
+    from cl9 import screen
+    m = start_manifest("herdr")
+    monkeypatch.setenv("CL9_HC", "/x/hc")
+    monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
+    h = screen.Herdr()
+    assert h.start_argv(m, tmp_path) == ["/x/hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name",
+                                         "cl9-7", "--cwd", str(tmp_path), "--label", "cl9.project=U-1", "--", "env",
+                                         "CL9_MASTER=1", "/x/fake", "--resume", "S"]
+    assert h.ls_argv(m) == ["/x/hc", "ls", "--json", "--label", "cl9.project=U-1"]
+    assert h.parse_ls('[{"id": "t1"}]') and not h.parse_ls("[]")
+    assert h.parse_ls('{"terminals": [{"id": 1}]}') and not h.parse_ls("{}")
+    with pytest.raises(screen.ScreenError):
+        h.parse_ls("not json")
+
+
+def test_master_pointer_beats_manifest_and_doctor_warns(repo):
+    init(repo, name="demo", type="research", session="OLD")
+    (repo / ".cl9/sessions").mkdir(parents=True, exist_ok=True)
+    (repo / ".cl9/sessions/master").write_text("NEW\n")
+    assert status.master_session(repo, "OLD") == "NEW"
+    assert any(f.check == "master" and f.severity == "warn" for f in doctor.run(repo))
+    (repo / ".cl9/sessions/master").write_text("../x\n")
+    assert status.master_session(repo, "OLD") == "OLD"

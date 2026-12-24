@@ -1,7 +1,7 @@
 # ADR 0006: Session status via a local shell hook
 
 **Date**: 2026-12-24
-**Status**: Accepted; not built, 2026-12-24
+**Status**: Accepted; built (hook, start pointer), 2026-12-24
 **Design**: docs/design.md §10 (federation), ADR 0005
 
 ## Context
@@ -30,8 +30,12 @@ calls), plugin JS functions (Claude-specific). Measured on this machine: `sh` < 
 - **Master session first, others as a by-product.** The hook fires for every Claude session in the
   folder, so cl9 gets an overview of all sessions (id, start, last state, end): useful for "what ran
   when", but nothing depends on it. The master session is the one cl9 tracks, restores and messages:
-  the one in `[master] session`; when a fresh master session starts in the main
-  pane (screen-manager label), cl9 updates the manifest from its `SessionStart` record. Readers
+  the one in `[master] session`. `cl9 start` launches it with `CL9_MASTER=1` after deleting
+  `.cl9/sessions/master`; on `SessionStart` with `CL9_MASTER=1` the hook writes the session id to
+  `.cl9/sessions/master` only when that file is missing (children inherit the variable, the first
+  session wins). The master is detected by `CL9_MASTER` plus this pointer, not by a screen-manager
+  label. `info` prefers the pointer; `doctor` warns when it differs from `[master] session` and
+  `doctor --fix` copies it (and the resume command) into the manifest. Readers
   (`doctor`, `global ls`, `global restore`, `global msg send`) use the master session's file.
 - `init` installs the script and merges cl9's hook entries into `settings.local.json` without
   touching other entries; `doctor` checks script version and registration; `doctor --fix` repairs.

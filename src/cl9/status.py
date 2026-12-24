@@ -86,6 +86,18 @@ def settings_text(root: Path) -> str:
     return json.dumps(merged(root), indent=2) + "\n"
 
 
+MASTER = SESSIONS / "master"  # id of the first master SessionStart since `start` (written by the hook)
+
+
+def master_session(root: Path, recorded: str) -> str:
+    """The master session id: the hook's pointer, else the manifest's."""
+    try:
+        sid = (root / MASTER).read_text().strip()
+    except OSError:
+        return recorded
+    return sid if sid and "/" not in sid and not sid.startswith(".") else recorded
+
+
 def master_state(root: Path, session: str) -> tuple[str | None, str | None]:
     """(state, since) of a session from its status file; (None, None) when unknown."""
     if not session or "/" in session:

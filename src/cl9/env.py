@@ -40,3 +40,13 @@ def project_argv(root: Path, argv: list[str]) -> list[str]:
     if (root / ".envrc").exists() and shutil.which("direnv"):
         return ["direnv", "exec", str(root), *argv]
     return list(argv)
+
+
+def hc() -> str:
+    """Herdr CLI (CL9_HC, default hc)."""
+    return os.environ.get("CL9_HC") or "hc"
+
+
+def tmux_server() -> str:
+    """tmux server socket name for `tmux -L` (CL9_TMUX); empty = the default server."""
+    return os.environ.get("CL9_TMUX") or ""

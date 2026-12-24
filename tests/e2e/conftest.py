@@ -4,6 +4,7 @@ overrides. HOME, PATH and git config are never touched."""
 from __future__ import annotations
 
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import pytest
 HERE = Path(__file__).parent
 FAKE_CLAUDE = HERE / "bin" / "fake-claude"
 FAKE_BD = HERE / "bin" / "fake-bd"
+FAKE_HC = HERE / "bin" / "fake-hc"  # always fails: no test reaches a real Herdr
 DEV_CL9 = Path(sys.executable).parent / "cl9"  # the venv's editable build of the working tree
 REAL_PATHS = [Path.home() / ".cl9", Path.home() / ".claude/skills/cl9", Path.home() / ".agents/skills/cl9"]
 CLEARED = ("TMUX", "TMUX_PANE")
@@ -54,7 +56,9 @@ class Sandbox:
         self.projects.mkdir()
         env = {k: v for k, v in os.environ.items() if k not in CLEARED and not k.startswith(CLEARED_PREFIXES)}
         env.update(CL9_HOME=str(self.cl9_home), CL9_SKILL_HOME=str(self.skill_home),
-                   CL9_CLAUDE=str(FAKE_CLAUDE), CL9_BIN=str(DEV_CL9), CL9_BD=str(FAKE_BD),
+                   CL9_CLAUDE=str(FAKE_CLAUDE), CL9_HC=str(FAKE_HC),
+                   CL9_TMUX=f"cl9-test-{secrets.token_hex(4)}",  # always the private server, never the default one
+                   CL9_BIN=str(DEV_CL9), CL9_BD=str(FAKE_BD),
                    DO_NOT_TRACK="1")  # bd's own switch: without it every bd call queues a metrics file under ~/.beads
         self.env = env
         self.bd = str(FAKE_BD)
@@ -195,7 +199,10 @@ def old_project(sandbox: Sandbox) -> Path:
 
 @pytest.fixture
 def sandbox(tmp_path):
-    return Sandbox(tmp_path)
+    sb = Sandbox(tmp_path)
+    yield sb
+    if shutil.which("tmux"):  # whatever `cl9 start` left on the private server
+        subprocess.run(["tmux", "-L", sb.env["CL9_TMUX"], "kill-server"], capture_output=True, check=False)
 
 
 @pytest.fixture
