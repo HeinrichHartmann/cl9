@@ -33,7 +33,7 @@
 
 ## 6. Lifecycle story
 
-- [ ] 6.1 `tests/e2e/test_lifecycle.py`: build a portfolio (three plain projects, playground, old project), run `cl9 doctor` on each, then `cl9 doctor --fix --yes` on each in two passes (so parents list children registered after them), then assert all are in the index with ids 1..5 and the only remaining WARN/ERROR finding is the playground's invalid wiki page (INFO findings are ignored) and own content survived (the old-project preset is the regression test for the legacy fenced section); verify `make e2e` passes and the full `make test` finishes in under 30 s
+- [x] 6.1 `tests/e2e/test_lifecycle.py`: build a portfolio (three plain projects, playground, old project), run `cl9 doctor` on each, then `cl9 doctor --fix --yes` on each in two passes (so parents list children registered after them), then assert all are in the index with ids 1..5 and the only remaining WARN/ERROR finding is the playground's invalid wiki page (INFO findings are ignored) and own content survived (the old-project preset is the regression test for the legacy fenced section); verify `make e2e` passes and the full `make test` finishes in under 30 s
 - [ ] 6.2 Document how to run and extend the harness (README "Testing" section, pointing to ADR 0007 and this spec); verify the documented commands run as written
 
 ## Workflow follow-up
