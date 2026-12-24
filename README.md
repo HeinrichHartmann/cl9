@@ -33,6 +33,7 @@ cl9 run -- <cmd> [args]                                        # run a command i
 cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # (spike) read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
+cl9 global ui [--host HOST] [--port PORT] [--no-open]         # (spike) the same UI for every indexed project, project selector on the logo
 cl9 global ls                                                  # the index as stored, removed entries marked (live view: cl9 broadcast info)
 cl9 global doctor [--fix --yes]                                 # index health; --fix tombstones stale entries (index backed up)
 ```

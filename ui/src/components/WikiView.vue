@@ -1,6 +1,6 @@
 <!-- Wiki page list (from Agent Canvas wiki.vue): filter over title, path, tags and text. -->
 <script setup>
-import { store, ui } from '../store.js'
+import { store, ui, fp, hp } from '../store.js'
 import { shown } from './wiki.js'
 </script>
 
@@ -10,7 +10,7 @@ import { shown } from './wiki.js'
   <template v-else>
     <div class="bar"><input v-model="ui.q.wiki" type="search" placeholder="Filter pages"></div>
     <div class="list">
-      <a v-for="p in shown" :key="p.slug" class="page" :href="'#/wiki/' + encodeURI(p.slug)">
+      <a v-for="p in shown" :key="p.slug" class="page" :href="hp('wiki/') + encodeURI(p.slug)">
         <div class="t">{{ p.title }}</div>
         <div class="meta">
           <span v-if="p.type" class="lbl">{{ p.type }}</span><span class="id">{{ p.rel }}</span>

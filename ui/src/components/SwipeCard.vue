@@ -1,10 +1,10 @@
 <!-- A card in a left/right swipeable sequence (tasks, wiki pages, slides). Horizontal swipes only:
      vertical movement scrolls the page as usual. The next card is rendered from memory at once. -->
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { go } from '../store.js'
 
-const props = defineProps({ prev: String, next: String, up: String, pos: String, cls: String })
+const props = defineProps({ prev: String, next: String, up: String, pos: String, cls: String, step: Number })
 const emit = defineEmits(['tap'])
 const dx = ref(0)
 let t0 = null
@@ -12,6 +12,13 @@ let t0 = null
 // The direction of the last swipe decides the entry animation of the card that replaces this one.
 const enter = ref(window.__cl9SwipeDir || '')
 window.__cl9SwipeDir = ''
+// Kept mounted across steps (slides): replay the entry animation when the step changes.
+watch(() => props.step, () => {
+  const dir = window.__cl9SwipeDir
+  window.__cl9SwipeDir = ''
+  enter.value = ''
+  if (dir) requestAnimationFrame(() => { enter.value = dir })
+})
 
 function move(to, dir) { if (!to) return; window.__cl9SwipeDir = dir; go(to) }
 function start(e) { if (e.touches.length === 1) t0 = { x: e.touches[0].clientX, y: e.touches[0].clientY, h: null } }

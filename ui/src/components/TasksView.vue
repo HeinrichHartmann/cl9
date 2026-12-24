@@ -1,6 +1,6 @@
 <!-- Tasks board (from Agent Canvas issues.vue, read-only): one column per status on a phone, four side by side on wide screens. -->
 <script setup>
-import { ago, store, ui } from '../store.js'
+import { ago, store, ui, fp, hp } from '../store.js'
 import { columns } from './tasks.js'
 </script>
 
@@ -13,7 +13,7 @@ import { columns } from './tasks.js'
       <section v-for="c in columns" :key="c.key" class="col" :class="'col-' + c.key">
         <h3 @click="ui.fold[c.key] = !ui.fold[c.key]">{{ ui.fold[c.key] ? '▸' : '▾' }} {{ c.name }} <span class="n">{{ c.items.length }}</span></h3>
         <template v-if="!ui.fold[c.key]">
-          <a v-for="i in c.items" :key="i.id" class="issue" :class="'p' + i.priority" :href="'#/tasks/' + encodeURIComponent(i.id)">
+          <a v-for="i in c.items" :key="i.id" class="issue" :class="'p' + i.priority" :href="hp('tasks/') + encodeURIComponent(i.id)">
             <div class="t">{{ i.title }}</div>
             <div class="meta">
               <span class="prio">P{{ i.priority }}</span><span>{{ i.issue_type }}</span><span class="id">{{ i.id }}</span>

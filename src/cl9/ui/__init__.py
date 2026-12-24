@@ -24,7 +24,7 @@ import yaml
 from cl9 import env
 
 if TYPE_CHECKING:
-    from cl9.ui.live import Live
+    from cl9.ui.live import Hub, Live
 
 STATIC = Path(__file__).parent / "static"
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -259,28 +259,30 @@ TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".s
          ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
 
-def make_handler(root: Path, project: str, live: Live) -> type[BaseHTTPRequestHandler]:
+def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
+    """Routes: /api/p/<id>/... for any project of the hub; in single mode also /api/... for that one."""
     class H(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:  # quiet
             pass
 
-        def _send(self, code: int, body: bytes, ctype: str) -> None:
+        def _send(self, code: int, body: bytes, ctype: str, cache: str = "no-store") -> None:
             self.send_response(code)
             self.send_header("content-type", ctype + ("; charset=utf-8" if ctype.startswith("text") else ""))
-            self.send_header("cache-control", "no-store")
+            self.send_header("cache-control", cache)
             self.end_headers()
             self.wfile.write(body)
 
         def _json(self, data: object, code: int = 200) -> None:
             self._send(code, json.dumps(data).encode(), "application/json")
 
-        def _file(self, base: Path, rel: str) -> None:
+        def _file(self, base: Path, rel: str, cache: str = "max-age=300") -> None:
+            """A file under `base`; images and hashed assets are cacheable so slide swipes never refetch."""
             p = (base / rel).resolve()
             if not p.is_relative_to(base.resolve()) or not p.is_file() or p.suffix.lower() not in TYPES:
                 return self._json({"error": "not found"}, 404)
-            self._send(200, p.read_bytes(), TYPES[p.suffix.lower()])
+            self._send(200, p.read_bytes(), TYPES[p.suffix.lower()], cache)
 
-        def _events(self) -> None:
+        def _events(self, live: Live) -> None:
             """Server-Sent Events: one frame per change; a comment every 15 s keeps proxies open."""
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
@@ -302,34 +304,51 @@ def make_handler(root: Path, project: str, live: Live) -> type[BaseHTTPRequestHa
             finally:
                 live.unsubscribe(q)
 
+        def _project(self, live: Live, rest: list[str]) -> None:
+            root = live.root
+            match rest:
+                case ["tasks"]:
+                    self._json(live.tasks())
+                case ["tasks", tid] if live.tasks_enabled:
+                    self._json(task(root, tid))
+                case ["wiki"]:
+                    self._json(live.wiki)
+                case ["wiki", *page] if page:
+                    self._json(wiki_page(root, "/".join(page)))
+                case ["slides"]:
+                    self._json(live.slides)
+                case ["slides", deck]:
+                    self._json(live.decks[deck])
+                case ["events"]:
+                    self._events(live)
+                case ["files", "slides", deck, *f] if DECK.match(deck):
+                    self._file(root / "slides" / deck, "/".join(f))
+                case ["files", "wiki", *f]:
+                    self._file(root / "wiki", "/".join(f))
+                case _:
+                    self._json({"error": "not found"}, 404)
+
         def do_GET(self) -> None:
             parts = [unquote(x) for x in urlparse(self.path).path.split("/") if x]
             try:
                 match parts:
                     case []:
-                        self._file(STATIC, "index.html")
+                        self._file(STATIC, "index.html", "no-store")
                     case ["static", *rest]:
-                        self._file(STATIC, "/".join(rest))
+                        self._file(STATIC, "/".join(rest), "max-age=31536000, immutable")
                     case ["api", "project"]:
-                        self._json({"name": project, "root": str(root)})
-                    case ["api", "tasks"]:
-                        self._json(live.tasks())
-                    case ["api", "tasks", tid]:
-                        self._json(task(root, tid))
-                    case ["api", "wiki"]:
-                        self._json(live.wiki)
-                    case ["api", "wiki", *rest] if rest:
-                        self._json(wiki_page(root, "/".join(rest)))
-                    case ["api", "slides"]:
-                        self._json(live.slides)
-                    case ["api", "slides", deck]:
-                        self._json(live.decks[deck])
-                    case ["api", "events"]:
-                        self._events()
-                    case ["files", "slides", deck, *rest] if DECK.match(deck):
-                        self._file(root / "slides" / deck, "/".join(rest))
-                    case ["files", "wiki", *rest]:
-                        self._file(root / "wiki", "/".join(rest))
+                        p = hub.projects[single] if single else None
+                        self._json({"mode": "single" if p else "global", "id": single or "", "name": p["name"] if p else "cl9"})
+                    case ["api", "projects"]:
+                        self._json(hub.listing())
+                    case ["api", "p", pid, *rest]:
+                        self._project(hub.get(pid), rest)
+                    case ["api", *rest] if single:
+                        self._project(hub.get(single), rest)
+                    case ["p", pid, "files", *rest]:
+                        self._project(hub.get(pid), ["files", *rest])
+                    case ["files", *rest] if single:
+                        self._project(hub.get(single), ["files", *rest])
                     case _:
                         self._json({"error": "not found"}, 404)
             except KeyError:
@@ -340,13 +359,23 @@ def make_handler(root: Path, project: str, live: Live) -> type[BaseHTTPRequestHa
     return H
 
 
-def serve(root: Path, project: str, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
-    """The HTTP server plus a daemon thread polling the project's sources (~1 s) for live events."""
-    from cl9.ui.live import Live
+def serve(root: Path, project: str, host: str = "127.0.0.1", port: int = 0,
+          tasks_provider: str = "beads") -> ThreadingHTTPServer:
+    """`cl9 ui`: one project. Its sources are polled (~1 s) once a client opens it."""
+    from cl9.ui.live import Hub
 
-    live = Live(root)
-    srv = ThreadingHTTPServer((host, port), make_handler(root, project, live))
+    hub = Hub([{"id": "local", "name": project, "path": str(root), "tasks_provider": tasks_provider}])
+    return _server(hub, "local", host, port)
+
+
+def serve_global(host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
+    """`cl9 global ui`: every live project in the index (never a folder scan), each loaded lazily."""
+    from cl9.ui.live import Hub, index_projects
+
+    return _server(Hub(index_projects()), None, host, port)
+
+
+def _server(hub: Hub, single: str | None, host: str, port: int) -> ThreadingHTTPServer:
+    srv = ThreadingHTTPServer((host, port), make_handler(hub, single))
     srv.daemon_threads = True
-    stop = threading.Event()
-    threading.Thread(target=live.run, args=(stop,), daemon=True).start()
     return srv

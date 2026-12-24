@@ -77,3 +77,12 @@ main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 40px); max-width: 1
 .card.dragging { transition: none; }
 .logo .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--line); margin-left: 6px; vertical-align: middle; }
 .logo .dot.on { background: var(--green); }
+.logo .caret { font-size: 10px; margin-left: 3px; }
+.picker-bg { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.45); }
+.picker { position: absolute; top: calc(env(safe-area-inset-top) + 52px); left: 8px; right: 8px; max-width: 420px; max-height: 70vh; overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.pick { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 8px; color: var(--fg); cursor: pointer; }
+.pick.on { background: #2b3040; }
+.pick .pid { font: 12px ui-monospace, Menlo, monospace; color: var(--dim); min-width: 22px; }
+.pick .pname { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick .pn { font-size: 12px; color: var(--dim); }
