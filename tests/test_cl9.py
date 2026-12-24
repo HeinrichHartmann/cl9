@@ -206,3 +206,10 @@ def test_skill_install_openspec_layout(tmp_path):
     assert skills.status(tmp_path)[0] == "ok"
     skills.install(tmp_path)
     assert skills.status(tmp_path)[0] == "ok"
+
+
+def test_bd_init_skipped_when_index_has_staged_changes(repo):
+    (repo / "x.txt").write_text("x")
+    subprocess.run(["git", "-C", str(repo), "add", "x.txt"], check=True)
+    _, acts = plan(repo, name="demo", type="research")
+    assert any(a.path == ".beads/" and a.kind == "skip" and "staged" in a.note for a in acts)
