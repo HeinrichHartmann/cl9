@@ -26,3 +26,19 @@ def test_playground_is_realistic(sandbox):
     assert "1/5 pages fail the header schema: wiki/ideas.md" in out
     listing = sandbox.run(["bd", "list"], cwd=p).stdout
     assert all(title in listing for title in ISSUES)
+
+
+def test_old_project_is_upgraded_by_doctor_fix(sandbox):
+    from conftest import OLD_BRIEF, old_project
+    p = old_project(sandbox)
+    assert sandbox.cl9("ls").stdout == ""  # unregistered
+    out = sandbox.cl9("doctor", p, check=False).stdout
+    assert "migrations pending" in out and "not registered" in out and "old cl9 section" in out
+    sandbox.cl9("doctor", p, "--fix", "--yes")
+    m = tomllib.loads((p / ".cl9/project.toml").read_text())
+    assert m["standard"] == 2 and m["uuid"] and m["id"] == 1
+    assert "old" in sandbox.cl9("ls").stdout
+    brief = (p / "AGENTS.md").read_text()
+    assert "BEGIN CL9" not in brief and ".cl9/AGENTS.md" in brief
+    assert brief.startswith(OLD_BRIEF.split("<!-- BEGIN")[0].rstrip())
+    assert "A bone." in (p / "wiki/finds.md").read_text()

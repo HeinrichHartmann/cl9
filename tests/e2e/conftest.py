@@ -121,6 +121,71 @@ def playground(sandbox: Sandbox) -> Path:
     return p
 
 
+OLD_MANIFEST = """# cl9 project manifest
+standard = 1
+name = "old"
+type = "research"
+parent = ""
+
+[master]
+harness = "claude"
+session = ""
+resume = []
+sandbox = ""
+
+[screen]
+manager = "herdr"
+space = ""
+
+[tools]
+cli = []
+
+[tasks]
+provider = "none"
+"""
+OLD_BRIEF = """# old: day-one brief
+
+Our own words about this project: we study old things.
+
+## Purpose
+Keep the lab notes.
+
+## How to work here
+Notes live in wiki/.
+
+## Rules
+Never delete a note.
+
+<!-- BEGIN CL9 v:2.0.0a1 hash:abc123 -->
+## cl9 project
+Reports to: the owner
+<!-- END CL9 -->
+"""
+
+
+def old_project(sandbox: Sandbox) -> Path:
+    """A project from the pilot: standard-1 manifest (no uuid/id), legacy fenced section, own brief,
+    existing wiki, not in the index. Written directly, not by `cl9 init`."""
+    p = sandbox.projects / "old"
+    (p / ".cl9").mkdir(parents=True)
+    sandbox.git(p, "init", "-q", "-b", "main")
+    (p / ".cl9/project.toml").write_text(OLD_MANIFEST)
+    (p / ".gitignore").write_text(".cl9/\n")
+    (p / "AGENTS.md").write_text(OLD_BRIEF)
+    (p / "CLAUDE.md").symlink_to("AGENTS.md")
+    shutil.copytree(Path(__file__).parents[2] / "src/cl9/templates/wiki", p / "wiki")
+    (p / "wiki/index.md").write_text(PAGE.format(type="index", id="index", title="old", body="Lab notes."))
+    (p / "wiki/finds.md").write_text(PAGE.format(type="topic", id="finds", title="Finds", body="A bone."))
+    sandbox.git(p, "add", "-A")
+    sandbox.git(p, "commit", "-q", "-m", "pilot state")
+    bare = sandbox.root / "upstream" / "old.git"
+    bare.parent.mkdir(exist_ok=True)
+    sandbox.run(["git", "init", "-q", "--bare", "-b", "main", bare])
+    sandbox.git(p, "remote", "add", "origin", bare)
+    sandbox.git(p, "push", "-q", "-u", "origin", "main")
+    return p
+
+
 @pytest.fixture
 def sandbox(tmp_path):
     return Sandbox(tmp_path)
