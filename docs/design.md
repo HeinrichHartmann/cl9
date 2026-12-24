@@ -213,7 +213,7 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
 
 **Step 1 (to build):**
 - Index: `init` registers, `doctor` checks, `doctor --fix` registers; pruning later.
-- Label `state = active|inactive`; `cl9 activate/deactivate`.
+- Label `status = active|inactive`; `cl9 activate/deactivate`.
 - Screen-manager adapter (Herdr first): running / start / send / status, keyed by `cl9.project` label.
 - `cl9 global restore [--dry-run]`: start the master session of every active project that is not running.
 - `cl9 global msg send|status|collect` (sender) and `cl9 msg reply|ls` (receiver, project-local):
@@ -223,9 +223,10 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
   meaning (briefings, digests are built on top).
 - Command layout: `cl9 <cmd>` is project-local; `cl9 global <cmd>` works across the index
   (`ls`, `doctor`, `run`, `restore`, `msg`).
-- Identity: numeric id from the index (never reused) + unique manifest `name`.
-- Labels (Kubernetes concept): free-form `[labels]` in the manifest; `type` and `state` are labels.
-  Selection now: positional ids/names and `-l key=value,…` (equality, AND); default all projects.
+- Identity: low integer id from the index (increasing, never reused) + unique `name` (defaults to
+  the folder; the local manifest is authoritative). doctor warns if folder, name and GitHub repo differ.
+- Labels (Kubernetes concept): free-form `[labels]` in the manifest; `type` and `status` (active/inactive) are labels.
+  Selection now: comma-separated ids and one `-l key=value`; default all projects.
   More selector forms only when needed, then with exact kubectl semantics.
 - `cl9 global run [sel] -- <cmd>`: stewardship commands inside each project's environment;
   skips projects whose master agent is working.

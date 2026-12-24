@@ -34,17 +34,21 @@ path = "/Users/hhartmann/Projects/Math"
 registered = 2026-12-24T09:21:34+01:00
 # removed = 2027-…   tombstone when the folder or manifest is gone
 ```
-- **Identity:** a numeric `id`, assigned by the index on registration, increasing, never reused
-  (tombstoned ids stay taken), plus the manifest `name`, unique across the index (checked by
-  `global doctor`), matched case-insensitively with the folder name as alias. Ids are short to type
-  (`cl9 global run 3 7 -- …`); names are what humans and agents read.
+- **Identity:**
+  - `id`: a low integer (1, 2, 3, …), assigned by the index in registration order, only ever
+    increasing, never reused (tombstoned ids stay taken). No UUIDs.
+  - `name`: defaults to the folder name at `init`; renamed by editing the manifest. **The local
+    manifest is authoritative**: renaming it locally renames the project globally. Names are unique
+    across the index (`global doctor` errors on duplicates).
+  - Consistency: folder name = project name = GitHub repo name (when there is an upstream), ideally.
+    `doctor` **warns** when they differ and suggests renaming by hand; `--fix` never renames.
 - Facts about a project stay in its manifest; the index only answers "which folders are projects".
 - `init` registers; `doctor` checks the project is registered; `doctor --fix` registers it.
 - Index-wide maintenance (`cl9 index prune`, tombstoning, rescans) is a global command and comes later.
 - Plain TOML, written atomically (write temp, rename). No database until we need queries or history.
 
 ### 2. Active / inactive, as a label
-Label `state = "active" | "inactive"` (see §6). Only active projects are restored.
+Label `status = "active" | "inactive"` (see §6). Only active projects are restored.
 `cl9 activate` / `cl9 deactivate` set it. (Last-touched time is informational, not a state.)
 
 ### 3. Screen-manager adapter
@@ -93,13 +97,15 @@ Concepts copied from Kubernetes: every project has an **id** and free-form **lab
 
 - **Labels** live in the manifest's `[labels]` table and are free-form; set them by hand (later
   `cl9 label key=value`). `type` becomes a label (suggested values: development, project, domain,
-  operations, research, publishing; not enforced). `state` (active/inactive) is a label too.
+  operations, research, publishing; not enforced). `status` (active/inactive) is a label too.
+  The live state of the master session (working/idle/blocked) is not a label; it comes from the
+  status files (ADR 0006), so labels change only when the owner changes them.
   `name` and `parent` stay top-level fields and are also matchable as labels.
 - **Selection** (what is implemented now):
-  - positional ids or names: `cl9 global ls 3 Math`;
-  - `-l key=value[,key=value…]`: equality, comma = AND.
+  - a comma-separated list of ids: `cl9 global ls 3,7,12`;
+  - one label selector: `-l key=value` (equality, a single pair), e.g. `-l type=development`.
   - Default: **all registered projects**. Commands whose meaning implies it add their own filter
-    (e.g. `restore` only starts projects with `state=active`), and say so in the plan.
+    (e.g. `restore` only starts projects with `status=active`), and say so in the plan.
 - **Growth rule:** further selector forms (`!=`, `in (…)`, `notin`, exists/`!key`, globs, field
   selectors for live status) are added only when needed, and then with exactly kubectl's syntax and
   semantics. Nothing kubectl-like with different meaning.
