@@ -44,6 +44,7 @@ class Manifest:
     screen_space: str = ""
     screen_editor: str = ""
     screen_wrap: list[str] = field(default_factory=list)
+    screen_wrap_bad: bool = False  # `screen.wrap` was not an array of strings; reported by `problems`
     tools: list[str] = field(default_factory=list)
     tasks_provider: str = "beads"
     standard: int = STANDARD
@@ -60,6 +61,8 @@ class Manifest:
             raise ManifestError(f"invalid TOML in {path}: {e}") from None
         main = data.get("master", {})
         screen = data.get("screen", {})
+        wrap = screen.get("wrap", [])
+        wrap_ok = isinstance(wrap, list) and all(isinstance(x, str) for x in wrap)
         return cls(
             name=data.get("name", ""),
             type=data.get("type", ""),
@@ -76,7 +79,8 @@ class Manifest:
             screen_manager=screen.get("manager", "herdr"),
             screen_space=screen.get("space", ""),
             screen_editor=screen.get("editor", ""),
-            screen_wrap=screen.get("wrap", []),  # kept as read; `problems` checks the types
+            screen_wrap=wrap if wrap_ok else [],
+            screen_wrap_bad=not wrap_ok,
             tools=list(data.get("tools", {}).get("cli", [])),
             tasks_provider=data.get("tasks", {}).get("provider", "beads"),
             standard=int(data.get("standard", 0)),
@@ -99,7 +103,7 @@ class Manifest:
             out.append(f"`screen.manager` must be one of {', '.join(SCREEN_MANAGERS)}")
         if not isinstance(self.screen_editor, str):
             out.append("`screen.editor` must be a string")
-        if not isinstance(self.screen_wrap, list) or not all(isinstance(x, str) for x in self.screen_wrap):
+        if self.screen_wrap_bad:
             out.append("`screen.wrap` must be an array of strings")
         if self.tasks_provider not in TASK_PROVIDERS:
             out.append(f"`tasks.provider` must be one of {', '.join(TASK_PROVIDERS)}")
@@ -113,12 +117,18 @@ class Manifest:
         return env.claude_cmd(self.main.resume)
 
     def launch_argv(self, root: Path) -> list[str]:
-        """The master's command line: wrap, then the project environment, then resume (or a fresh session)."""
+        """The master's command line: wrap, then the project environment, then resume.
+
+        For a fresh session the bare harness name is the executable (CL9_CLAUDE applies to claude).
+        """
         master = self.resume_command() if self.main.session else env.claude_cmd([self.main.harness])
         return [*self.screen_wrap, *env.project_argv(root, master)]
 
     def editor_argv(self, root: Path) -> list[str]:
-        """The editor pane's command line, in the project environment; empty when there is no editor pane."""
+        """The editor pane's command line, in the project environment; empty when there is no editor pane.
+
+        Used by `start` (not yet built).
+        """
         return env.project_argv(root, ["sh", "-c", self.screen_editor]) if self.screen_editor else []
 
     def save(self, root: Path) -> None:
@@ -144,8 +154,8 @@ class Manifest:
             f"\n[screen]\n"
             f"manager = {q(self.screen_manager)}         # {' | '.join(SCREEN_MANAGERS)}\n"
             f"space = {q(self.screen_space)}\n"
-            f"editor = {q(self.screen_editor)}             # command line for the editor pane, empty = none\n"
-            f"wrap = {arr(self.screen_wrap)}              # argv prefix for the master, e.g. [\"caffeinate\", \"-i\"]\n"
+            f"editor = {q(self.screen_editor)}  # command line for the editor pane, empty = none\n"
+            f"wrap = {arr(self.screen_wrap)}  # argv prefix for the master, e.g. [\"caffeinate\", \"-i\"]\n"
             f"\n[tools]\n"
             f"cli = {arr(self.tools)}              # must be on PATH inside the harness/sandbox\n"
             f"\n[tasks]\n"

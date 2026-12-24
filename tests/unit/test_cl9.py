@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -547,20 +548,64 @@ def test_command_tree_matches_broadcast_tables():
         assert c.help, name
 
 
+OLD_MANIFEST = """standard = 2
+uuid = "11111111-1111-1111-1111-111111111111"
+id = 1
+name = "demo"
+type = "research"
+parent = ""
+parent_uuid = ""
+
+[master]
+harness = "claude"
+session = ""
+resume = []
+sandbox = ""
+
+[screen]
+manager = "herdr"
+space = ""
+
+[tools]
+cli = []
+
+[tasks]
+provider = "beads"
+
+[labels]
+team = "x"
+"""
+
+
 def test_screen_defaults_round_trip_and_types(repo):
     m, _ = init(repo, editor="nvim .")
-    p = repo / ".cl9/project.toml"
     m.screen_wrap = ["caffeinate", "-i"]
     m.save(repo)
     m2 = Manifest.load(repo)
     assert (m2.screen_editor, m2.screen_wrap) == ("nvim .", ["caffeinate", "-i"])
-    old = p.read_text().replace('editor = "nvim ."', "").replace('wrap = ["caffeinate", "-i"]', "")
-    p.write_text("\n".join(line.split("#")[0] if line.startswith(("editor", "wrap")) else line for line in old.splitlines()))
-    m3 = Manifest.load(repo)
-    assert (m3.screen_editor, m3.screen_wrap) == ("", []) and not m3.problems()
-    p.write_text(p.read_text().replace("[screen]", '[screen]\nwrap = "caffeinate"'))
-    assert any("screen.wrap" in x for x in Manifest.load(repo).problems())
+
+
+def test_old_manifest_without_editor_and_wrap(repo):
+    init(repo)
+    p = repo / ".cl9/project.toml"
+    p.write_text(OLD_MANIFEST)
+    m = Manifest.load(repo)
+    assert (m.screen_editor, m.screen_wrap) == ("", [])
+    assert not m.problems()
+    assert not [f for f in doctor.run(repo) if "screen" in f.message]
+    m.save(repo)
+    assert Manifest.load(repo).labels == {"team": "x"}
+
+
+def test_wrong_wrap_type_is_reported_and_never_splatted(repo):
+    init(repo)
+    p = repo / ".cl9/project.toml"
+    p.write_text(re.sub(r"(?m)^wrap = .*$", 'wrap = "caffeinate"', p.read_text()))
+    m = Manifest.load(repo)
+    assert m.screen_wrap == []
+    assert any("screen.wrap" in x for x in m.problems())
     assert any("screen.wrap" in x.message for x in doctor.run(repo))
+    assert "c" not in m.launch_argv(repo)
 
 
 def test_launch_argv_scenarios(tmp_path, monkeypatch):
@@ -576,6 +621,8 @@ def test_launch_argv_scenarios(tmp_path, monkeypatch):
     assert m.launch_argv(tmp_path) == ["direnv", "exec", str(tmp_path), "/x/claude"]
     monkeypatch.setattr(env.shutil, "which", lambda name: None)
     assert m.launch_argv(tmp_path) == ["/x/claude"]
+    monkeypatch.delenv("CL9_CLAUDE")
+    assert m.launch_argv(tmp_path) == ["claude"]
     assert m.editor_argv(tmp_path) == []
     m.screen_editor = "nvim ."
     assert m.editor_argv(tmp_path) == ["sh", "-c", "nvim ."]
