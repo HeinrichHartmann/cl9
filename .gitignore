@@ -21,3 +21,4 @@ REVIEW/
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+.claude/settings.local.json
