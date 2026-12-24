@@ -10,8 +10,8 @@ v1 (the session manager) lives on the `v1` branch.
 
 | Part | Where |
 |---|---|
-| Manifest: name, type, advisory parent, main session, screen manager, tools, tasks | `.cl9/project.toml` (local state in `.cl9/local/`, gitignored) |
-| Day-one brief for the main agent | `AGENTS.md`, with `CLAUDE.md` → `AGENTS.md` |
+| Manifest: name, type, advisory parent, master session, screen manager, tools, tasks | `.cl9/project.toml` (local state in `.cl9/local/`, gitignored) |
+| Day-one brief for the master agent | `AGENTS.md`, with `CLAUDE.md` → `AGENTS.md` |
 | Tasks | beads (`.beads/`, `bd` on PATH) |
 | Knowledge | `wiki/index.md`, `wiki/schemas/page.schema.json`, markdown pages with front matter |
 | Git | observed: upstream sync, uncommitted changes, wiki committed |

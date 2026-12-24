@@ -18,7 +18,7 @@ Every file has one owner. cl9 writes only what it owns and never edits content i
 |---|---|---|
 | `.cl9/` (manifest, generated `AGENTS.md`, local) | cl9, **gitignored, never committed** | writes, validates |
 | `.cl9/local/` | the project (scratch) | creates |
-| `AGENTS.md` (body) | the project's main agent and the owner | creates once from a template, never edits |
+| `AGENTS.md` (body) | the project's master agent and the owner | creates once from a template, never edits |
 | `AGENTS.md` pointer line | **cl9** | one line pointing to `.cl9/AGENTS.md` (ADR 0003) |
 | `wiki/` layout, schema, page headers | **cl9** | scaffolds, lints, migrates (§9) |
 | `wiki/` page content | the project | never rewritten by cl9 |
@@ -177,7 +177,7 @@ structure, never the prose.
 - **Mechanical vs. judgment.** Mechanical steps (rename a field, move a folder, rewrite the
   fence) are code. Steps that need judgment (split a page, re-file tasks, rewrite a brief to
   new sections) are **migration skills**: the migration ships instructions
-  (`migrations/NNNN_<slug>.md`), `upgrade` prints them for the project's main agent, and the
+  (`migrations/NNNN_<slug>.md`), `upgrade` prints them for the project's master agent, and the
   project stays on N-1 until the agent finishes and `doctor` passes the migration's check.
 - Git is the safety net: `upgrade` refuses on a dirty tree unless `--allow-dirty`, and leaves
   its changes uncommitted for review.
@@ -210,13 +210,13 @@ cl9 owns the contract a federation relies on, and builds its first step.
 
 **Contract (standardized now):** discovery via the project index `~/.cl9/index.toml` plus
 manifests; identity and relations (`name`, `type`, advisory `parent`); read interfaces (beads,
-wiki, git, `[main]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`.
+wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`.
 
 **Step 1 (to build):**
 - Index: `init` registers, `doctor` checks, `doctor --fix` registers; pruning later.
-- `[main] state = active|inactive`; `cl9 activate/deactivate`.
+- `[master] state = active|inactive`; `cl9 activate/deactivate`.
 - Screen-manager adapter (Herdr first): running / start / send / status, keyed by `cl9.project` label.
-- `cl9 global restore [--dry-run]`: start the main session of every active project that is not running.
+- `cl9 global restore [--dry-run]`: start the master session of every active project that is not running.
 - `cl9 global msg send|status|collect` (sender) and `cl9 msg reply|ls` (receiver, project-local):
   content-agnostic fan-out. Agents reply with `cl9 msg reply <id>` into their own
   `.cl9/replies/<msg-id>.md` (fixed header); `collect` reads them in place to stdout; the only
@@ -226,5 +226,5 @@ wiki, git, `[main]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`.
   (`ls` moves there).
 - `spaces.toml` fields move into manifests (`[screen]`), then it is retired.
 
-Only main sessions are long-lived and restored; sub-agents are short-lived. Anything that changes
+Only master sessions are long-lived and restored; sub-agents are short-lived. Anything that changes
 the contract is a standard bump with a migration (§9).

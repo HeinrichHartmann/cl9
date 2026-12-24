@@ -10,7 +10,7 @@ metadata:
 ---
 
 cl9 is a project standard for agent-run workspaces. Every project is one folder with a
-`.cl9/project.toml` manifest and one main session (you, if you were told you are the main agent).
+`.cl9/project.toml` manifest and one master session (you, if you were told you are the master agent).
 The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than relying on memory.
 
 ## Day one in a project
@@ -28,7 +28,7 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 
 ## Turf: other projects
 - Your own project: yours to change.
-- Child projects (their manifest names you as `parent`): read freely; ask their main agent before changing anything.
+- Child projects (their manifest names you as `parent`): read freely; ask their master agent before changing anything.
 - Parent (your manifest's `parent`): that is who you report to. Do not edit it.
 - Siblings and unrelated projects: do not touch.
 

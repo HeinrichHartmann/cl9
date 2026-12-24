@@ -5,7 +5,7 @@
 **Design**: docs/design.md §10 (federation), ADR 0005
 
 ## Context
-The federation needs each main session's state (working, idle and waiting for input, blocked on a
+The federation needs each master session's state (working, idle and waiting for input, blocked on a
 permission prompt, ended) and its current session id. Herdr parses an OSC status sequence; tmux
 and plain terminals drop it. Environment variables cannot carry state back from a running
 process. Claude Code hooks can: they fire on lifecycle events and receive JSON on stdin
@@ -17,8 +17,9 @@ calls), plugin JS functions (Claude-specific). Measured on this machine: `sh` < 
 `python3` ~20 ms, the `cl9` CLI 30–60 ms per start.
 
 ## Decision
-- cl9 installs one small POSIX shell script, `.cl9/hooks/status.sh` (cl9-owned, generated,
-  versioned in a header comment), and registers it as a `command` hook in the project's
+- cl9 **ships** one small POSIX shell script as part of the package (`src/cl9/hooks/status.sh`,
+  versioned and tested with cl9). `init` / `doctor --fix` install it as `.cl9/hooks/status.sh`;
+  `doctor` compares it with the packaged copy; `cl9 upgrade` replaces it. It registers as a `command` hook in the project's
   **`.claude/settings.local.json`** (local, gitignored by Claude Code, never committed).
 - Events: `SessionStart` → started, `UserPromptSubmit` → working, `Stop` → idle (waiting for input),
   `Notification` → blocked (needs permission or input), `SessionEnd` → ended. No per-tool events.
@@ -26,15 +27,23 @@ calls), plugin JS functions (Claude-specific). Measured on this machine: `sh` < 
   the state changed, via temp file + rename:
   `.cl9/sessions/<session-id>.status` with one line: `<state> <event> <iso-time> <pid>`.
   Two writes per normal turn; nothing while idle.
-- The main session is the one in `[main] session`; when a fresh main session starts in the main
+- **Master session first, others as a by-product.** The hook fires for every Claude session in the
+  folder, so cl9 gets an overview of all sessions (id, start, last state, end): useful for "what ran
+  when", but nothing depends on it. The master session is the one cl9 tracks, restores and messages:
+  the one in `[master] session`; when a fresh master session starts in the main
   pane (screen-manager label), cl9 updates the manifest from its `SessionStart` record. Readers
-  (`doctor`, `global ls`, `global restore`, `global msg send`) use the main session's file.
+  (`doctor`, `global ls`, `global restore`, `global msg send`) use the master session's file.
 - `init` installs the script and merges cl9's hook entries into `settings.local.json` without
   touching other entries; `doctor` checks script version and registration; `doctor --fix` repairs.
 - Narrow, deliberate exception to "cl9 does not write harness settings": only
   `.claude/settings.local.json`, only cl9's own entries, local only.
 - Later, when cl9 ships an MCP server for messaging, the hooks may move to `mcp_tool`; the
   `.cl9/sessions/*.status` contract stays.
+
+### Vocabulary
+"Master session" / "master agent" replaces "main session" / "main agent" (2026-12-24). The manifest
+table `[main]` becomes `[master]` through the first migration (standard 1 → 2, ADR 0004), which
+also moves cl9 v1 leftovers out of `.cl9/`.
 
 ## Consequences
 + Screen-manager independent: Herdr, tmux and no manager read the same files; tests write them

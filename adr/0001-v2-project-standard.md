@@ -19,7 +19,7 @@ root (`CLAUDE_CONFIG_DIR`). In practice this did not work:
   manager's agent status, remote sessions.
 
 Meanwhile the setup that actually worked was plain: stock harness, started by the user
-or the screen manager (Herdr), one long-running main session per project, resumed by
+or the screen manager (Herdr), one long-running master session per project, resumed by
 its own resume command.
 
 **Decision in one line:** cl9 v2 standardizes **project setup and layout** so a
@@ -31,7 +31,7 @@ agent sessions. Containment comes from **sandboxing**, not config isolation.
 | Entity | What it is | cl9's role |
 |---|---|---|
 | **Project** | A folder with a manifest: name, type, parent | Defines, scaffolds, lints |
-| **Main session** | The project's one long-running lead agent: harness + session id + resume command | Records it; never spawns or owns it |
+| **Master session** | The project's one long-running lead agent: harness + session id + resume command | Records it; never spawns or owns it |
 | **Screen manager** | The I/O environment around a harness: read the screen, read the conversation, send input. Herdr today; tmux or a cloud equivalent later. Optional. | Abstract interface; Herdr is the first implementation |
 | **Harness** | The agent program: stock Claude Code, OpenCode, ... Optionally wrapped in a **sandbox** (nono); a nono profile *is* the harness's sandbox profile | Declares which harness and sandbox profile; does not configure the harness |
 | **Tools** | Command-line tools the project needs on PATH (via direnv / shell profile) | Declares and checks availability; does **not** install or inject. The sandbox must allow them. (Symlink farms / Nix: option space, not decided.) |
@@ -39,13 +39,13 @@ agent sessions. Containment comes from **sandboxing**, not config isolation.
 | **Secrets / auth** | Inherited from the harness | None for now |
 | **Tasks** | Beads (`.beads/`), `bd` available. Provider interface for later alternatives | Ensures present and working |
 | **Wiki** | Always present: `wiki/schema.md` defines required header fields; markdown files in nested folders; `[[page]]` links optional | Scaffolds, lints headers |
-| **Brief** | `AGENTS.md`: day-one onboarding for the main agent role ("you are joining today") | Scaffolds, lints presence/sections |
+| **Brief** | `AGENTS.md`: day-one onboarding for the master agent role ("you are joining today") | Scaffolds, lints presence/sections |
 | **Git** | A concept cl9 knows: is it a repo, is it in sync with upstream, is the wiki checked in | Reports; does not enforce |
 
 Every session, main or not, has at least: **a harness and a folder where it lives**.
 
 ### Vocabulary
-- **main session / main agent** (not "master").
+- **master session / master agent** (not "master").
 - **screen manager** for Herdr/tmux/screen (avoids clashing with "session").
 
 ## Project manifest
@@ -84,7 +84,7 @@ Local, uncommitted state (current screen ids, last doctor run) goes in `.cl9/loc
 | `cl9 init [path] [--type T]` | Scaffold or upgrade a project to the standard: manifest, `AGENTS.md`, `wiki/schema.md`, `.beads/`, `.gitignore` entries. Never overwrites existing content without `--force`. |
 | `cl9 doctor [path]` / `cl9 lint` | Check compliance and report: manifest valid, brief present, wiki schema + headers, beads initialized, declared tools on PATH (inside sandbox if declared), git sync state, wiki committed. Exit non-zero on violations. |
 | `cl9 ls` | List federation projects: name, type, parent, main harness, compliance, git state. |
-| `cl9 resume [project]` | Print (not run) the main session's resume command, for a screen manager or user to execute. |
+| `cl9 resume [project]` | Print (not run) the master session's resume command, for a screen manager or user to execute. |
 
 Explicitly **removed** from v1: `agent spawn/continue/fork`, profiles, mounts,
 isolation modes, session DB, environment templates with Nix.
@@ -95,8 +95,8 @@ isolation modes, session DB, environment templates with Nix.
   and `ls`; `~/Projects/spaces.toml` becomes derived output, then goes away.
 - Board-meeting briefings are generated from each project's manifest, beads, wiki and git
   facts. `doctor` compliance is what makes them reliable.
-- A guardian agent (one main session over all projects) uses `ls`, `doctor` and the
-  screen manager interface to brief and coordinate main agents.
+- A guardian agent (one master session over all projects) uses `ls`, `doctor` and the
+  screen manager interface to brief and coordinate master agents.
 
 ## Python model
 
@@ -115,7 +115,7 @@ class TaskProvider(Protocol):         # BeadsProvider first
 class Wiki:           root, schema, pages(), validate()
 class Brief:          path (AGENTS.md), validate()
 class GitState:       is_repo, ahead, behind, dirty, tracked(path)
-class Federation:     projects(), get(name)          # backs `ls` and the main session
+class Federation:     projects(), get(name)          # backs `ls` and the master session
 class Check / Finding                                  # `doctor` = list of Checks -> Findings
 ```
 
@@ -148,7 +148,7 @@ page schema and checks the wiki is committed.
 
 | Direction | Meaning |
 |---|---|
-| **Down** (parent → child) | Supervisory: the parent may *read* the child's brief, tasks, wiki and git state, but *asks the child's main agent* instead of acting in its turf. |
+| **Down** (parent → child) | Supervisory: the parent may *read* the child's brief, tasks, wiki and git state, but *asks the child's master agent* instead of acting in its turf. |
 | **Up** (child → parent) | The child knows who it reports to and the parent's goals, and can *request* things from the parent. It does not get blanket read access to the parent; needed context is handed down explicitly. |
 | **Sideways** | No direct access; go through the common parent. |
 
