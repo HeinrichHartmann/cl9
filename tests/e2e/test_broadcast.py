@@ -71,6 +71,18 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
     assert "2 (manifest missing)| skipped: manifest missing" in r.stdout
 
 
+def test_activate_selects_by_label(sandbox):
+    portfolio(sandbox)
+    sandbox.cl9("broadcast", "--yes", "1,2", "activate")
+    out = json.loads(sandbox.cl9("broadcast", "-l", "status=active", "--json", "info").stdout)
+    assert [e["id"] for e in out] == [1, 2]
+    sandbox.cl9("broadcast", "--yes", "2", "deactivate")
+    out = json.loads(sandbox.cl9("broadcast", "-l", "status=active", "--json", "info").stdout)
+    assert [e["id"] for e in out] == [1]
+    sandbox.cl9("broadcast", "--yes", "2", "deactivate")
+    out = json.loads(sandbox.cl9("broadcast", "-l", "status=active", "--json", "info").stdout)
+    assert [e["id"] for e in out] == [1]
+
 def test_info_shows_screen_launch_argv(sandbox):
     p = sandbox.project("wrapped", envrc=True)
     f = p / ".cl9/project.toml"

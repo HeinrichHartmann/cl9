@@ -162,6 +162,6 @@ Index pruning, a web UI over sessions and states, hibernation of side sessions,
 cross-project task routing, MCP transport.
 
 ## Implementation status (2026-12-24)
-- **Built (§1, §4, §6, §7 partly):** index `$CL9_HOME/index.toml` with uuid/id/path; parent links with `parent_uuid`; `doctor` unregistered/moved/copied; manifest `[labels]`; `cl9 info`, `cl9 run`, `cl9 broadcast` (ids, `-l key=value`, confirmation for changing commands, `--keep-going`, `--json`; options before ids), `cl9 global ls`. OpenSpec: `project-index`, `broadcast`, `project-labels`.
+- **Built (§1, §4, §6, §7 partly):** index `$CL9_HOME/index.toml` with uuid/id/path; parent links with `parent_uuid`; `doctor` unregistered/moved/copied; manifest `[labels]`; `cl9 info`, `cl9 run`, `cl9 broadcast` (ids, `-l key=value`, confirmation for changing commands, `--keep-going`, `--json`; options before ids), `cl9 global ls`; §2 `cl9 activate`/`deactivate` (set the `status` label). OpenSpec: `project-index`, `broadcast`, `project-labels`.
 - **Planned:** `[screen]` fields and retiring spaces.toml (OpenSpec change `add-screen-config`).
-- **Not built:** §2 `activate`/`deactivate`, §3 screen-manager adapters, `cl9 start`, §5 `send`/`msg`, `cl9 global doctor` / `prune`, `cl9 label`.
+- **Not built:** §3 screen-manager adapters, `cl9 start`, §5 `send`/`msg`, `cl9 global doctor` / `prune`, `cl9 label`.
