@@ -11,7 +11,7 @@
 
 ## 2. Test layout
 
-- [ ] 2.1 Move existing tests to `tests/unit/` and switch them from `HOME`/`CL9_ROOT` to the cl9 overrides, register the `e2e` marker in `pyproject.toml`, add `make e2e`; verify `make test` still passes all unit tests and `make e2e` selects nothing yet
+- [x] 2.1 Move existing tests to `tests/unit/` and switch them from `HOME`/`CL9_ROOT` to the cl9 overrides, register the `e2e` marker in `pyproject.toml`, add `make e2e`; verify `make test` still passes all unit tests and `make e2e` selects nothing yet
 
 ## 3. Sandbox and portfolio builder
 

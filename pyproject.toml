@@ -26,3 +26,4 @@ packages = ["src/cl9"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["e2e: end-to-end tests (real cl9 subprocesses, sandboxed; select with -m e2e)"]
