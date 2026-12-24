@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-broadcast. Update Purpose after archive.
+Running one cl9 command across many projects: selecting targets from the index, confirming changing commands, executing per project, reporting, and aggregating JSON. The only cross-project code path (ADR 0005).
 
 ## Requirements
 

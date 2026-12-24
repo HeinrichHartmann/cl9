@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-broadcast. Update Purpose after archive.
+Per-project facts and commands that broadcast builds on: manifest labels, `info`, `run`, `doctor --json`, and `global ls` for the index as stored.
 
 ## Requirements
 
