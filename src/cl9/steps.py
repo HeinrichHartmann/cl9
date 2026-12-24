@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from . import beads, index, projects, section, templates
+from . import beads, index, projects, section, status, templates
 from .actions import Action
 from .gitstate import GitState, git
 from .manifest import LOCAL_DIR, MANIFEST, Manifest
@@ -20,7 +20,7 @@ from .manifest import LOCAL_DIR, MANIFEST, Manifest
 CL9_DIR = Path(".cl9")
 
 Step = Callable[[Path, Manifest], list[Action]]
-GITIGNORE_LINE = ".cl9/"  # all cl9 state is local to this machine
+GITIGNORE_LINES = (".cl9/", str(status.SETTINGS))  # all cl9 state, and the machine-local hook registration
 
 
 def _real(p: Path) -> bool:
@@ -82,14 +82,39 @@ def local_dir(root: Path, m: Manifest) -> list[Action]:
 def gitignore(root: Path, m: Manifest) -> list[Action]:
     gi = root / ".gitignore"
     lines = gi.read_text().splitlines() if gi.exists() else []
-    if GITIGNORE_LINE in lines:
+    missing = [ln for ln in GITIGNORE_LINES if ln not in lines]
+    if not missing:
         return []
 
     def apply() -> None:
         text = gi.read_text() if gi.exists() else ""
-        gi.write_text(text + ("" if not text or text.endswith("\n") else "\n") + GITIGNORE_LINE + "\n")
+        gi.write_text(text + ("" if not text or text.endswith("\n") else "\n") + "".join(f"{ln}\n" for ln in missing))
 
-    return [Action("append" if gi.exists() else "create", ".gitignore", GITIGNORE_LINE, apply)]
+    return [Action("append" if gi.exists() else "create", ".gitignore", ", ".join(missing), apply)]
+
+
+def status_hook(root: Path, m: Manifest) -> list[Action]:
+    """Install .cl9/hooks/status.sh and register it in .claude/settings.local.json (ADR 0006).
+    Raises SettingsError before anything is written when the settings file cannot be merged into."""
+    out: list[Action] = []
+    script = root / status.SCRIPT
+    if status.script_problem(root):
+        def install() -> None:
+            script.parent.mkdir(parents=True, exist_ok=True)
+            script.write_text(status.packaged())
+
+        out.append(Action("rewrite" if script.exists() else "create", str(status.SCRIPT), "packaged status hook",
+                          install))
+    if status.settings_problem(root):
+        settings = root / status.SETTINGS
+
+        def register() -> None:
+            settings.parent.mkdir(parents=True, exist_ok=True)
+            settings.write_text(status.settings_text(root))
+
+        out.append(Action("rewrite" if settings.exists() else "create", str(status.SETTINGS),
+                          "register the status hook", register))
+    return out
 
 
 def brief_files(root: Path, m: Manifest) -> list[Action]:
@@ -219,8 +244,8 @@ def beads_hooks(root: Path, m: Manifest) -> list[Action]:
     return out
 
 
-INIT_STEPS: list[Step] = [local_dir, gitignore, brief_files, cl9_brief, pointer, wiki, beads_store]
-FIX_STEPS: list[Step] = [identity, local_dir, gitignore, brief_move, brief_files, legacy_section, cl9_brief, pointer,
+INIT_STEPS: list[Step] = [local_dir, gitignore, status_hook, brief_files, cl9_brief, pointer, wiki, beads_store]
+FIX_STEPS: list[Step] = [identity, local_dir, gitignore, status_hook, brief_move, brief_files, legacy_section, cl9_brief, pointer,
                          wiki, beads_store, beads_hooks]
 
 

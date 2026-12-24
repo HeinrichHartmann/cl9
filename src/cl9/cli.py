@@ -10,7 +10,7 @@ from pathlib import Path
 
 import click
 
-from . import __version__, doctor, env, migrations, projects, skills, steps
+from . import __version__, doctor, env, migrations, projects, skills, status, steps
 from . import init as init_mod
 from .actions import Action, execute
 from .broadcast import broadcast
@@ -76,7 +76,7 @@ def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, se
         _, acts = init_mod.plan(root, name=name or path.name, type=ptype, parent=parent, harness=harness,
                                 session=session, resume_args=resume_args, tasks_provider=tasks_provider,
                                 screen_manager=screen_manager, editor=editor)
-    except init_mod.AlreadyInitialised as e:
+    except (init_mod.AlreadyInitialised, status.SettingsError) as e:
         raise click.ClickException(str(e)) from None
     click.echo(str(root))
     _print_plan(acts)
@@ -138,7 +138,11 @@ def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool, as
             _apply(root, acts)
             migrated = bool(acts)
             m = Manifest.load(root)
-        acts = steps.plan(root, m, steps.FIX_STEPS)
+        try:
+            acts = steps.plan(root, m, steps.FIX_STEPS)
+        except status.SettingsError as e:
+            click.echo(click.style(f"failed: {e}", fg="red"))
+            sys.exit(1)
         if not acts:
             click.echo("nothing to fix")
         else:
@@ -188,15 +192,17 @@ def skill_status() -> None:
 def info(as_json: bool) -> None:
     """Show this project: id, name, type, labels, standard, path; --json adds the screen config and launch argv."""
     root, m = _require_root()
+    state, since = status.master_state(root, m.main.session)
     if as_json:
         click.echo(json.dumps({"id": m.id, "name": m.name, "type": m.type, "labels": m.selector_labels(),
                                "standard": m.standard, "path": str(root),
                                "screen": {"manager": m.screen_manager, "space": m.screen_space,
                                           "editor": m.screen_editor, "wrap": m.screen_wrap,
-                                          "launch": m.launch_argv(root)}}))
+                                          "launch": m.launch_argv(root)},
+                               "master": {"session": m.main.session or None, "state": state, "since": since}}))
         return
     labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
-    click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  {root}")
+    click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  master {state or '-'}  {root}")
 
 
 def _set_status(value: str) -> None:

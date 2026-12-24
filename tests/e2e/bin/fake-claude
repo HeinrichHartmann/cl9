@@ -5,6 +5,7 @@
 #
 # Hooks are read from ./.claude/settings.local.json in the fixed shape cl9 writes (ADR 0006,
 # pretty-printed JSON, one key per line): "<Event>": [ { "hooks": [ { "command": "<cmd>" } ] } ].
+# The command is JSON-unescaped (\" -> ", \\ -> \) like Claude does after parsing.
 # Switches: FAKE_CLAUDE_DELAY=<seconds> (slow turn), FAKE_CLAUDE_TRUST=1 (trust prompt at start),
 # FAKE_CLAUDE_BLOCK=1 (permission block in each turn).
 # A prompt saying "reply with `cl9 msg reply <id>`" runs that command (via ${CL9_BIN:-cl9}) with a
@@ -23,7 +24,7 @@ settings=".claude/settings.local.json"
 
 fire() {
   [ -f "$settings" ] || return 0
-  sed -n "/\"$1\"/,/\]/s/.*\"command\" *: *\"\(.*\)\".*/\1/p" "$settings" | while IFS= read -r cmd; do
+  sed -n "/\"$1\"/,/\]/s/.*\"command\" *: *\"\(.*\)\".*/\1/p" "$settings" | sed 's/\\\(.\)/\1/g' | while IFS= read -r cmd; do
     printf '{"session_id":"%s","hook_event_name":"%s","cwd":"%s"}\n' "$session" "$1" "$PWD" | sh -c "$cmd" >/dev/null 2>&1
   done
   return 0
