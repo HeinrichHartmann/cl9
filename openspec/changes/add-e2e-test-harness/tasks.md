@@ -2,27 +2,27 @@
 
 ## 1. Global state and project index
 
-- [ ] 1.1 Add one helper for the global state directory (`$CL9_HOME`, default `~/.cl9`); verify with a unit test for default and override
+- [ ] 1.1 Overrides module: `CL9_HOME` (default `~/.cl9`), `CL9_SKILL_HOME` (default `HOME`, used by `skills.py`), `CL9_CLAUDE` (default `claude`, used wherever cl9 builds a Claude command); verify unit tests for defaults and overrides, and that `cl9 skill install` with `CL9_SKILL_HOME` set writes nothing under the real `~/.agents`/`~/.claude`
 - [ ] 1.2 Index module: `index.toml` with `next_id` and `[[project]] id, path, registered`, atomic writes with a lock; verify unit tests for ids 1..N, re-registration keeps the id, removed ids are not reused, two concurrent registrations get different ids
 - [ ] 1.3 `cl9 init` registers the project; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and children from the index only; `doctor` reports an unregistered project; remove `CL9_ROOT` and all folder scans; verify unit tests (child in an unrelated folder is listed by its parent; unregistered folder is invisible) and that `CL9_ROOT` no longer appears in src/
 - [ ] 1.4 Update `docs/design.md` §10 and ADR 0005: no projects root, the index is the only source, no backward compatibility; verify by grep that no doc mentions `CL9_ROOT` or folder scanning
 
 ## 2. Test layout
 
-- [ ] 2.1 Move existing tests to `tests/unit/`, register the `e2e` marker in `pyproject.toml`, add `make e2e`; verify `make test` still passes all unit tests and `make e2e` selects nothing yet
+- [ ] 2.1 Move existing tests to `tests/unit/` and switch them from `HOME`/`CL9_ROOT` to the cl9 overrides, register the `e2e` marker in `pyproject.toml`, add `make e2e`; verify `make test` still passes all unit tests and `make e2e` selects nothing yet
 
 ## 3. Sandbox and portfolio builder
 
-- [ ] 3.1 Sandbox fixture: temp `HOME` and `CL9_HOME`, `GIT_CONFIG_GLOBAL` sandbox identity, minimal `PATH` (sandbox `bin/` with fake `claude` + symlinked tools + the venv's `cl9` binary, no `uv run`), `TMUX*`/`CLAUDE_*`/`HERDR_*` removed, helper to run `cl9` as a subprocess; verify: no subprocess env contains the real `HOME`/`CL9_HOME`, `command -v claude` is the fake and no other is reachable, and `find ~/.cl9 ~/.claude ~/.agents -newer <marker>` is empty after the suite
+- [ ] 3.1 Sandbox fixture: temp `CL9_HOME` and `CL9_SKILL_HOME`, `CL9_CLAUDE` = the fake, `TMUX*`/`CLAUDE_*`/`HERDR_*` removed, `HOME`/`PATH`/git config untouched, helper running the venv's `cl9` binary as a subprocess; verify: every subprocess env has the sandbox overrides, a `pgrep -x claude` guard sees no new real Claude, and `find ~/.cl9 ~/.claude ~/.agents -newer <marker>` is empty after the suite
 - [ ] 3.2 Portfolio builder: `project(name, type, parent, upstream, envrc)` creating git repo, initial commit, optional bare `origin`, then `cl9 init`; verify a three-project test (one parent link, one upstream that accepts a push)
 - [ ] 3.3 Playground preset: wiki pages (valid and one invalid header), loose files, real `bd` with seeded issues; skip without `bd`; verify `cl9 doctor` flags the invalid page and `bd list` shows the issues
 - [ ] 3.4 Old-project preset: v1 leftovers in `.cl9/`, legacy fenced section in `AGENTS.md`, own brief text; verify `cl9 doctor` reports it and `cl9 doctor --fix --yes` cleans it while the brief text survives
 
 ## 4. Fake Claude
 
-- [ ] 4.1 `tests/e2e/bin/claude` (POSIX sh): `--resume <id>` or new id, banner, input loop, TERM/HUP → `SessionEnd`; verify start time < 1 s and the banner shows the resumed id
+- [ ] 4.1 `tests/e2e/bin/fake-claude` (POSIX sh): `--resume <id>` or new id, banner, input loop, TERM/HUP → `SessionEnd`; verify start time < 1 s and the banner shows the resumed id
 - [ ] 4.2 Hook events: read hook commands from the project's `.claude/settings.local.json` and run them with Claude-shaped JSON for SessionStart / UserPromptSubmit / Stop / Notification / SessionEnd, skip silently without hooks; verify with a stub hook registered in `settings.local.json` that records the event order
-- [ ] 4.3 Message reply: detect "reply with `cl9 msg reply <id>`" and run `cl9 msg reply <id>` with a canned reply on stdin; verify against a stub `cl9` in the sandbox `bin/` that records the call and its stdin (the msg change adds the real check)
+- [ ] 4.3 Message reply: detect "reply with `cl9 msg reply <id>`" and run `cl9 msg reply <id>` with a canned reply on stdin; verify against a stub `cl9` (the fake calls `${CL9_BIN:-cl9}`) that records the call and its stdin (the msg change adds the real check)
 - [ ] 4.4 Switches `FAKE_CLAUDE_DELAY`, `FAKE_CLAUDE_TRUST`, `FAKE_CLAUDE_BLOCK`; verify the trust prompt fires `Notification` and blocks input until answered, and the permission block fires `UserPromptSubmit` then `Notification` with no `Stop` until released
 
 ## 5. Private tmux

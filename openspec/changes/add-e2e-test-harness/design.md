@@ -24,16 +24,16 @@ owner's machine. Testing philosophy: ADR 0007.
 **Subprocess, not CliRunner, for e2e.** E2e tests call `cl9` as a process with a constructed
 environment. This catches entry-point, environment and `direnv`-style issues CliRunner hides. Unit
 tests keep CliRunner. Alternative: CliRunner everywhere, faster but misses the wiring bugs we care
-about. Details that keep it fast and correct with a redirected `HOME`:
-- call the venv's `cl9` binary directly (next to `sys.executable`), never `uv run` (a temp `HOME`
-  loses uv's cache); set `UV_CACHE_DIR` only if uv is ever invoked;
-- `GIT_CONFIG_GLOBAL` points to a sandbox gitconfig with `user.name`/`user.email`, so the builder's
-  commits and `bd init`'s auto-commit work;
-- minimal `PATH`: sandbox `bin/` with the fake `claude` and symlinks to git, bd, tmux, sh, sed, the
-  coreutils used, direnv if present, and the venv's `cl9`; not prepended to the real `PATH`;
-- `TMUX`, `TMUX_PANE`, `CLAUDE_*`, `HERDR_*` removed from the environment.
+about. Isolation uses only cl9's own overrides; `HOME`, `PATH` and git config stay untouched
+(redirecting `HOME` breaks uv's cache, git identity and other tools):
+- `CL9_HOME` and `CL9_SKILL_HOME` point to per-test temp folders; `CL9_CLAUDE` to the fake;
+- cl9 is called as the venv's binary (next to `sys.executable`), which is fast and works with the
+  owner's normal uv setup;
+- `TMUX`, `TMUX_PANE`, `CLAUDE_*`, `HERDR_*` are removed from the environment;
+- a guard fixture snapshots `pgrep -x claude` before and after each test and fails on new processes,
+  and `find ~/.cl9 ~/.claude ~/.agents -newer <marker>` must be empty after the suite.
 
-**Fake Claude as a POSIX `sh` script in `tests/e2e/bin/claude`.** Starts in milliseconds, no
+**Fake Claude as a POSIX `sh` script in `tests/e2e/bin/fake-claude`, selected via `CL9_CLAUDE`.** Starts in milliseconds, no
 interpreter dependency, readable. Session id: `--resume <id>` or a generated id
 (`date +%s` + `$$`). It reads its hook commands from the project's `.claude/settings.local.json` (the fixed shape
 cl9 writes, ADR 0006; extracted with `sed`, no jq) and pipes
@@ -55,8 +55,11 @@ commit, optional bare repo as `origin`, then runs `cl9 init` as a subprocess. Pl
 project are named presets built on it. Real `bd` is used for the playground issues
 (`bd create … --json`); the builder skips the test if `bd` is missing.
 
-**`CL9_HOME` and the index.** One function returns the global state directory; nothing else reads
-the env var. The index (`index.toml`: `next_id` + `[[project]] id, path, registered`) is read and
+**Overrides in one module.** One module reads `CL9_HOME`, `CL9_SKILL_HOME` and `CL9_CLAUDE`;
+nothing else reads them. `skills.py` takes its base from `CL9_SKILL_HOME`; every place that builds a
+Claude command line (resume commands, later `start`) substitutes `CL9_CLAUDE` for `claude`.
+
+**`CL9_HOME` and the index.** The index (`index.toml`: `next_id` + `[[project]] id, path, registered`) is read and
 written by one module, atomically (temp file + rename, guarded by a lock file for concurrent
 `init`). `init` registers; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and
 children from the index only. `CL9_ROOT` and folder scans are removed; no backward compatibility:

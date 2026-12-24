@@ -10,8 +10,7 @@ and that cl9 assumes no common root folder for projects.
 ### Requirement: Global state lives in CL9_HOME
 cl9 SHALL keep its own state that belongs to no single project (the project index and future global
 files) under one directory: `$CL9_HOME` when set, otherwise `~/.cl9`, and MUST NOT write its own
-global state anywhere else. Skill installs under `HOME` (`~/.agents/skills`, `~/.claude/skills`)
-are the one exception, because harnesses read them there.
+global state anywhere else. Skill installs are separate (next requirement).
 
 #### Scenario: Default location
 - **WHEN** `CL9_HOME` is unset and cl9 writes global state
@@ -33,3 +32,27 @@ wherever it is. The `CL9_ROOT` environment variable SHALL have no effect.
 #### Scenario: CL9_ROOT is ignored
 - **WHEN** `CL9_ROOT` is set and a cl9 command runs
 - **THEN** its behaviour is the same as without `CL9_ROOT`
+
+### Requirement: Skill installs follow CL9_SKILL_HOME
+cl9 SHALL install its skill under `$CL9_SKILL_HOME/.agents/skills` with the link in
+`$CL9_SKILL_HOME/.claude/skills`, where `CL9_SKILL_HOME` defaults to `HOME`.
+
+#### Scenario: Overridden skill location
+- **WHEN** `CL9_SKILL_HOME` is set and `cl9 skill install` runs
+- **THEN** the skill and its link are created under that directory and nothing under the real `~/.agents` or `~/.claude`
+
+### Requirement: The Claude executable is configurable
+Wherever cl9 starts Claude (for example a master session's resume command), it SHALL run
+`$CL9_CLAUDE` in place of `claude` when that variable is set.
+
+#### Scenario: Fake in place of Claude
+- **WHEN** `CL9_CLAUDE` points to another executable and cl9 starts a master session
+- **THEN** that executable runs with the same arguments, and `claude` is not started
+
+### Requirement: cl9 never relies on HOME being redirected
+cl9's isolation SHALL come only from its own overrides; it MUST NOT require changing `HOME`, `PATH`
+or git configuration to run against a separate state.
+
+#### Scenario: Normal environment, separate state
+- **WHEN** a command runs with only `CL9_HOME`, `CL9_SKILL_HOME` and `CL9_CLAUDE` set to sandbox values
+- **THEN** it reads and writes only sandbox cl9 state, and uv, git and other tools behave as usual

@@ -12,22 +12,26 @@ without spawning real Claude sessions.
 
 ## What Changes
 
-- **New:** `CL9_HOME` environment variable relocates cl9's own global state (default `~/.cl9`), so
-  a test (or a second setup) runs against an isolated index. Skill installs under `HOME`
-  (`~/.agents/skills`, `~/.claude/skills`) are the one exception.
+- **New: cl9-specific overrides, never `HOME`.** Redirecting `HOME` breaks uv (cache), git
+  (identity) and other tools, so cl9 offers its own switches and tests use only those:
+  - `CL9_HOME`: cl9's own global state (default `~/.cl9`);
+  - `CL9_SKILL_HOME`: the base under which skills are installed (`.agents/skills`,
+    `.claude/skills`; default `HOME`);
+  - `CL9_CLAUDE`: the executable cl9 runs wherever it would start `claude` (default `claude`).
 - **New:** the project index `$CL9_HOME/index.toml` (ADR 0005), minimal: `cl9 init` registers the
   project with the next low-integer id; ids are never reused. cl9 assumes the index exists: "all
   projects" and a project's children come from the index only.
 - **BREAKING (pre-release), no backward compatibility:** remove `CL9_ROOT` and every folder scan.
   Existing projects are registered by hand once (re-running `cl9 init`).
 - **New:** a pytest end-to-end harness under `tests/e2e/`:
-  - sandbox fixture: temp folder as `HOME` and `CL9_HOME`, sandbox git identity, minimal `PATH`,
-    inherited `TMUX*`/`CLAUDE_*`/`HERDR_*` variables cleared;
+  - sandbox fixture: temp folders for `CL9_HOME` and `CL9_SKILL_HOME`, `CL9_CLAUDE` pointing at the
+    fake, inherited `TMUX*`/`CLAUDE_*`/`HERDR_*` variables cleared; `HOME`, `PATH` and git config
+    are left alone;
   - portfolio builder: declaratively creates projects (git repo, optional bare upstream, optional
     `.envrc`, parent links), including one realistic "playground" project (wiki pages with valid
     and invalid headers, loose files, real beads issues) and one "old" project (v1 leftovers,
     legacy fenced section) for upgrade tests;
-  - fake Claude: a fast POSIX shell script on `PATH` as `claude` that mimics the behaviour cl9 relies
+  - fake Claude: a fast POSIX shell script, selected via `CL9_CLAUDE`, that mimics the behaviour cl9 relies
     on (session ids, `--resume`, hook events, reacting to messages, simulated trust prompt /
     permission block / slow turn);
   - private headless tmux server as the screen manager under test (`tmux -L cl9-test-<random>`),
@@ -41,8 +45,8 @@ without spawning real Claude sessions.
 ## Capabilities
 
 ### New Capabilities
-- `global-state`: where cl9 keeps its own global state (`CL9_HOME`, default `~/.cl9`), and that cl9
-  assumes no projects root.
+- `global-state`: where cl9 keeps its own global state, the cl9-specific overrides (`CL9_HOME`,
+  `CL9_SKILL_HOME`, `CL9_CLAUDE`), and that cl9 assumes no projects root.
 - `project-index`: the index of known projects (low-integer ids, registration by `init`), the only
   source for "all projects" and for a project's children.
 - `e2e-harness`: the end-to-end test harness contract: isolation, portfolio builder, fake Claude,

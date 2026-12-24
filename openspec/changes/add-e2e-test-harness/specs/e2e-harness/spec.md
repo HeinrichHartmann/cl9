@@ -8,26 +8,26 @@ portfolios, with a fake Claude in a private tmux server, never touching the owne
 ## ADDED Requirements
 
 ### Requirement: Tests are isolated from the owner's machine state
-Every end-to-end test SHALL run with `HOME` and `CL9_HOME` pointing into a fresh temporary folder,
-a sandbox git identity, and inherited `TMUX`, `TMUX_PANE`, `CLAUDE_*` and `HERDR_*` variables
-removed. It MUST NOT read or write the owner's real `~/.cl9`, `~/.claude`, `~/.agents` or the
-projects in the owner's real index.
+Every end-to-end test SHALL set `CL9_HOME` and `CL9_SKILL_HOME` to fresh temporary folders,
+`CL9_CLAUDE` to the fake, and remove inherited `TMUX`, `TMUX_PANE`, `CLAUDE_*` and `HERDR_*`
+variables. It SHALL leave `HOME`, `PATH` and git configuration unchanged, and MUST NOT write the
+owner's real `~/.cl9`, `~/.claude`, `~/.agents` or projects in the owner's real index.
 
 #### Scenario: Real state untouched
 - **WHEN** the end-to-end suite runs
 - **THEN** no file under the real `~/.cl9`, `~/.claude` or `~/.agents` is created or changed
 
-#### Scenario: No real paths in subprocesses
-- **WHEN** the harness starts any subprocess
-- **THEN** its environment contains neither the real `HOME` nor the real `CL9_HOME`, and no `TMUX`, `TMUX_PANE`, `CLAUDE_*` or `HERDR_*` variable
+#### Scenario: Sandbox overrides in every subprocess
+- **WHEN** the harness starts any cl9 subprocess
+- **THEN** its environment has sandbox values for `CL9_HOME`, `CL9_SKILL_HOME` and `CL9_CLAUDE`, and no `TMUX`, `TMUX_PANE`, `CLAUDE_*` or `HERDR_*` variable
 
-### Requirement: Only the fake Claude is reachable
-Subprocesses SHALL get a minimal `PATH`: a sandbox `bin` directory holding the fake `claude` and
-links to the tools the tests need, not the owner's `PATH`.
+### Requirement: Real Claude is never started
+The harness SHALL make cl9 start the fake through `CL9_CLAUDE`, and SHALL fail a test if any real
+`claude` process is started during it.
 
-#### Scenario: claude resolves to the fake
-- **WHEN** a subprocess looks up `claude`
-- **THEN** it finds the fake, and no other `claude` executable is on its `PATH`
+#### Scenario: Master session uses the fake
+- **WHEN** cl9 starts a master session during a test
+- **THEN** the process running in the pane is the fake, not `claude`
 
 ### Requirement: Portfolio builder creates realistic projects
 The harness SHALL provide a way to declare a portfolio (names, labels such as type, parent links,
@@ -52,7 +52,7 @@ invalid header, loose files, and real beads issues) and an "old" project in an o
 - **THEN** `cl9 doctor` reports it as not current and `cl9 doctor --fix --yes` brings it to a clean state without losing its own content
 
 ### Requirement: Fake Claude stands in for the harness
-The harness SHALL put a fast fake `claude` executable on `PATH`. It SHALL accept `--resume <id>`
+The harness SHALL provide a fast fake Claude executable, selected through `CL9_CLAUDE`. It SHALL accept `--resume <id>`
 (keeping that session id) or start with a new session id, print a recognisable banner, read input
 lines, and exit cleanly when terminated. Real Claude MUST NOT be started by the suite.
 
