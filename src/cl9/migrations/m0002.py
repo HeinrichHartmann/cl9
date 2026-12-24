@@ -30,7 +30,10 @@ def plan(root: Path) -> list[Action]:
         idx = index.load()
         entry = idx.by_uuid(uuid) or idx.register(uuid, root)
         idx.save()
-        text = re.sub(r"^standard\s*=.*$", f'standard = 2\nuuid = "{uuid}"\nid = {entry.id}', text, count=1, flags=re.MULTILINE)
+        if "id" in data:
+            text = re.sub(r"^id\s*=.*$", f"id = {entry.id}", text, count=1, flags=re.MULTILINE)
+        new = "".join(f"\n{k}" for k, have in ((f'uuid = "{uuid}"', "uuid" in data), (f"id = {entry.id}", "id" in data)) if not have)
+        text = re.sub(r"^standard\s*=.*$", lambda _: "standard = 2" + new, text, count=1, flags=re.MULTILINE)
         parent = data.get("parent", "")
         if parent and not data.get("parent_uuid"):
             cands = [e for e in idx.projects if e.uuid != uuid and _name(e) == parent]

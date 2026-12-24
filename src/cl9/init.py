@@ -26,10 +26,11 @@ def plan(root: Path, *, name: str, type: str, parent: str = "", harness: str = "
 
     def apply() -> None:
         idx = index.load()
-        m.id = idx.register(m.uuid, root).id
-        idx.save()
+        m.id = idx.next_id
         (root / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
-        m.save(root)
+        m.save(root)  # manifest first: a failed init leaves no dangling index entry
+        idx.register(m.uuid, root)
+        idx.save()
 
     return m, [Action("create", str(MANIFEST), f"{name} ({type}); registers the project", apply)] \
         + steps.plan(root, m, steps.INIT_STEPS)

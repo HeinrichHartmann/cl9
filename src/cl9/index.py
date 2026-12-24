@@ -12,7 +12,13 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import click
+
 from . import env
+
+
+class IndexCorrupt(click.ClickException):
+    pass
 
 
 @dataclass
@@ -45,7 +51,9 @@ class Index:
         q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
         out = f"next_id = {self.next_id}\n"
         for e in self.projects:
-            out += f"\n[[project]]\nid = {e.id}\nuuid = {q(e.uuid)}\npath = {q(e.path)}\nregistered = {e.registered}\n"
+            out += f"\n[[project]]\nid = {e.id}\nuuid = {q(e.uuid)}\npath = {q(e.path)}\n"
+            if e.registered:
+                out += f"registered = {q(e.registered)}\n"
         path = file()
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
@@ -62,6 +70,8 @@ def load() -> Index:
         data = tomllib.loads(file().read_text())
     except FileNotFoundError:
         return Index()
+    except tomllib.TOMLDecodeError as e:
+        raise IndexCorrupt(f"invalid TOML in {file()}: {e}") from None
     entries = [Entry(int(p["id"]), p["uuid"], p["path"], _ts(p.get("registered", ""))) for p in data.get("project", [])]
     return Index(int(data.get("next_id", 1)), entries)
 

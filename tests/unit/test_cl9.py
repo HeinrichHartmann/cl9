@@ -425,3 +425,37 @@ def test_providers_none_round_trip(repo, monkeypatch):
     assert "tasks" not in {f.check for f in doctor.run(repo)}
     assert 'provider = "none"' in (repo / ".cl9/project.toml").read_text()
     assert not steps.plan(repo, m, [steps.beads_store, steps.beads_hooks])
+
+
+def test_index_save_without_registered_roundtrips(isolated):
+    index.file().parent.mkdir(parents=True, exist_ok=True)
+    index.file().write_text('next_id = 2\n\n[[project]]\nid = 1\nuuid = "u1"\npath = "/x"\n')
+    index.load().save()
+    assert [e.uuid for e in index.load().projects] == ["u1"]
+
+
+def test_corrupt_index_is_a_clean_error(isolated):
+    index.file().parent.mkdir(parents=True, exist_ok=True)
+    index.file().write_text("registered = \n")
+    with pytest.raises(index.IndexCorrupt):
+        index.load()
+
+
+def test_migration_keeps_existing_uuid_without_duplicate_keys(tmp_path, isolated):
+    import tomllib
+
+    from cl9.migrations import m0002
+    (tmp_path / ".cl9").mkdir()
+    (tmp_path / ".cl9/project.toml").write_text('name = "old"\ntype = "project"\nstandard = 1\nuuid = "keep-me"\nid = 99\n')
+    for a in m0002.plan(tmp_path):
+        a.apply()
+    data = tomllib.loads((tmp_path / ".cl9/project.toml").read_text())
+    assert data["uuid"] == "keep-me" and data["standard"] == 2 and data["id"] == index.load().by_uuid("keep-me").id
+
+
+def test_resume_command_uses_cl9_claude(monkeypatch):
+    m = Manifest(name="p", type="project")
+    m.main.resume = ["claude", "--resume", "abc"]
+    monkeypatch.setenv("CL9_CLAUDE", "/x/fake-claude")
+    assert m.resume_command() == ["/x/fake-claude", "--resume", "abc"]
+    assert 'resume = ["claude"' in m.to_toml()

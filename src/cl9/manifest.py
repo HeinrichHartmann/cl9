@@ -7,6 +7,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import env
+
 MANIFEST = Path(".cl9") / "project.toml"
 LOCAL_DIR = Path(".cl9") / "local"
 
@@ -90,6 +92,10 @@ class Manifest:
         if self.main.session and not self.main.resume:
             out.append("`master.session` is set but `master.resume` is empty")
         return out
+
+    def resume_command(self) -> list[str]:
+        """The master session's resume command line as run (CL9_CLAUDE applied; the manifest keeps `claude`)."""
+        return env.claude_cmd(self.main.resume)
 
     def save(self, root: Path) -> None:
         (root / MANIFEST).write_text(self.to_toml())
