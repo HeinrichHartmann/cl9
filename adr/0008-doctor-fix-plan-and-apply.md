@@ -27,8 +27,8 @@ not a transactional engine.
 - cl9's edits can land in the same diff as an agent's unfinished work.
 
 ## Implementation status (2026-12-24)
-- **Built:** plan / `--yes`, `init --dry-run`, stop at first failure.
-- **To build:** removing the clean-tree and not-a-git-repo refusals from `doctor --fix --yes`.
+- **Built:** plan / `--yes`, `init --dry-run`, stop at first failure; no clean-tree or not-a-git-repo
+  refusal in `doctor --fix --yes`.
 - **Built:** Backups are reduced to the manifest, copied to
   `.cl9/local/backups/<ts>/` before a rewrite; no other file backups, no saved git-config values (the plan
   note shows the old value).
