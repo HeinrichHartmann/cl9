@@ -267,10 +267,12 @@ def start() -> None:
 def send(text: str, force: bool) -> None:
     """Send TEXT to this project's master session, plus a reply instruction; prints the msg id."""
     root, m = _require_root()
-    text = text.rstrip("\n")
-    if not text.strip():
+    text = text.rstrip()
+    if not text:
         raise click.ClickException("empty text")
     mid = msgs.new_id()
+    if msgs.sent_path(root, mid).exists():
+        raise click.ClickException(f"message {mid} was already sent; nothing sent")
     ad = screen.adapter(m)
     if ad is None:
         raise click.ClickException("no screen manager configured")
@@ -283,9 +285,11 @@ def send(text: str, force: bool) -> None:
         msgs.write(msgs.sent_path(root, mid), {"msg": mid, "date": msgs.now()}, text)  # before sending: the reply needs it
         try:
             ad.send(m, f"{text} (reply with `cl9 msg reply {mid}`)")
-        except screen.ScreenError:
-            msgs.sent_path(root, mid).unlink(missing_ok=True)
-            raise
+        except screen.ScreenError as e:
+            if not e.reached:
+                msgs.sent_path(root, mid).unlink(missing_ok=True)
+                raise
+            raise click.ClickException(f"delivery uncertain (message {mid} kept): {e}") from None
     except screen.ScreenError as e:
         raise click.ClickException(str(e)) from None
     click.echo(mid)

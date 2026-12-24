@@ -12,7 +12,9 @@ from .manifest import Manifest
 
 
 class ScreenError(Exception):
-    pass
+    def __init__(self, msg: str, reached: bool = False):
+        super().__init__(msg)
+        self.reached = reached  # the text may already have reached the pane
 
 
 def _run(argv: list[str], input: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -47,7 +49,7 @@ class Tmux:
 
     def send_argvs(self, m: Manifest) -> list[list[str]]:
         """load-buffer (text on stdin), paste as one bracketed paste and delete the buffer, then Enter."""
-        buf, target = self.session(m), self.session(m)
+        buf, target = self.session(m), "=" + self.session(m) + ":"  # exact session, its current pane
         return [self.argv("load-buffer", "-b", buf, "-"), self.argv("paste-buffer", "-b", buf, "-p", "-d", "-t", target),
                 self.argv("send-keys", "-t", target, "Enter")]
 
@@ -55,7 +57,7 @@ class Tmux:
         for i, argv in enumerate(self.send_argvs(m)):
             r = _run(argv, text if i == 0 else None)
             if r.returncode != 0:
-                raise ScreenError(f"tmux send step {i + 1} of 3 failed: {r.stderr.strip()}")
+                raise ScreenError(f"tmux send step {i + 1} of 3 failed: {r.stderr.strip()}", reached=i >= 2)
 
 
 class Herdr:
@@ -93,6 +95,7 @@ class Herdr:
         return [env.hc(), "send", f"cl9-{m.id}", text]
 
     def send(self, m: Manifest, text: str) -> None:
+        """`hc send` pastes the text and presses enter itself."""
         r = _run(self.send_argv(m, text))
         if r.returncode != 0:
             raise ScreenError(f"hc send failed: {r.stderr.strip()}")

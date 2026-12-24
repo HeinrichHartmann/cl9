@@ -916,8 +916,8 @@ def test_send_argv_tmux_and_herdr(monkeypatch):
     monkeypatch.setenv("CL9_TMUX", "sock")
     pre = ["tmux", "-f", "/dev/null", "-L", "sock"]
     assert screen.Tmux().send_argvs(m) == [
-        [*pre, "load-buffer", "-b", "cl9-7", "-"], [*pre, "paste-buffer", "-b", "cl9-7", "-p", "-d", "-t", "cl9-7"],
-        [*pre, "send-keys", "-t", "cl9-7", "Enter"]]
+        [*pre, "load-buffer", "-b", "cl9-7", "-"], [*pre, "paste-buffer", "-b", "cl9-7", "-p", "-d", "-t", "=cl9-7:"],
+        [*pre, "send-keys", "-t", "=cl9-7:", "Enter"]]
     monkeypatch.setenv("CL9_HC", "/x/hc")
     assert screen.Herdr().send_argv(start_manifest("herdr"), "a\nb") == ["/x/hc", "send", "cl9-7", "a\nb"]
 
@@ -948,12 +948,14 @@ def test_broadcast_tables_by_tuple():
 
 class FakeScreen:
     def __init__(self):
-        self.on, self.sent = True, []
+        self.on, self.sent, self.fail = True, [], None
 
     def running(self, m):
         return self.on
 
     def send(self, m, text):
+        if self.fail is not None:
+            raise self.fail
         self.sent.append(text)
 
 
@@ -976,12 +978,22 @@ def test_send_guard_clause_and_files(repo, monkeypatch):
     (repo / ".cl9/sessions/S.status").write_text("working UserPromptSubmit 2026-12-24T10:00:00Z 1\n")
     r = run("send", "x")
     assert r.exit_code != 0 and "working" in r.output and fake.sent == [] and not (repo / ".cl9/msgs/m1.sent").exists()
-    r = run("send", "--force", "line1\nline2\n\n")
+    r = run("send", "--force", "line1\nline2 \t\n\n")
     assert r.exit_code == 0 and r.output.strip() == "m1"
     assert fake.sent == ["line1\nline2 (reply with `cl9 msg reply m1`)"]
     assert (repo / ".cl9/msgs/m1.sent").read_text().endswith("---\nline1\nline2\n")
     assert json.loads(run("msg", "show", "m1", "--json").output) == {
         "msg": "m1", "sent": True, "replied": False, "status": None, "reply": None}
+    n = len(fake.sent)
+    r = run("send", "--force", "again")
+    assert r.exit_code != 0 and "already sent" in r.output and len(fake.sent) == n
+    from cl9 import screen as sc
+    monkeypatch.setenv("CL9_MSG_ID", "m2")
+    fake.fail = sc.ScreenError("step 1", reached=False)
+    assert run("send", "--force", "x").exit_code != 0 and not (repo / ".cl9/msgs/m2.sent").exists()
+    fake.fail = sc.ScreenError("step 3", reached=True)
+    r = run("send", "--force", "x")
+    assert r.exit_code != 0 and "delivery uncertain" in r.output and (repo / ".cl9/msgs/m2.sent").exists()
     assert run("msg", "reply", "nope").exit_code != 0 and run("msg", "reply", "../x").exit_code != 0
     assert not (repo / ".cl9/msgs/nope.reply.md").exists()
     assert run("msg", "reply", "m1", "--status", "partial", input="hello\n").exit_code == 0

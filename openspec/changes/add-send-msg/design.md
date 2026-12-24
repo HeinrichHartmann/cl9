@@ -2,7 +2,7 @@
 - **Text unchanged, one appended clause** on the last line, so a harness that submits per line
   still sees the instruction with the text (the fake reads lines).
 - **tmux send via paste buffer**: `load-buffer -b cl9-<project id> -`, `paste-buffer -b … -p -d -t
-  cl9-<project id>`, `send-keys -t … Enter`, all on `-L $CL9_TMUX`. Bracketed-paste markers appear
+  =cl9-<project id>:`, `send-keys -t … Enter`, all on `-L $CL9_TMUX`. Bracketed-paste markers appear
   only when the app requests them (real Claude does; the fake's `read` sees plain lines, one turn
   per line — expected).
 - **Guard on working/blocked**: interrupting a working agent or typing into a permission prompt is
