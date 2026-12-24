@@ -19,7 +19,7 @@ Work is driven from beads (`bd ready`). Each bead has a label saying who does it
 - `agent:master`: the master agent writes the spec (OpenSpec change), then creates impl and review beads.
 - `owner`: a decision for the owner; never worked in the loop.
 
-The master agent picks one ready bead at a time, delegates it, and merges feature branches through a PR once CI passes.
+The master agent picks one ready bead at a time, delegates it, and merges feature branches through a PR once CI passes. ADR, docs and planning (OpenSpec) edits go straight to main; PR + CI is for code.
 
 **Escalation.** A subagent that does not know what to do stops and reports a question; the master
 records it as a bead (`bd create ... -l question`, blocking the work). If the master cannot answer
