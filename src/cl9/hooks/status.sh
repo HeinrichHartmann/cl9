@@ -17,6 +17,14 @@ esac
 case "$sid" in ""|*/*|.*) exit 0 ;; esac
 dir="$(dirname "$0")/../sessions"
 mkdir -p "$dir" 2>/dev/null || exit 0
+# master pointer: the first SessionStart with CL9_MASTER=1 wins (children inherit it); `cl9 start` clears it
+if [ "$ev" = SessionStart ] && [ "$CL9_MASTER" = 1 ] && [ ! -e "$dir/master" ]; then
+  mtmp="$dir/.master.$$.tmp"
+  if printf '%s\n' "$sid" > "$mtmp" 2>/dev/null; then
+    ln "$mtmp" "$dir/master" 2>/dev/null  # atomic: fails if another SessionStart won
+  fi
+  rm -f "$mtmp"
+fi
 file="$dir/$sid.status"
 if [ -f "$file" ]; then
   read -r old _ < "$file" 2>/dev/null

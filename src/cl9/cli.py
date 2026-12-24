@@ -18,6 +18,7 @@ from . import (
     index,
     migrations,
     projects,
+    screen,
     skills,
     status,
     steps,
@@ -203,14 +204,15 @@ def skill_status() -> None:
 def info(as_json: bool) -> None:
     """Show this project: id, name, type, labels, standard, path; --json adds the screen config and launch argv."""
     root, m = _require_root()
-    state, since = status.master_state(root, m.main.session)
+    sid = status.master_session(root, m.main.session)
+    state, since = status.master_state(root, sid)
     if as_json:
         click.echo(json.dumps({"id": m.id, "name": m.name, "type": m.type, "labels": m.selector_labels(),
                                "standard": m.standard, "path": str(root),
                                "screen": {"manager": m.screen_manager, "space": m.screen_space,
                                           "editor": m.screen_editor, "wrap": m.screen_wrap,
                                           "launch": m.launch_argv(root)},
-                               "master": {"session": m.main.session or None, "state": state, "since": since}}))
+                               "master": {"session": sid or None, "state": state, "since": since}}))
         return
     labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
     click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  master {state or '-'}  {root}")
@@ -235,6 +237,27 @@ def activate() -> None:
 def deactivate() -> None:
     """Mark this project inactive (label status=inactive)."""
     _set_status("inactive")
+
+
+@main.command()
+def start() -> None:
+    """Start this project's master session in its screen manager, if active and not running. Never sends input."""
+    root, m = _require_root()
+    if m.labels.get("status") != "active":
+        click.echo(f"{m.name}: not active, nothing started")
+        return
+    ad = screen.adapter(m)
+    if ad is None:
+        raise click.ClickException("no screen manager configured")
+    try:
+        if ad.running(m):
+            click.echo(f"{m.name}: already running")
+            return
+        (root / status.MASTER).unlink(missing_ok=True)  # the next master SessionStart records the new id
+        ad.start(m, root)
+    except screen.ScreenError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(f"{m.name}: started in {m.screen_manager}")
 
 
 @main.command(context_settings={"ignore_unknown_options": True})

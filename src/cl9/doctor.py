@@ -141,6 +141,16 @@ def check_status_hook(root: Path, m: Manifest | None) -> list[Finding]:
     return out or [Finding(OK, "status", "status hook installed and registered")]
 
 
+def check_master(root: Path, m: Manifest | None) -> list[Finding]:
+    if m is None:
+        return []
+    sid = status.master_session(root, m.main.session)
+    if sid == m.main.session:
+        return []
+    return [Finding(WARN, "master", f"master session {sid} (hook pointer) differs from [master] session "
+                    f"{m.main.session or '(none)'}", "cl9 doctor --fix")]
+
+
 def check_wiki(root: Path, git: GitState) -> list[Finding]:
     w = Wiki(root)
     if not w.exists:
@@ -232,6 +242,7 @@ def run(root: Path) -> list[Finding]:
     findings += check_brief(root)
     findings += check_section(root, m)
     findings += check_status_hook(root, m)
+    findings += check_master(root, m)
     findings += check_wiki(root, git)
     findings += check_tasks(root, m)
     findings += check_tools(m)

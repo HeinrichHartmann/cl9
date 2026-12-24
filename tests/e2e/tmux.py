@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import secrets
 import subprocess
 import time
 
 
 class Tmux:
     def __init__(self, env: dict):
-        self.socket = f"cl9-test-{secrets.token_hex(4)}"
+        self.socket = env["CL9_TMUX"]  # the sandbox's private server, the one `cl9 start` uses
         self.env = env
 
     def run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:

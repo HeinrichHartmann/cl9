@@ -1,7 +1,7 @@
 # ADR 0005: Federation, step 1 — project index, labels, broadcast
 
 **Date**: 2026-12-24
-**Status**: Accepted; partly built, 2026-12-24
+**Status**: Accepted; partly built (index, broadcast, start), 2026-12-24
 **Design**: docs/design.md §10
 
 ## Context
