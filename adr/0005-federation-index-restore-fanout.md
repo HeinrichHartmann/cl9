@@ -38,7 +38,7 @@ registered = 2026-12-24T09:21:34+01:00
 - Plain TOML, written atomically (write temp, rename). No database until we need queries or history.
 
 ### 2. Active / inactive, in the manifest
-`[main] state = "active" | "inactive"`. Only active projects are restored and briefed.
+`[main] state = "active" | "inactive"`. Only active projects are restored and receive fan-out messages.
 `cl9 activate` / `cl9 deactivate` set it. (Last-touched time is informational, not a state.)
 
 ### 3. Screen-manager adapter
@@ -47,7 +47,7 @@ A small interface, Herdr first:
 running(project) -> Pane | None      # matched by label cl9.project=<name>
 start(project)                       # space/tab from manifest [screen]; argv = [main] resume,
                                      # wrapped in `direnv exec` when the folder has an .envrc
-send(pane, text, only_if_idle)       # for briefings
+send(pane, text, only_if_idle)       # for fan-out
 status(pane) -> idle|working|blocked|done
 ```
 The manifest's `[screen]` gets what spaces.toml had: manager, space/tab ids, extra wrappers
