@@ -1,7 +1,7 @@
 # ADR 0005: Federation, step 1 — project index, labels, broadcast
 
 **Date**: 2026-12-24
-**Status**: Proposed
+**Status**: Accepted; partly built, 2026-12-24
 **Design**: docs/design.md §10
 
 ## Context
@@ -160,3 +160,8 @@ files under `~/.cl9/`). It never acts *inside* projects; that is `broadcast`'s j
 ## Out of scope for now
 Index pruning, a web UI over sessions and states, hibernation of side sessions,
 cross-project task routing, MCP transport.
+
+## Implementation status (2026-12-24)
+- **Built (§1, §4, §6, §7 partly):** index `$CL9_HOME/index.toml` with uuid/id/path; parent links with `parent_uuid`; `doctor` unregistered/moved/copied; manifest `[labels]`; `cl9 info`, `cl9 run`, `cl9 broadcast` (ids, `-l key=value`, confirmation for changing commands, `--keep-going`, `--json`; options before ids), `cl9 global ls`. OpenSpec: `project-index`, `broadcast`, `project-labels`.
+- **Planned:** `[screen]` fields and retiring spaces.toml (OpenSpec change `add-screen-config`).
+- **Not built:** §2 `activate`/`deactivate`, §3 screen-manager adapters, `cl9 start`, §5 `send`/`msg`, `cl9 global doctor` / `prune`, `cl9 label`.

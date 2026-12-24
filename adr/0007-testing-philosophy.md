@@ -1,7 +1,7 @@
 # ADR 0007: Testing philosophy
 
 **Date**: 2026-12-24
-**Status**: Proposed
+**Status**: Accepted; built, 2026-12-24
 
 ## Context
 cl9 is mostly wiring: it creates files, calls git, `bd`, `direnv` and a screen manager, and moves
@@ -31,3 +31,6 @@ not have caught them.
 - The fake Claude must be kept honest with real Claude's hook behaviour (ADR 0006).
 - e2e tests depend on tmux; the real-bd check is opt-in, so bd drift shows only when it is run.
 - The fake bd must be kept honest with real bd (`make e2e-real`).
+
+## Implementation status (2026-12-24)
+- **Built:** e2e harness (sandbox via `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE`, `CL9_BIN`, `CL9_BD`; private tmux server; fake Claude and fake bd; portfolio builder), unit tests, opt-in real-bd test (`make e2e-real`), pyright on `src` (`make typecheck`, part of `make test`), GitHub Actions on PRs and main with `test` required to merge. OpenSpec: `e2e-harness`, `global-state`.

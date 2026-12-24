@@ -1,7 +1,7 @@
 # ADR 0002: Tasks are beads, set up without its agent integration
 
 **Date**: 2026-12-24
-**Status**: Proposed
+**Status**: Accepted; built, 2026-12-24
 **Design**: docs/design.md §4
 
 ## Context
@@ -28,3 +28,7 @@ overlapping beads sections into `AGENTS.md` (unfenced starter text plus two fenc
 - Lose beads' automatic `bd prime` session hooks and commit trailers; agents run `bd prime`
   when told to.
 - Projects already initialised need a one-off cleanup, proposed by `doctor`.
+
+## Implementation status (2026-12-24)
+- **Built:** `init` runs `bd init --skip-agents --skip-hooks --non-interactive --quiet` (`$CL9_BD`, default `bd`); `--tasks-provider beads|none`; `doctor` checks `.beads/`, `bd` available, no beads git hooks / `core.hooksPath`, no beads blocks in `AGENTS.md`; `doctor --fix` undoes the `core.hooksPath` take-over.
+- **Not built:** a second tasks provider (the interface is the `[tasks] provider` key only).
