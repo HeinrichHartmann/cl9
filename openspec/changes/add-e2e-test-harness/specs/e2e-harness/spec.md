@@ -9,30 +9,45 @@ portfolios, with a fake Claude in a private tmux server, never touching the owne
 
 ### Requirement: Tests are isolated from the owner's machine state
 Every end-to-end test SHALL set `CL9_HOME` and `CL9_SKILL_HOME` to fresh temporary folders,
-`CL9_CLAUDE` to the fake, and remove inherited `TMUX`, `TMUX_PANE`, `CLAUDE_*` and `HERDR_*`
-variables. It SHALL leave `HOME`, `PATH` and git configuration unchanged, and MUST NOT write the
-owner's real `~/.cl9`, `~/.claude`, `~/.agents` or projects in the owner's real index.
+`CL9_CLAUDE` to the fake, `CL9_BIN` to the dev build, and remove inherited `TMUX`, `TMUX_PANE`,
+`CLAUDE_*` and `HERDR_*` variables. It SHALL leave `HOME`, `PATH` and git configuration unchanged
+and MUST NOT write anything under `HOME`, by cl9 or by tools the tests run.
 
-#### Scenario: Real state untouched
+#### Scenario: cl9-owned real state untouched
 - **WHEN** the end-to-end suite runs
-- **THEN** no file under the real `~/.cl9`, `~/.claude` or `~/.agents` is created or changed
+- **THEN** the real `~/.cl9`, `~/.claude/skills/cl9` and `~/.agents/skills/cl9` are unchanged
+
+#### Scenario: No external writes under HOME
+- **WHEN** a test runs a tool that may keep state under `HOME` (direnv, bd)
+- **THEN** it either uses that tool's own override pointing into the sandbox, or does not perform the writing step (the builder never runs `direnv allow`)
 
 #### Scenario: Sandbox overrides in every subprocess
 - **WHEN** the harness starts any cl9 subprocess
-- **THEN** its environment has sandbox values for `CL9_HOME`, `CL9_SKILL_HOME` and `CL9_CLAUDE`, and no `TMUX`, `TMUX_PANE`, `CLAUDE_*` or `HERDR_*` variable
+- **THEN** its environment has sandbox values for `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE` and `CL9_BIN`, and no `TMUX`, `TMUX_PANE`, `CLAUDE_*` or `HERDR_*` variable
+
+### Requirement: Tests run the cl9 under test
+End-to-end tests SHALL run the development build of cl9 from the working tree, never an installed
+cl9, both when they call cl9 and when cl9 or the fake calls back into cl9.
+
+#### Scenario: Dev build everywhere
+- **WHEN** a test runs `cl9 --version` directly and through the fake's reply path
+- **THEN** both report the working tree's version and resolve to the dev build's executable
 
 ### Requirement: Real Claude is never started
-The harness SHALL make cl9 start the fake through `CL9_CLAUDE`, and SHALL fail a test if any real
-`claude` process is started during it.
+The harness SHALL point `CL9_CLAUDE` at the fake, which runs under its own process name
+(`fake-claude`). Tests identify their processes only through their own screen manager: the panes
+of the private tmux server and their process trees. Tests MUST NOT inspect other processes on the
+machine.
 
-#### Scenario: Master session uses the fake
-- **WHEN** cl9 starts a master session during a test
-- **THEN** the process running in the pane is the fake, not `claude`
+#### Scenario: Resume command builds the fake
+- **WHEN** a project's resume command is built during a test
+- **THEN** it starts with the fake's path (the change that adds `start` asserts the pane's process tree runs `fake-claude`)
 
 ### Requirement: Portfolio builder creates realistic projects
 The harness SHALL provide a way to declare a portfolio (names, labels such as type, parent links,
-optional bare upstream repo, optional `.envrc`) and create it in the sandbox as real git repos,
-initialised with the real `cl9 init`.
+optional bare upstream repo, optional `.envrc` that is never allowed) and create it in the sandbox
+as real git repos, initialised with the real `cl9 init`; the old-project preset is registered with
+`cl9 init --register-only` so its outdated layout survives.
 
 #### Scenario: Declared portfolio exists
 - **WHEN** a test declares three projects, one with a parent and one with an upstream

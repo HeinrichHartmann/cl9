@@ -11,7 +11,7 @@ owner's machine. Testing philosophy: ADR 0007.
 ## Goals / Non-Goals
 
 **Goals:**
-- Exercise real cl9 commands as subprocesses (the installed entry point via `uv run cl9`), real git,
+- Exercise real cl9 commands as subprocesses (the dev build's entry point in the venv), real git,
   real `bd`, a real tmux server, in a sandbox.
 - One place to grow the lifecycle story as federation features land.
 
@@ -27,16 +27,22 @@ tests keep CliRunner. Alternative: CliRunner everywhere, faster but misses the w
 about. Isolation uses only cl9's own overrides; `HOME`, `PATH` and git config stay untouched
 (redirecting `HOME` breaks uv's cache, git identity and other tools):
 - `CL9_HOME` and `CL9_SKILL_HOME` point to per-test temp folders; `CL9_CLAUDE` to the fake;
-- cl9 is called as the venv's binary (next to `sys.executable`), which is fast and works with the
-  owner's normal uv setup;
+  `CL9_BIN` to the dev build;
+- cl9 is called as the venv's binary (next to `sys.executable`), the working tree's build, never the
+  installed `cl9`;
 - `TMUX`, `TMUX_PANE`, `CLAUDE_*`, `HERDR_*` are removed from the environment;
-- a guard fixture snapshots `pgrep -x claude` before and after each test and fails on new processes,
-  and `find ~/.cl9 ~/.claude ~/.agents -newer <marker>` must be empty after the suite.
+- no writes under `HOME`: the builder never runs `direnv allow`; `bd`'s writes outside the project
+  are checked once (task 3.3) and redirected with bd's own settings if any exist;
+- no machine-wide process inspection: the fake runs as `fake-claude`; tests find processes only via
+  the private tmux server (`#{pane_pid}` and its descendants);
+- a suite-level check compares the cl9-owned real paths (`~/.cl9`, `~/.claude/skills/cl9`,
+  `~/.agents/skills/cl9`) before and after; nothing else under `HOME` is scanned (live Claude
+  sessions write there constantly).
 
 **Fake Claude as a POSIX `sh` script in `tests/e2e/bin/fake-claude`, selected via `CL9_CLAUDE`.** Starts in milliseconds, no
 interpreter dependency, readable. Session id: `--resume <id>` or a generated id
 (`date +%s` + `$$`). It reads its hook commands from the project's `.claude/settings.local.json` (the fixed shape
-cl9 writes, ADR 0006; extracted with `sed`, no jq) and pipes
+cl9 writes, ADR 0006; extracted with `sed`, no jq); it calls back into cl9 as `${CL9_BIN:-cl9}` and pipes
 `{"session_id":…, "hook_event_name":…, "cwd":…}` JSON to them; without hooks it skips them. Message handling: `sed` extracts the id from
 "reply with `cl9 msg reply <id>`" and pipes a canned reply into `cl9 msg reply <id>`. Switches:
 `FAKE_CLAUDE_DELAY` (seconds per turn), `FAKE_CLAUDE_TRUST=1`, `FAKE_CLAUDE_BLOCK=1`. Traps TERM/HUP
@@ -51,7 +57,9 @@ this change provides the harness helper and a smoke test that the fake runs and 
 
 **Portfolio builder as a pytest fixture returning a small builder object.** Declarative
 `project(name, type=…, parent=…, upstream=True, envrc=False)` → creates folder, `git init`, initial
-commit, optional bare repo as `origin`, then runs `cl9 init` as a subprocess. Playground and old
+commit, optional bare repo as `origin`, optional `.envrc` (never allowed), then runs `cl9 init` as
+a subprocess; the old-project preset writes its outdated layout first and is registered with
+`cl9 init --register-only`. Tests that need a removed index entry edit the index file directly. Playground and old
 project are named presets built on it. Real `bd` is used for the playground issues
 (`bd create … --json`); the builder skips the test if `bd` is missing.
 
@@ -61,12 +69,13 @@ Claude command line (resume commands, later `start`) substitutes `CL9_CLAUDE` fo
 
 **`CL9_HOME` and the index.** The index (`index.toml`: `next_id` + `[[project]] id, path, registered`) is read and
 written by one module, atomically (temp file + rename, guarded by a lock file for concurrent
-`init`). `init` registers; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and
+`init`); paths are stored resolved (`Path.resolve()`), so symlinked spellings map to one
+entry. `init` registers; `init --register-only` only registers; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and
 children from the index only. `CL9_ROOT` and folder scans are removed; no backward compatibility:
 the owner re-runs `cl9 init` once on existing projects to register them.
 
 **Layout.** `tests/unit/` (existing tests moved), `tests/e2e/` (conftest with fixtures,
-`bin/claude`, `tmux.py` helper, `test_lifecycle.py`). Marker `e2e` registered in `pyproject.toml`;
+`bin/fake-claude`, `tmux.py` helper, `test_lifecycle.py`). Marker `e2e` registered in `pyproject.toml`;
 `make test` runs all, `make e2e` runs `-m e2e`.
 
 ## Risks / Trade-offs
@@ -78,10 +87,10 @@ the owner re-runs `cl9 init` once on existing projects to register them.
 - [Fake drifts from real Claude] → the fake implements only the documented hook contract
   (ADR 0006); when Claude's behaviour surprises us, add it to the fake first, then fix cl9.
 - [`bd` writes a Dolt database per project, slower than the rest] → only the playground uses `bd`;
-  other projects skip beads (`bd` absent from their `PATH` or a flag on the builder).
+  other projects skip beads via a builder flag (`beads=False`).
 
 ## Migration Plan
 
-Move existing tests to `tests/unit/` and switch them from `CL9_ROOT` to `CL9_HOME`. Owner's
-portfolio: run `cl9 init` once in each of the 18 projects to register them (manifests already
-exist, so nothing else changes). No compatibility code.
+Move existing tests to `tests/unit/` and switch them to the cl9 overrides. Owner's portfolio: after
+the owner's go, run `cl9 init --register-only` in each of the 18 projects (dry run first); nothing
+else in those projects changes. No compatibility code.

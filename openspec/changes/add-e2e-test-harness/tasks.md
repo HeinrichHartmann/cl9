@@ -2,9 +2,9 @@
 
 ## 1. Global state and project index
 
-- [ ] 1.1 Overrides module: `CL9_HOME` (default `~/.cl9`), `CL9_SKILL_HOME` (default `HOME`, used by `skills.py`), `CL9_CLAUDE` (default `claude`, used wherever cl9 builds a Claude command); verify unit tests for defaults and overrides, and that `cl9 skill install` with `CL9_SKILL_HOME` set writes nothing under the real `~/.agents`/`~/.claude`
-- [ ] 1.2 Index module: `index.toml` with `next_id` and `[[project]] id, path, registered`, atomic writes with a lock; verify unit tests for ids 1..N, re-registration keeps the id, removed ids are not reused, two concurrent registrations get different ids
-- [ ] 1.3 `cl9 init` registers the project; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and children from the index only; `doctor` reports an unregistered project; remove `CL9_ROOT` and all folder scans; verify unit tests (child in an unrelated folder is listed by its parent; unregistered folder is invisible) and that `CL9_ROOT` no longer appears in src/
+- [ ] 1.1 Overrides module: `CL9_HOME` (default `~/.cl9`), `CL9_SKILL_HOME` (default `HOME`, used by `skills.py`), `CL9_CLAUDE` (default `claude`, put in place of `claude` in resume commands), `CL9_BIN` (default `cl9`); verify unit tests for defaults and overrides, and that `cl9 skill install` with `CL9_SKILL_HOME` set writes nothing under the real `~/.agents`/`~/.claude`
+- [ ] 1.2 Index module: `index.toml` with `next_id` and `[[project]] id, path, registered`, resolved paths, atomic writes with a lock; verify unit tests for ids 1..N, re-registration keeps the id (also via a symlinked path), removed ids are not reused (entry removed by editing the file), two concurrent registrations get different ids
+- [ ] 1.3 `cl9 init` registers the project and `cl9 init --register-only` only registers (fails without a manifest, changes no file); `doctor` reports a project registered under another path; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and children from the index only; `doctor` reports an unregistered project; remove `CL9_ROOT` and all folder scans; verify unit tests (child in an unrelated folder is listed by its parent after the parent's `doctor --fix`; a child's `init` changes no file in the parent; unregistered folder is invisible; `--register-only` leaves an old project byte-identical) and that `CL9_ROOT` no longer appears in src/
 - [ ] 1.4 Update `docs/design.md` §10 and ADR 0005: no projects root, the index is the only source, no backward compatibility; verify by grep that no doc mentions `CL9_ROOT` or folder scanning
 
 ## 2. Test layout
@@ -13,10 +13,10 @@
 
 ## 3. Sandbox and portfolio builder
 
-- [ ] 3.1 Sandbox fixture: temp `CL9_HOME` and `CL9_SKILL_HOME`, `CL9_CLAUDE` = the fake, `TMUX*`/`CLAUDE_*`/`HERDR_*` removed, `HOME`/`PATH`/git config untouched, helper running the venv's `cl9` binary as a subprocess; verify: every subprocess env has the sandbox overrides, a `pgrep -x claude` guard sees no new real Claude, and `find ~/.cl9 ~/.claude ~/.agents -newer <marker>` is empty after the suite
-- [ ] 3.2 Portfolio builder: `project(name, type, parent, upstream, envrc)` creating git repo, initial commit, optional bare `origin`, then `cl9 init`; verify a three-project test (one parent link, one upstream that accepts a push)
-- [ ] 3.3 Playground preset: wiki pages (valid and one invalid header), loose files, real `bd` with seeded issues; skip without `bd`; verify `cl9 doctor` flags the invalid page and `bd list` shows the issues
-- [ ] 3.4 Old-project preset: v1 leftovers in `.cl9/`, legacy fenced section in `AGENTS.md`, own brief text; verify `cl9 doctor` reports it and `cl9 doctor --fix --yes` cleans it while the brief text survives
+- [ ] 3.1 Sandbox fixture: temp `CL9_HOME` and `CL9_SKILL_HOME`, `CL9_CLAUDE` = the fake, `CL9_BIN` = the venv's dev `cl9`, `TMUX*`/`CLAUDE_*`/`HERDR_*` removed, `HOME`/`PATH`/git config untouched, helper running the dev `cl9` as a subprocess; verify: every subprocess env has the four overrides, `cl9 --version` (direct and via `CL9_BIN`) is the working tree's version, and the cl9-owned real paths (`~/.cl9`, `~/.claude/skills/cl9`, `~/.agents/skills/cl9`) are unchanged after the suite
+- [ ] 3.2 Portfolio builder: `project(name, type, parent, upstream, envrc, beads)` creating git repo, initial commit, optional bare `origin`, optional `.envrc` (never `direnv allow`), then `cl9 init`; verify a three-project test (one parent link, one upstream that accepts a push)
+- [ ] 3.3 Playground preset: wiki pages (valid and one invalid header), loose files, real `bd` with seeded issues; skip without `bd`; verify `cl9 doctor` flags the invalid page and `bd list` shows the issues, and check once whether `bd init`/`bd create` write anything under `HOME` (if so, redirect with bd's own settings and note it in design.md)
+- [ ] 3.4 Old-project preset: v1 leftovers in `.cl9/`, legacy fenced section in `AGENTS.md`, own brief text, registered with `cl9 init --register-only`; verify `cl9 doctor` reports it and `cl9 doctor --fix --yes` cleans it while the brief text survives
 
 ## 4. Fake Claude
 
@@ -36,7 +36,7 @@
 
 ## 7. Register the owner's portfolio
 
-- [ ] 7.1 After 1.3 is installed, run `cl9 init` once in each of the 18 existing projects (by hand, no compatibility code) and verify `cl9 ls` shows all 18 with ids
+- [ ] 7.1 With the owner's go only: show the plan (the 18 project paths), then run `cl9 init --register-only` in each (changes no project file) and verify `cl9 ls` shows all 18 with ids and `git status` in each project is unchanged
 
 ## Workflow follow-up
 
