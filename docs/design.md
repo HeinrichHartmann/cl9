@@ -217,7 +217,8 @@ wiki, git, `[main]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`.
 - `[main] state = active|inactive`; `cl9 activate/deactivate`.
 - Screen-manager adapter (Herdr first): running / start / send / status, keyed by `cl9.project` label.
 - `cl9 global restore [--dry-run]`: start the main session of every active project that is not running.
-- `cl9 global msg send|status|collect`: content-agnostic fan-out. Agents reply into their own
+- `cl9 global msg send|status|collect` (sender) and `cl9 msg reply|ls` (receiver, project-local):
+  content-agnostic fan-out. Agents reply with `cl9 msg reply <id>` into their own
   `.cl9/replies/<msg-id>.md` (fixed header); `collect` reads them in place to stdout; the only
   global state is the message record `~/.cl9/msgs/<msg-id>.toml`. cl9 owns the transport, not the
   meaning (briefings, digests are built on top).

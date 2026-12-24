@@ -71,6 +71,11 @@ Replies stay where they are written; cl9 stores no copies.
 - `cl9 global msg status <msg-id>`: per target, sent / replied / missing (and pane state).
 - `cl9 global msg collect <msg-id>`: reads the reply files in place and prints them to stdout
   (`--json` for tools). Rendering (a deck, a digest) is the caller's business.
+- Receiver side, project-local: `cl9 msg reply <msg-id>` (text from stdin or `-f FILE`) writes
+  `.cl9/replies/<msg-id>.md` with the correct header; `cl9 msg ls` lists messages this project
+  received and whether it replied. The instruction `send` appends is just "reply with
+  `cl9 msg reply <msg-id>`"; the `cl9` skill documents it. The file format stays the contract, so a
+  harness without cl9 on PATH can write the file directly.
 - The only global state is the message record `~/.cl9/msgs/<msg-id>.toml` (text, time, targets),
   so status can tell "no reply" from "not asked". Replies live in the projects (gitignored `.cl9/`).
 - Files first because every harness can write a file; an MCP endpoint can replace the transport
@@ -78,9 +83,10 @@ Replies stay where they are written; cl9 stores no copies.
 
 ### 6. Command layout: project-local vs. `cl9 global`
 - `cl9 <cmd>` acts on the current project only: `init`, `doctor [--fix]`, `activate`, `deactivate`,
-  `skill`.
+  `msg reply|ls` (receiver side), `skill`.
 - `cl9 global <cmd>` acts across the index: `ls [--check]` (moves from `cl9 ls`), `restore`,
-  `msg send|status|collect`, and later `index prune`.
+  `msg send|status|collect` (sender side), and later `index prune`.
+- Rule: a command that reaches into other projects lives under `global`.
 
 ## Consequences
 + The reboot story becomes one command, with a dry run.
