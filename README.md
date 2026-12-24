@@ -41,7 +41,8 @@ make install # uv tool install
 ## Testing
 
 ```bash
-make test    # all tests: unit (tests/unit) and end-to-end (tests/e2e), under 30 s
+make test    # typecheck (pyright on src), then unit and end-to-end tests, under 30 s
+make typecheck  # pyright on src only
 make e2e     # only the end-to-end tests (-m e2e)
 make e2e-real  # the one test against the real bd (slow, marked real_bd; not in make test)
 ```

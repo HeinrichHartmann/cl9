@@ -36,7 +36,7 @@ class Action:
     kind: str
     path: str
     note: str = ""
-    apply: Callable[[], None] | None = None
+    apply: Callable[[], object] | None = None
     backup: list[Path] = field(default_factory=list)  # existing files to copy before applying
     saved: str = ""  # extra text to save (e.g. old git config value)
 

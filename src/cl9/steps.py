@@ -42,12 +42,16 @@ def identity(root: Path, m: Manifest) -> list[Action]:
             m.save(root)
 
         out.append(Action("rewrite", str(MANIFEST), "register in the index (uuid, id)", register, [mf]))
+    elif entry is None:
+        pass  # identity_state returns an entry for every other state
     elif state == "moved":
         def move() -> None:
             idx = index.load()
-            idx.by_uuid(m.uuid).path = str(root)
+            e = idx.by_uuid(m.uuid)
+            assert e is not None
+            e.path = str(root)
             idx.save()
-            m.id = idx.by_uuid(m.uuid).id
+            m.id = e.id
             m.save(root)
 
         out.append(Action("rewrite", str(MANIFEST), f"moved: index path {entry.path} -> {root}", move, [mf]))
@@ -59,7 +63,7 @@ def identity(root: Path, m: Manifest) -> list[Action]:
         out.append(Action("rewrite", str(MANIFEST), f"id {m.id} -> {entry.id} (as in the index)", mirror, [mf]))
     if state != "copy" and m.parent and not m.parent_uuid:
         pe, n = projects.parent_entry(m, projects.registered())
-        if n == 1:
+        if n == 1 and pe is not None:
             def link(pe: index.Entry = pe) -> None:
                 m.parent_uuid = pe.uuid
                 m.save(root)

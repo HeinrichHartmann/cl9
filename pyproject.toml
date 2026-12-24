@@ -19,7 +19,14 @@ cl9 = "cl9.cli:main"
 Repository = "https://github.com/HeinrichHartmann/cl9"
 
 [dependency-groups]
-dev = ["ruff>=0.6.0", "pytest>=8.0"]
+dev = [
+    "ruff>=0.6.0",
+    "pytest>=8.0",
+    "pyright>=1.1.414",
+]
+
+[tool.pyright]
+include = ["src"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cl9"]
