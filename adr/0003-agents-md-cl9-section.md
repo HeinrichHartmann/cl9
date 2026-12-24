@@ -1,7 +1,7 @@
 # ADR 0003: cl9 context lives in `.cl9/AGENTS.md`; the brief gets one pointer line
 
 **Date**: 2026-12-24 (revised the same day)
-**Status**: Proposed
+**Status**: Accepted; built, 2026-12-24
 **Design**: docs/design.md §5
 
 ## Context
@@ -30,3 +30,6 @@ Rejected:
 + Nothing private is committed; the brief stays owned by the project apart from one line.
 + Works for every harness; `.cl9/AGENTS.md` can be regenerated at will (no hand-edit detection needed).
 - A clone has no cl9 state; the federation exists on the owner's machine only.
+
+## Implementation status (2026-12-24)
+- **Built:** generated, gitignored `.cl9/AGENTS.md`; the one pointer line `@.cl9/AGENTS.md` in the committed brief; `.gitignore` gets `.cl9/`; `doctor` checks both, `doctor --fix` regenerates and adds the pointer.

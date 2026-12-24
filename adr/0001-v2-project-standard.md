@@ -1,7 +1,7 @@
 # ADR 0001: cl9 v2 — Project Standard, not Session Manager
 
 **Date**: 2026-12-23
-**Status**: Proposed
+**Status**: Accepted; built (core), 2026-12-24
 **Supersedes**: ADR 0005, 0008, 0009, 0011, 0012 (session and profile management)
 
 ## Context
@@ -180,3 +180,8 @@ project management) and Signals-website (the site) are separate projects.
 
 Resolved: screen manager and all components are Python protocols/classes; wiki header
 fields follow the Signals page schema; relations are flat with advisory parents.
+
+## Implementation status (2026-12-24)
+- **Built:** manifest (`.cl9/project.toml`), `cl9 init`, `cl9 doctor` / `lint` (manifest, identity, brief, cl9 section, wiki, tasks, tools, git, skill), wiki skeleton and header lint, brief scaffold, tool availability check, git state report, `cl9 skill install|status`.
+- **Changed since:** `init` no longer upgrades and has no `--force`; it refuses on a cl9 project (upgrades are `doctor --fix`, ADR 0004). `cl9 ls` is replaced by `cl9 broadcast info` / `cl9 global ls` (ADR 0005). The wiki schema is `wiki/schemas/page.schema.json`, not `wiki/schema.md`.
+- **Not built:** `cl9 resume` (superseded by `start`, ADR 0005), MCP server declaration/check, sandbox (nono) beyond recording the profile name.

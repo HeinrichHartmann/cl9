@@ -1,7 +1,7 @@
 # ADR 0006: Session status via a local shell hook
 
 **Date**: 2026-12-24
-**Status**: Proposed
+**Status**: Accepted; not built, 2026-12-24
 **Design**: docs/design.md §10 (federation), ADR 0005
 
 ## Context
@@ -53,3 +53,6 @@ also moves cl9 v1 leftovers out of `.cl9/`.
 - Claude-only for now; other harnesses need their own hook equivalent.
 - Hooks load only after the folder is trusted (same prompt as today).
 - Status files accumulate per session; `doctor` (or later `global index prune`) cleans up ended ones.
+
+## Implementation status (2026-12-24)
+- **Not built.** Next after `add-screen-config`. The vocabulary change (`[master]`) is built (m0002).

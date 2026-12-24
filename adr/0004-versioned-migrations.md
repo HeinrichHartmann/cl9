@@ -1,7 +1,7 @@
 # ADR 0004: cl9-owned content is versioned and upgraded by migrations
 
 **Date**: 2026-12-24
-**Status**: Proposed
+**Status**: Accepted; built, 2026-12-24
 **Design**: docs/design.md §9
 
 ## Context
@@ -36,3 +36,7 @@ changes without hand work, but cl9 must not overwrite what projects wrote themse
 + The boundary is explicit and can move, via a migration.
 - Every change to owned structure needs a migration (and a test).
 - Judgment migrations leave projects temporarily between standards.
+
+## Implementation status (2026-12-24)
+- **Built:** `standard = N` in the manifest (now 2); numbered migrations in `src/cl9/migrations/` (m0002: standard 1 → 2, `[main]` → `[master]`, uuid/id, v1 leftovers out of `.cl9/`); `doctor --fix` plans migrations first, applies with `--yes`, backups in `.cl9/local/backups/`; other commands refuse an outdated standard, `doctor` always runs (also under `broadcast`).
+- **Not built:** migration skills for steps needing judgment (none needed yet).
