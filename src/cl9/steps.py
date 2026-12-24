@@ -262,7 +262,7 @@ def beads_hooks(root: Path, m: Manifest) -> list[Action]:
 
 
 INIT_STEPS: list[Step] = [local_dir, gitignore, status_hook, brief_files, cl9_brief, pointer, wiki, beads_store]
-FIX_STEPS: list[Step] = [identity, master_session, local_dir, gitignore, status_hook, brief_move, brief_files, legacy_section, cl9_brief, pointer,
+FIX_STEPS: list[Step] = [identity, local_dir, gitignore, status_hook, master_session, brief_move, brief_files, legacy_section, cl9_brief, pointer,
                          wiki, beads_store, beads_hooks]
 
 

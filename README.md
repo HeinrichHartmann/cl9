@@ -30,7 +30,8 @@ cl9 start                                                      # start the maste
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
 cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
-cl9 global ls                                                  # the index as stored (live view: cl9 broadcast info)
+cl9 global ls                                                  # the index as stored, removed entries marked (live view: cl9 broadcast info)
+cl9 global doctor [--fix --yes]                                 # index health; --fix tombstones stale entries (index backed up)
 ```
 
 Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index.toml`). Skills install under
@@ -58,7 +59,7 @@ make e2e-real  # the one test against the real bd (slow, marked real_bd; not in 
 End-to-end tests run the working tree's `cl9` as a subprocess against throw-away projects, with real
 git, a fake Claude (`tests/e2e/bin/fake-claude`), a fake bd (`tests/e2e/bin/fake-bd`) and a private
 tmux server. They are isolated only through `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE`, `CL9_BD`,
-`CL9_BIN`, `CL9_TMUX` (the private tmux socket) and `CL9_HC` (a stub that fails) (never `HOME`), and are skipped when `tmux` is missing. `make e2e-real` builds the
+`CL9_BIN`, `CL9_TMUX` (the private tmux socket), `CL9_TMUX_CONF` (`/dev/null`: tmux `-f`) and `CL9_HC` (a stub that fails) (never `HOME`), and are skipped when `tmux` is missing. `make e2e-real` builds the
 playground with the real `bd` (skipped without it). To extend the harness, use the `sandbox` fixture
 (`sandbox.project(...)`, `playground(sandbox)`, `old_project(sandbox)`, `sandbox.cl9(...)`, the `tmux`
 fixture) and add a stage to `tests/e2e/test_lifecycle.py`. Philosophy:

@@ -29,8 +29,8 @@ class Tmux:
 
     @staticmethod
     def argv(*args: str) -> list[str]:
-        sock = env.tmux_server()
-        return ["tmux", *(["-L", sock] if sock else []), *args]
+        sock, conf = env.tmux_server(), env.tmux_conf()
+        return ["tmux", *(["-f", conf] if conf else []), *(["-L", sock] if sock else []), *args]
 
     def running(self, m: Manifest) -> bool:
         # `=`: exact session name, not a prefix (cl9-1 vs cl9-10)

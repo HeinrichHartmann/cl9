@@ -27,6 +27,7 @@ class Entry:
     uuid: str
     path: str
     registered: str = ""
+    removed: str = ""  # tombstone time; the id stays taken
 
 
 @dataclass
@@ -35,11 +36,11 @@ class Index:
     projects: list[Entry] = field(default_factory=list)
 
     def by_uuid(self, uuid: str) -> Entry | None:
-        return next((e for e in self.projects if uuid and e.uuid == uuid), None)
+        return next((e for e in self.projects if uuid and e.uuid == uuid and not e.removed), None)
 
     def by_path(self, path: Path) -> Entry | None:
         p = str(path.resolve())
-        return next((e for e in self.projects if e.path == p), None)
+        return next((e for e in self.projects if e.path == p and not e.removed), None)
 
     def register(self, uuid: str, path: Path) -> Entry:
         e = Entry(self.next_id, uuid, str(path.resolve()), dt.datetime.now().astimezone().isoformat(timespec="seconds"))
@@ -54,6 +55,8 @@ class Index:
             out += f"\n[[project]]\nid = {e.id}\nuuid = {q(e.uuid)}\npath = {q(e.path)}\n"
             if e.registered:
                 out += f"registered = {q(e.registered)}\n"
+            if e.removed:
+                out += f"removed = {q(e.removed)}\n"
         path = file()
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
@@ -72,7 +75,7 @@ def load() -> Index:
         return Index()
     except tomllib.TOMLDecodeError as e:
         raise IndexCorrupt(f"invalid TOML in {file()}: {e}") from None
-    entries = [Entry(int(p["id"]), p["uuid"], p["path"], _ts(p.get("registered", ""))) for p in data.get("project", [])]
+    entries = [Entry(int(p["id"]), p["uuid"], p["path"], _ts(p.get("registered", "")), _ts(p.get("removed", ""))) for p in data.get("project", [])]
     return Index(int(data.get("next_id", 1)), entries)
 
 

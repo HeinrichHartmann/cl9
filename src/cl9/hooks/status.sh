@@ -21,10 +21,9 @@ mkdir -p "$dir" 2>/dev/null || exit 0
 if [ "$ev" = SessionStart ] && [ "$CL9_MASTER" = 1 ] && [ ! -e "$dir/master" ]; then
   mtmp="$dir/.master.$$.tmp"
   if printf '%s\n' "$sid" > "$mtmp" 2>/dev/null; then
-    mv -f "$mtmp" "$dir/master" 2>/dev/null || rm -f "$mtmp"
-  else
-    rm -f "$mtmp"
+    ln "$mtmp" "$dir/master" 2>/dev/null  # atomic: fails if another SessionStart won
   fi
+  rm -f "$mtmp"
 fi
 file="$dir/$sid.status"
 if [ -f "$file" ]; then

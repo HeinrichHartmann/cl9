@@ -78,6 +78,9 @@ def test_no_manager_fails_and_herdr_hits_the_stub(sandbox, tmux):
     n = make(sandbox, "n", manager="none")
     r = sandbox.cl9("start", cwd=n, check=False)
     assert r.returncode == 1 and "no screen manager configured" in r.stderr
+    b = make(sandbox, "b", manager="bogus")
+    r = sandbox.cl9("start", cwd=b, check=False)
+    assert r.returncode == 1 and "no screen manager configured" in r.stderr
     h = make(sandbox, "h", manager="herdr")
     r = sandbox.cl9("start", cwd=h, check=False)
     assert r.returncode == 1 and "fake-hc" in r.stderr

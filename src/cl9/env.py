@@ -50,3 +50,8 @@ def hc() -> str:
 def tmux_server() -> str:
     """tmux server socket name for `tmux -L` (CL9_TMUX); empty = the default server."""
     return os.environ.get("CL9_TMUX") or ""
+
+
+def tmux_conf() -> str:
+    """tmux config file for `tmux -f` (CL9_TMUX_CONF); empty = tmux's own default."""
+    return os.environ.get("CL9_TMUX_CONF") or ""

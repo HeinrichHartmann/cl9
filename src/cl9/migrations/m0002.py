@@ -36,7 +36,7 @@ def plan(root: Path) -> list[Action]:
         text = re.sub(r"^standard\s*=.*$", lambda _: "standard = 2" + new, text, count=1, flags=re.MULTILINE)
         parent = data.get("parent", "")
         if parent and not data.get("parent_uuid"):
-            cands = [e for e in idx.projects if e.uuid != uuid and _name(e) == parent]
+            cands = [e for e in idx.projects if e.uuid != uuid and not e.removed and _name(e) == parent]
             if len(cands) == 1:
                 text = re.sub(r"^(parent\s*=.*)$", lambda m: f'{m.group(1)}\nparent_uuid = "{cands[0].uuid}"',
                               text, count=1, flags=re.MULTILINE)

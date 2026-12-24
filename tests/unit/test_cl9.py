@@ -34,6 +34,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_HOME", str(tmp_path / "cl9home"))
     monkeypatch.setenv("CL9_SKILL_HOME", str(tmp_path / "skills"))
     monkeypatch.setenv("CL9_TMUX", "cl9-unit-never-started")  # no unit test may reach the default tmux or a real hc
+    monkeypatch.setenv("CL9_TMUX_CONF", "/dev/null")
     monkeypatch.setenv("CL9_HC", "/nonexistent/hc")
     monkeypatch.setattr(beads, "init", lambda root: (root / ".beads").mkdir())
     monkeypatch.setattr(beads, "available", lambda: True)
@@ -697,6 +698,48 @@ def test_launch_argv_scenarios(tmp_path, monkeypatch):
     assert m.editor_argv(tmp_path) == ["direnv", "exec", str(tmp_path), "sh", "-c", "nvim ."]
 
 
+def test_tombstones_in_index(tmp_path):
+    a = make(tmp_path, "a")
+    kid = make(tmp_path, "kid", parent="a")
+    uuid = Manifest.load(a).uuid
+    idx = index.load()
+    idx.by_uuid(uuid).removed = "2026-01-01T00:00:00+00:00"
+    idx.save()
+    idx = index.load()
+    assert idx.projects[0].removed and not idx.projects[1].removed and idx.next_id == 3
+    assert "removed" not in (index.file().read_text().split("[[project]]")[2])  # omitted when empty
+    assert idx.by_uuid(uuid) is None and idx.by_path(a) is None
+    assert [e.id for e, _ in projects.registered()] == [2]
+    assert projects.parent_entry(Manifest.load(kid), projects.registered())[0] is None
+    assert projects.identity_state(a.resolve(), Manifest.load(a), idx)[0] == "unregistered"
+    fix(a)  # the returning folder gets a new id; entry 1 stays tombstoned
+    idx = index.load()
+    assert idx.by_uuid(uuid).id == 3 and idx.projects[0].removed and idx.next_id == 4
+
+
+def test_global_doctor(tmp_path):
+    a = make(tmp_path, "a")
+    b = make(tmp_path, "b")
+    make(tmp_path / "x", "c")
+    make(tmp_path / "y", "c")  # duplicate name: warning only
+    r = CliRunner().invoke(main, ["global", "doctor"])
+    assert r.exit_code == 0 and "warn" in r.output
+    shutil.rmtree(a)
+    (b / ".cl9/project.toml").unlink()
+    r = CliRunner().invoke(main, ["global", "doctor", "--fix"])
+    assert r.exit_code == 1 and "tombstone" in r.output and "removed" not in index.file().read_text()
+    assert not (env.home() / "backups").exists()
+    r = CliRunner().invoke(main, ["global", "doctor", "--fix", "--yes"])
+    assert r.exit_code == 0, r.output
+    (backup,) = (env.home() / "backups").iterdir()
+    assert "removed" not in (backup / "index.toml").read_text()
+    assert [e.id for e in index.load().projects if e.removed] == [1, 2]
+    r = CliRunner().invoke(main, ["global", "doctor", "--fix", "--yes"])
+    assert r.exit_code == 0 and len(list((env.home() / "backups").iterdir())) == 1
+    assert "removed" in CliRunner().invoke(main, ["global", "ls"]).output
+    with pytest.raises(click.ClickException, match="unknown project id: 1"):
+        broadcast.select([1], None)
+    assert [t.id for t in broadcast.select([], None)] == [3, 4]
 def run_hook(root, event, sid="s1"):
     payload = json.dumps({"session_id": sid, "hook_event_name": event, "cwd": str(root)})
     return subprocess.run(["sh", str(root / ".cl9/hooks/status.sh")], input=payload, text=True, check=False,
@@ -829,14 +872,16 @@ def test_tmux_argv(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_TMUX", "sock")
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
     t = screen.Tmux()
-    assert t.start_argv(m, tmp_path) == ["tmux", "-L", "sock", "new-session", "-d", "-s", "cl9-7", "-c", str(tmp_path),
+    assert t.start_argv(m, tmp_path) == ["tmux", "-f", "/dev/null", "-L", "sock", "new-session", "-d", "-s", "cl9-7", "-c", str(tmp_path),
                                          "-e", "CL9_MASTER=1", "--", "/x/fake", "--resume", "S"]
     seen = []
     monkeypatch.setattr(screen, "_run", lambda argv: seen.append(argv) or subprocess.CompletedProcess(argv, 1, "", ""))
     assert t.running(m) is False
-    assert seen == [["tmux", "-L", "sock", "has-session", "-t", "=cl9-7"]]
+    assert seen == [["tmux", "-f", "/dev/null", "-L", "sock", "has-session", "-t", "=cl9-7"]]
     monkeypatch.delenv("CL9_TMUX")
-    assert screen.Tmux.argv("ls") == ["tmux", "ls"]  # unset: the default server
+    assert screen.Tmux.argv("ls") == ["tmux", "-f", "/dev/null", "ls"]  # unset: the default server
+    monkeypatch.delenv("CL9_TMUX_CONF")
+    assert screen.Tmux.argv("ls") == ["tmux", "ls"]
 
 
 def test_herdr_argv_and_parse(tmp_path, monkeypatch):

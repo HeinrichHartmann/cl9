@@ -25,7 +25,7 @@ manager SHALL fail `start` with "no screen manager configured".
 ### Requirement: tmux adapter
 The tmux adapter SHALL use one session `cl9-<id>` on the server named by `$CL9_TMUX` (`tmux -L`),
 or the default server when unset: start = `new-session -d -s cl9-<id> -c <root> -e CL9_MASTER=1
--- <argv>`; running = `has-session -t cl9-<id>` succeeds.
+-- <argv>`; running = `has-session -t =cl9-<id>` succeeds.
 
 #### Scenario: tmux start
 - **WHEN** `CL9_TMUX` names a private server and `cl9 start` runs in an active tmux project

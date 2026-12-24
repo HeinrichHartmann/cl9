@@ -35,7 +35,7 @@ kept for later), the editor pane (`editor_argv` is used once placement exists), 
 
 ### Modified Capabilities
 - `session-status`: hook writes `.cl9/sessions/master` on a master `SessionStart`.
-- `global-state`: new overrides `CL9_HC`, `CL9_TMUX`; the e2e sandbox always sets both
+- `global-state`: new overrides `CL9_HC`, `CL9_TMUX`, optional `CL9_TMUX_CONF` (tmux `-f`); the e2e sandbox always sets both
   (private tmux socket; an `hc` stub that fails).
 
 ## Impact

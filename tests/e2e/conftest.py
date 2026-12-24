@@ -58,6 +58,7 @@ class Sandbox:
         env.update(CL9_HOME=str(self.cl9_home), CL9_SKILL_HOME=str(self.skill_home),
                    CL9_CLAUDE=str(FAKE_CLAUDE), CL9_HC=str(FAKE_HC),
                    CL9_TMUX=f"cl9-test-{secrets.token_hex(4)}",  # always the private server, never the default one
+                   CL9_TMUX_CONF="/dev/null",  # no user tmux.conf in the private server
                    CL9_BIN=str(DEV_CL9), CL9_BD=str(FAKE_BD),
                    DO_NOT_TRACK="1")  # bd's own switch: without it every bd call queues a metrics file under ~/.beads
         self.env = env
