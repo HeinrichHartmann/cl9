@@ -32,7 +32,7 @@ cl9 msg ls|show <id> [--json]                                  # messages sent t
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
 cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
-cl9 ui [--host HOST] [--port PORT] [--no-open]                # (spike) read-only mobile web UI: tasks, wiki, slides/; Python stdlib only, no Node
+cl9 ui [--host HOST] [--port PORT] [--no-open]                # (spike) read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
 cl9 global ls                                                  # the index as stored, removed entries marked (live view: cl9 broadcast info)
 cl9 global doctor [--fix --yes]                                 # index health; --fix tombstones stale entries (index backed up)
 ```
@@ -49,6 +49,13 @@ make test    # pytest
 make lint    # ruff
 make install # uv tool install
 ```
+
+## UI (spike)
+
+The `cl9 ui` frontend is a Vue 3 + Vite app in `ui/`. Node is needed only to build it: `make ui`
+(`npm ci` + `vite build`) writes it into `src/cl9/ui/static/`, which is committed and served by the
+Python server. Dev mode: run `cl9 ui --port 8790 --no-open`, then `make ui-dev` (Vite proxies `/api`
+and `/files` to it; `CL9_UI_API` overrides the target).
 
 ## Testing
 

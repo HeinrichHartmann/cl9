@@ -1,6 +1,7 @@
 """`cl9 ui` (spike): a read-only, mobile-first web view over a project's tasks, wiki and slides.
 
-Python stdlib http.server + a static single-page app in ./static (plain JS, no build, no Node).
+Python stdlib http.server serving the built Vue app in ./static (sources in /ui, `make ui`; no Node at runtime).
+Live updates: live.py polls the sources of truth and pushes Server-Sent Events on /api/events.
 Data logic is ported from Agent Canvas (widget/beads.mjs, widget/wiki.mjs).
 """
 
@@ -8,16 +9,22 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import re
 import subprocess
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import unquote, urlparse
 
 import yaml
 
 from cl9 import env
+
+if TYPE_CHECKING:
+    from cl9.ui.live import Live
 
 STATIC = Path(__file__).parent / "static"
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -144,12 +151,14 @@ def wiki_list(root: Path) -> list[dict]:
     return pages
 
 
-def wiki_all(root: Path) -> list[dict]:
-    """Every page with its link-resolved Markdown and backlinks, so the UI can swipe without requests."""
+def wiki_all(root: Path, parse: Callable[[Path, str], tuple[dict, str, str]] | None = None) -> list[dict]:
+    """Every page with its link-resolved Markdown and backlinks, so the UI can swipe without requests.
+
+    `parse` lets the live watcher pass a cached parser so only changed pages are re-read."""
     wdir = root / "wiki"
     files = _wiki_files(wdir) if wdir.is_dir() else []
     by = _wiki_index(files)
-    parsed = {rel: _parse(wdir, rel) for rel in files}
+    parsed = {rel: (parse or _parse)(wdir, rel) for rel in files}
     back: dict[str, list[dict]] = {rel: [] for rel in files}
     for rel, (_, body, title) in parsed.items():
         for hit in {_resolve(by, m.group(1)) for m in WIKILINK.finditer(body)}:
@@ -250,7 +259,7 @@ TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".s
          ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
 
-def make_handler(root: Path, project: str) -> type[BaseHTTPRequestHandler]:
+def make_handler(root: Path, project: str, live: Live) -> type[BaseHTTPRequestHandler]:
     class H(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:  # quiet
             pass
@@ -271,6 +280,28 @@ def make_handler(root: Path, project: str) -> type[BaseHTTPRequestHandler]:
                 return self._json({"error": "not found"}, 404)
             self._send(200, p.read_bytes(), TYPES[p.suffix.lower()])
 
+        def _events(self) -> None:
+            """Server-Sent Events: one frame per change; a comment every 15 s keeps proxies open."""
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.send_header("cache-control", "no-store")
+            self.end_headers()
+            q = live.subscribe()
+            try:
+                self.wfile.write(b": hello\n\n")
+                self.wfile.flush()
+                while True:
+                    try:
+                        msg = q.get(timeout=15)
+                    except queue.Empty:
+                        msg = ": ping\n\n"
+                    self.wfile.write(msg.encode())
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                live.unsubscribe(q)
+
         def do_GET(self) -> None:
             parts = [unquote(x) for x in urlparse(self.path).path.split("/") if x]
             try:
@@ -282,17 +313,19 @@ def make_handler(root: Path, project: str) -> type[BaseHTTPRequestHandler]:
                     case ["api", "project"]:
                         self._json({"name": project, "root": str(root)})
                     case ["api", "tasks"]:
-                        self._json(tasks(root))
+                        self._json(live.tasks())
                     case ["api", "tasks", tid]:
                         self._json(task(root, tid))
                     case ["api", "wiki"]:
-                        self._json(wiki_all(root))
+                        self._json(live.wiki)
                     case ["api", "wiki", *rest] if rest:
                         self._json(wiki_page(root, "/".join(rest)))
                     case ["api", "slides"]:
-                        self._json(slides_list(root))
+                        self._json(live.slides)
                     case ["api", "slides", deck]:
-                        self._json(slide_deck(root, deck))
+                        self._json(live.decks[deck])
+                    case ["api", "events"]:
+                        self._events()
                     case ["files", "slides", deck, *rest] if DECK.match(deck):
                         self._file(root / "slides" / deck, "/".join(rest))
                     case ["files", "wiki", *rest]:
@@ -308,4 +341,12 @@ def make_handler(root: Path, project: str) -> type[BaseHTTPRequestHandler]:
 
 
 def serve(root: Path, project: str, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), make_handler(root, project))
+    """The HTTP server plus a daemon thread polling the project's sources (~1 s) for live events."""
+    from cl9.ui.live import Live
+
+    live = Live(root)
+    srv = ThreadingHTTPServer((host, port), make_handler(root, project, live))
+    srv.daemon_threads = True
+    stop = threading.Event()
+    threading.Thread(target=live.run, args=(stop,), daemon=True).start()
+    return srv

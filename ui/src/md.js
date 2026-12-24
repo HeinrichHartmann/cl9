@@ -1,6 +1,5 @@
 // Tiny Markdown renderer for the spike (headings, paragraphs, lists, code, quotes, tables, links,
 // images, bold/italic/code). Raw HTML is escaped. Not CommonMark; good enough for wiki pages and slides.
-(function () {
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   function inline(s, base) {
     const codes = []
@@ -14,7 +13,7 @@
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|\W)[*_]([^*_]+)[*_](?=\W|$)/g, '$1<em>$2</em>')
     return s.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + esc(codes[+i]) + '</code>')
   }
-  function render(src, base) {
+export function md(src, base) {
     const lines = src.replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, '').split('\n')
     let out = '', i = 0
     while (i < lines.length) {
@@ -31,7 +30,7 @@
       if (/^>/.test(l)) {
         const buf = []
         while (i < lines.length && /^>/.test(lines[i])) buf.push(lines[i++].replace(/^>\s?/, ''))
-        out += '<blockquote>' + render(buf.join('\n'), base) + '</blockquote>'; continue
+        out += '<blockquote>' + md(buf.join('\n'), base) + '</blockquote>'; continue
       }
       if (/^\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
         const row = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
@@ -52,7 +51,7 @@
           const [first, ...rest] = t.split('\n')
           const box = first.match(/^\[([ xX])\]\s+(.*)$/)
           const head = box ? `<input type="checkbox" disabled${box[1] !== ' ' ? ' checked' : ''}> ${inline(box[2], base)}` : inline(first, base)
-          return '<li>' + head + (rest.length ? render(rest.join('\n'), base) : '') + '</li>'
+          return '<li>' + head + (rest.length ? md(rest.join('\n'), base) : '') + '</li>'
         })
         out += (ordered ? '<ol>' : '<ul>') + items.join('') + (ordered ? '</ol>' : '</ul>'); continue
       }
@@ -63,5 +62,3 @@
     }
     return out
   }
-  window.md = render
-})()

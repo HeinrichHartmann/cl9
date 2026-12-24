@@ -1,4 +1,4 @@
-.PHONY: test typecheck e2e e2e-real lint install
+.PHONY: test typecheck e2e e2e-real lint install ui ui-dev
 UV ?= uv
 test: typecheck
 	$(UV) run pytest -q
@@ -12,3 +12,8 @@ lint:
 	$(UV) run ruff check .
 install:
 	$(UV) tool install --force --reinstall .
+ui:
+	npm --prefix ui ci --no-fund --no-audit
+	npm --prefix ui run build
+ui-dev:
+	npm --prefix ui run dev
