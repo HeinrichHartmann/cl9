@@ -9,21 +9,28 @@ def start(*args, cwd=None, env=None):
                             stdout=subprocess.PIPE, text=True)
 
 
+def stop(p):
+    """End the fake the deterministic way: EOF on stdin ends its read loop and runs SessionEnd.
+    SIGTERM is racy in sh: a signal landing between the shell's pending-trap check and the blocking
+    read(2) is not interrupted, so the fake can sit in read forever."""
+    p.stdin.close()
+    p.stdout.close()
+    return p.wait(timeout=5)
+
+
 def test_starts_fast_and_banner_shows_the_resumed_id(sandbox):
     t = time.monotonic()
     p = start("--resume", "abc", env=sandbox.env)
     banner = p.stdout.readline()
     assert time.monotonic() - t < 1
     assert "fake-claude" in banner and "session abc" in banner
-    p.terminate()
-    assert p.wait(timeout=2) == 0
+    assert stop(p) == 0
 
 
 def test_new_session_id_when_not_resumed(sandbox):
     p = start(env=sandbox.env)
     banner = p.stdout.readline()
-    p.terminate()
-    p.wait(timeout=2)
+    stop(p)
     assert banner.startswith("fake-claude session fake-")
 
 
@@ -64,8 +71,7 @@ def test_hook_events_in_order(sandbox):
     p.stdin.write("hello\n")
     p.stdin.flush()
     assert wait_for(lambda: len(seen(log)) >= 3)
-    p.terminate()
-    p.wait(timeout=2)
+    stop(p)
     events = seen(log)
     assert [e["hook_event_name"] for e in events] == ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"]
     assert {e["session_id"] for e in events} == {"abc"} and {e["cwd"] for e in events} == {str(proj)}
@@ -90,8 +96,7 @@ def test_message_triggers_the_reply_command(sandbox):
     p.stdin.write("Please brief me. When done, reply with `cl9 msg reply m1`.\n")
     p.stdin.flush()
     assert wait_for(lambda: [e["hook_event_name"] for e in seen(log)][-1:] == ["Stop"])
-    p.terminate()
-    p.wait(timeout=2)
+    stop(p)
     assert calls.read_text() == "args: msg reply m1\nreply from hooked: done\n"
 
 
@@ -117,8 +122,7 @@ def test_trust_prompt_blocks_input_until_answered(sandbox):
     assert wait_for(lambda: names(log) == ["Notification", "SessionStart"])
     send(p, "hello")
     assert wait_for(lambda: names(log)[-2:] == ["UserPromptSubmit", "Stop"])
-    p.terminate()
-    p.wait(timeout=2)
+    stop(p)
 
 
 def test_permission_block_holds_stop_until_released(sandbox):
@@ -131,8 +135,7 @@ def test_permission_block_holds_stop_until_released(sandbox):
     assert "Stop" not in names(log)
     send(p, "y")
     assert wait_for(lambda: names(log)[-1] == "Stop")
-    p.terminate()
-    p.wait(timeout=2)
+    stop(p)
 
 
 def test_slow_turn(sandbox):
@@ -144,5 +147,4 @@ def test_slow_turn(sandbox):
     time.sleep(0.15)
     assert "Stop" not in names(log)
     assert wait_for(lambda: names(log)[-1] == "Stop")
-    p.terminate()
-    p.wait(timeout=2)
+    stop(p)
