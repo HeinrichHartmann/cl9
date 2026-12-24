@@ -43,11 +43,12 @@ cl9 SHALL install its skill under `$CL9_SKILL_HOME/.agents/skills` with the link
 
 ### Requirement: The Claude executable is configurable
 Wherever cl9 builds a Claude command line (today: a master session's resume command), it SHALL put
-`$CL9_CLAUDE` in place of `claude` when that variable is set.
+`$CL9_CLAUDE` in place of `claude` when that variable is set. The substitution happens when the
+command line is built for running; the manifest always stores the plain `claude` command.
 
 #### Scenario: Resume command uses the override
 - **WHEN** `CL9_CLAUDE` points to another executable and a master session's resume command is built
-- **THEN** the command starts with that executable and keeps the same arguments
+- **THEN** the command starts with that executable and keeps the same arguments, and the manifest still records `claude`
 
 ### Requirement: The cl9 executable is configurable
 Wherever cl9 or a test helper calls cl9 again (e.g. the fake's reply command), it SHALL use

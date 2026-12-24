@@ -71,7 +71,7 @@ those providers (e.g. `CL9_CLAUDE` = the Claude provider's executable). No per-t
 
 **Overrides in one module.** One module reads `CL9_HOME`, `CL9_SKILL_HOME` and `CL9_CLAUDE`;
 nothing else reads them. `skills.py` takes its base from `CL9_SKILL_HOME`; every place that builds a
-Claude command line (resume commands, later `start`) substitutes `CL9_CLAUDE` for `claude`.
+Claude command line (resume commands, later `start`) substitutes `CL9_CLAUDE` for `claude` at run time; manifests always store plain `claude`.
 
 **`CL9_HOME` and the index.** The index (`index.toml`: `next_id` + `[[project]] id, uuid, path,
 registered`) is read and written by one module; no locking (concurrent registrations would be a
@@ -84,8 +84,13 @@ uuid wins. Migrations: `src/cl9/migrations/m0002.py` works on raw TOML (ADR 0004
 the two supported mutations (append `.cl9/` to `.gitignore`, add the pointer section to
 `AGENTS.md`/separate `CLAUDE.md`); it refuses
 when a manifest exists, and registers; `doctor --fix` registers an unregistered manifest; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and
-children from the index only. `CL9_ROOT` and folder scans are removed; no backward compatibility:
-the owner re-runs `cl9 init` once on existing projects to register them.
+children from the index only. `CL9_ROOT` and folder scans are removed; no backward compatibility;
+existing projects are registered (and upgraded) by `cl9 doctor --fix`, never by `init`.
+
+**Providers can be `none`.** `init --tasks-provider beads|none` and `--screen-manager
+herdr|tmux|none` write the manifest fields that already exist; steps and doctor checks for a
+provider are skipped when it is `none` (`TASK_PROVIDERS` gains `none`). The harness uses this, not
+PATH tricks, for projects that need no beads.
 
 **Layout.** `tests/unit/` (existing tests moved), `tests/e2e/` (conftest with fixtures,
 `bin/fake-claude`, `tmux.py` helper, `test_lifecycle.py`). Marker `e2e` registered in `pyproject.toml`;
@@ -100,11 +105,9 @@ the owner re-runs `cl9 init` once on existing projects to register them.
 - [Fake drifts from real Claude] → the fake implements only the documented hook contract
   (ADR 0006); when Claude's behaviour surprises us, add it to the fake first, then fix cl9.
 - [`bd` writes a Dolt database per project, slower than the rest] → only the playground uses `bd`;
-  other projects skip beads via a builder flag (`beads=False`).
+  other projects are created with `--tasks-provider none`.
 
 ## Migration Plan
 
-Move existing tests to `tests/unit/` and switch them to the cl9 overrides. Owner's portfolio: after
-the owner's go, two passes over the 18 projects: (1) `cl9 doctor --fix` plan reviewed per project,
-then `--yes` (migrates and registers all); (2) `cl9 doctor --fix --yes` again so parents list
-children registered after them. No compatibility code.
+Move existing tests to `tests/unit/` and switch them to the cl9 overrides. No compatibility code.
+Real projects on the owner's machine are out of scope for this change.

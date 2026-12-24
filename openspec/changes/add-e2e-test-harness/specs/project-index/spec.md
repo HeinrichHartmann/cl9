@@ -54,6 +54,15 @@ SHALL be idempotent.
 - **WHEN** `cl9 init` runs in an empty git repo
 - **THEN** the manifest, `.cl9/AGENTS.md`, wiki skeleton, beads tracker, `AGENTS.md` with the pointer line, `CLAUDE.md` link and a `.gitignore` ignoring `.cl9/` exist, the project is registered, and the only new commit, if any, is the one `bd init` makes
 
+### Requirement: Providers are chosen per project, none included
+`cl9 init` SHALL accept `--tasks-provider` (`beads` or `none`, default `beads`) and
+`--screen-manager` (`herdr`, `tmux` or `none`, default `herdr`) and record them in the manifest.
+When a provider is `none`, cl9 SHALL neither set it up nor report findings about it.
+
+#### Scenario: No tasks provider
+- **WHEN** `cl9 init --tasks-provider none` runs with `bd` on PATH
+- **THEN** no `bd` command runs, the manifest records `provider = "none"`, and `cl9 doctor` reports nothing about a tracker
+
 ### Requirement: Tools keep their own behaviour
 cl9 SHALL follow the policies of the tools it runs and MUST NOT prevent or undo their effects; for
 example `bd init` commits its own config, and cl9 leaves that commit in place.
@@ -141,5 +150,9 @@ from cl9 v1 are not supported.
 - **THEN** its manifest is on standard 2 with a uuid and id, it is registered, and its own content is unchanged
 
 #### Scenario: Normal commands refuse an old standard
-- **WHEN** a command other than `doctor` runs on a standard-1 project
+- **WHEN** a command that acts on one project, other than `doctor`, runs on a standard-1 project
 - **THEN** it refuses and points to `cl9 doctor --fix`
+
+#### Scenario: Listing shows old projects
+- **WHEN** `cl9 ls` runs and a registered project is on standard 1
+- **THEN** it is listed and marked as needing `cl9 doctor --fix`; the listing does not fail

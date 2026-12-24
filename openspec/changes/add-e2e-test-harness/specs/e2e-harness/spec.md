@@ -140,4 +140,4 @@ status) instead of adding a separate harness.
 
 #### Scenario: Story against today's commands
 - **WHEN** the lifecycle test runs before any federation feature exists
-- **THEN** it creates a portfolio including the playground and the old project (upgraded by `doctor --fix`), all end up in the index, runs `cl9 doctor` on each, applies `cl9 doctor --fix --yes`, and the only remaining finding is the playground's invalid wiki page
+- **THEN** it creates a portfolio including the playground and the old project (upgraded by `doctor --fix`), runs `cl9 doctor` on each, applies `cl9 doctor --fix --yes` on each in two passes, all end up in the index, and the only remaining WARN or ERROR finding is the playground's invalid wiki page

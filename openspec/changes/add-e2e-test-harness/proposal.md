@@ -37,8 +37,11 @@ without spawning real Claude sessions.
   (manifest present). Bringing existing content in line is `cl9 doctor --fix`'s job, including
   registering, moving and upgrading.
 - **BREAKING (pre-release), no backward compatibility:** remove `CL9_ROOT` and every folder scan.
-  The owner's existing (standard 1) projects are upgraded and registered by `cl9 doctor --fix`,
-  after the owner's go.
+  Existing standard-1 projects are upgraded and registered by `cl9 doctor --fix`.
+- **New: providers are a per-project setting, `none` included.** `cl9 init --tasks-provider
+  beads|none` and `--screen-manager herdr|tmux|none` (defaults `beads`, `herdr`) record the choice in
+  the manifest (`[tasks] provider`, `[screen] manager`). `none` means cl9 neither creates nor checks
+  that piece: no `bd init`, no tracker findings; no screen-manager behaviour.
 - **New:** a pytest end-to-end harness under `tests/e2e/`:
   - sandbox fixture: temp folders for `CL9_HOME` and `CL9_SKILL_HOME`, `CL9_CLAUDE` = the fake,
     `CL9_BIN` = the dev build, inherited `TMUX*`/`CLAUDE_*`/`HERDR_*` variables cleared; `HOME`,
@@ -62,7 +65,7 @@ without spawning real Claude sessions.
 
 ### New Capabilities
 - `global-state`: where cl9 keeps its own global state, the cl9-specific overrides (`CL9_HOME`,
-  `CL9_SKILL_HOME`, `CL9_CLAUDE`), and that cl9 assumes no projects root.
+  `CL9_SKILL_HOME`, `CL9_CLAUDE`, `CL9_BIN`), and that cl9 assumes no projects root.
 - `project-index`: the index of known projects (low-integer ids, registration by `init`), the only
   source for "all projects" and for a project's children.
 - `e2e-harness`: the end-to-end test harness contract: isolation, portfolio builder, fake Claude,
@@ -76,7 +79,6 @@ without spawning real Claude sessions.
 - Code: `src/cl9/manifest.py` (`portfolio_root`/`projects`/`children_of` replaced by index
   lookups), `src/cl9/init.py` (registers), `src/cl9/cli.py` (`ls` reads the index), the generated
   `.cl9/AGENTS.md` (children from the index), new modules for `CL9_HOME` and the index.
-- Owner's portfolio: the 18 existing projects need one `cl9 init` each to be registered.
 - Tests: new `tests/e2e/` (fixtures, `fake-claude` script, tmux helper, lifecycle test); existing
   unit tests switch from `CL9_ROOT` to `CL9_HOME` and the index.
 - Dev dependencies: none new in Python; `tmux` and `bd` as optional system tools for e2e.
