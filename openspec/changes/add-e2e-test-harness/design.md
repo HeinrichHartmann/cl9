@@ -31,8 +31,9 @@ about. Isolation uses only cl9's own overrides; `HOME`, `PATH` and git config st
 - cl9 is called as the venv's binary (next to `sys.executable`), the working tree's build, never the
   installed `cl9`;
 - `TMUX`, `TMUX_PANE`, `CLAUDE_*`, `HERDR_*` are removed from the environment;
-- no writes under `HOME`: the builder never runs `direnv allow`; `bd`'s writes outside the project
-  are checked once (task 3.3) and redirected with bd's own settings if any exist;
+- no application state under `HOME` (caches are fine): the builder never runs `direnv allow`;
+  bd's configuration outside the project is checked once (task 3.3) and redirected with bd's own
+  settings if any exists;
 - no machine-wide process inspection: the fake runs as `fake-claude`; tests find processes only via
   the private tmux server (`#{pane_pid}` and its descendants);
 - a suite-level check compares the cl9-owned real paths (`~/.cl9`, `~/.claude/skills/cl9`,
@@ -58,8 +59,8 @@ this change provides the harness helper and a smoke test that the fake runs and 
 **Portfolio builder as a pytest fixture returning a small builder object.** Declarative
 `project(name, type=…, parent=…, upstream=True, envrc=False)` → creates folder, `git init`, initial
 commit, optional bare repo as `origin`, optional `.envrc` (never allowed), then runs `cl9 init` as
-a subprocess; the old-project preset writes its outdated v1 layout (no v2 manifest) first, so
-`cl9 init` registers it and leaves the old content for `doctor --fix`. Tests that need a removed index entry edit the index file directly. Playground and old
+a subprocess; the old-project preset writes a standard-1 manifest (no uuid/id) and the legacy
+section directly, unregistered, for `doctor --fix` to migrate. Tests that need a removed index entry edit the index file directly. Playground and old
 project are named presets built on it. Real `bd` is used for the playground issues
 (`bd create … --json`); the builder skips the test if `bd` is missing.
 
@@ -72,10 +73,14 @@ those providers (e.g. `CL9_CLAUDE` = the Claude provider's executable). No per-t
 nothing else reads them. `skills.py` takes its base from `CL9_SKILL_HOME`; every place that builds a
 Claude command line (resume commands, later `start`) substitutes `CL9_CLAUDE` for `claude`.
 
-**`CL9_HOME` and the index.** The index (`index.toml`: `next_id` + `[[project]] id, path, registered`) is read and
-written by one module, atomically (temp file + rename, guarded by a lock file for concurrent
-`init`); paths are stored resolved (`Path.resolve()`), so symlinked spellings map to one
-entry. `init` creates only what is missing and never modifies existing files or tool state, except
+**`CL9_HOME` and the index.** The index (`index.toml`: `next_id` + `[[project]] id, uuid, path,
+registered`) is read and written by one module; no locking (concurrent registrations would be a
+usage error); paths are stored resolved (`Path.resolve()`), so symlinked spellings map to one
+entry. Identity: `uuid` (uuid4, in manifest and index) decides who a project is; `id` is the index
+slot, mirrored into the manifest; `path` is location; `name` is a label. `doctor` classifies a
+manifest as unregistered / moved / copied by its uuid. Parent links: `parent` + `parent_uuid`,
+uuid wins. Migrations: `src/cl9/migrations/m0002.py` works on raw TOML (ADR 0004); `STANDARD = 2`.
+`init` creates only what is missing and never modifies existing files or tool state, except
 the two supported mutations (append `.cl9/` to `.gitignore`, add the pointer section to
 `AGENTS.md`/separate `CLAUDE.md`); it refuses
 when a manifest exists, and registers; `doctor --fix` registers an unregistered manifest; listing, `doctor` and the `.cl9/AGENTS.md` generator read projects and
@@ -100,5 +105,6 @@ the owner re-runs `cl9 init` once on existing projects to register them.
 ## Migration Plan
 
 Move existing tests to `tests/unit/` and switch them to the cl9 overrides. Owner's portfolio: after
-the owner's go, run `cl9 doctor --fix` (plan first, then `--yes`) in each of the 18 projects; it
-registers them and applies whatever else doctor reports. No compatibility code.
+the owner's go, two passes over the 18 projects: (1) `cl9 doctor --fix` plan reviewed per project,
+then `--yes` (migrates and registers all); (2) `cl9 doctor --fix --yes` again so parents list
+children registered after them. No compatibility code.

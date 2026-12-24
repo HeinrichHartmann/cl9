@@ -21,26 +21,32 @@ without spawning real Claude sessions.
     `claude`);
   - `CL9_BIN`: the cl9 executable cl9 and its helpers call back into (default `cl9`); tests always
     set it to the dev build under test, never the installed one.
-- **New:** the project index `$CL9_HOME/index.toml` (ADR 0005), minimal: `cl9 init` registers the
-  project with the next low-integer id (paths stored resolved); ids are never reused. cl9 assumes
-  the index exists: "all projects" and a project's children come from the index only.
-- **Changed: `cl9 init` is non-intrusive.** It creates what is missing from templates (`.cl9/`,
+- **New:** the project index `$CL9_HOME/index.toml` (ADR 0005) and project identity as four
+  concerns: `uuid` (identity, never changes), `id` (index slot, low integer, never reused, used for
+  selection), `path` (location, stored resolved), `name` (label, may clash). Parent links record
+  `parent` (name) and `parent_uuid`. cl9 assumes the index exists: "all projects" and children come
+  from the index only.
+- **New:** the first v2 migration (standard 1 → 2: uuid, id, registration, `parent_uuid`), run by
+  `cl9 doctor --fix`. Upgrades within v2 are supported; cl9 v1 projects are not.
+- **Changed: `cl9 init` is non-intrusive.** Tools keep their own behaviour (`bd init` commits; cl9
+  follows that). It creates what is missing from templates (`.cl9/`,
   manifest, wiki skeleton, beads, brief, `CLAUDE.md` link, `.gitignore`) and registers the project;
   it never changes a file or tool state that already exists, except two supported mutations
   (append `.cl9/` to an existing `.gitignore`; add the cl9 pointer section to an existing
   `AGENTS.md`, and to `CLAUDE.md` when that is a separate file), and refuses on an initialised project
   (manifest present). Bringing existing content in line is `cl9 doctor --fix`'s job, including
-  registering an unregistered project.
+  registering, moving and upgrading.
 - **BREAKING (pre-release), no backward compatibility:** remove `CL9_ROOT` and every folder scan.
-  The owner's existing projects are registered once by `cl9 doctor --fix`, after the owner's go.
+  The owner's existing (standard 1) projects are upgraded and registered by `cl9 doctor --fix`,
+  after the owner's go.
 - **New:** a pytest end-to-end harness under `tests/e2e/`:
   - sandbox fixture: temp folders for `CL9_HOME` and `CL9_SKILL_HOME`, `CL9_CLAUDE` = the fake,
     `CL9_BIN` = the dev build, inherited `TMUX*`/`CLAUDE_*`/`HERDR_*` variables cleared; `HOME`,
     `PATH` and git config are left alone, and tests write nothing under `HOME`;
   - portfolio builder: declaratively creates projects (git repo, optional bare upstream, optional
     `.envrc`, parent links), including one realistic "playground" project (wiki pages with valid
-    and invalid headers, loose files, real beads issues) and one "old" project (v1 leftovers,
-    legacy fenced section) for upgrade tests;
+    and invalid headers, loose files, real beads issues) and one "old" project (a standard-1
+    manifest without uuid/id, the legacy fenced section from the pilot) for the upgrade test;
   - fake Claude: a fast POSIX shell script, selected via `CL9_CLAUDE`, that mimics the behaviour cl9 relies
     on (session ids, `--resume`, hook events, reacting to messages, simulated trust prompt /
     permission block / slow turn);

@@ -50,8 +50,8 @@ Wherever cl9 builds a Claude command line (today: a master session's resume comm
 - **THEN** the command starts with that executable and keeps the same arguments
 
 ### Requirement: The cl9 executable is configurable
-Wherever cl9 or a script it installs calls cl9 again (hooks, the fake's reply command), it SHALL
-use `$CL9_BIN` when set, otherwise `cl9`.
+Wherever cl9 or a test helper calls cl9 again (e.g. the fake's reply command), it SHALL use
+`$CL9_BIN` when set, otherwise `cl9`. (Status hooks need no cl9 at all, ADR 0006.)
 
 #### Scenario: Dev build under test
 - **WHEN** `CL9_BIN` points to a cl9 build and a cl9 helper calls back into cl9

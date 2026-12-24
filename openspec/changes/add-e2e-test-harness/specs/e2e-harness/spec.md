@@ -10,8 +10,9 @@ portfolios, with a fake Claude in a private tmux server, never touching the owne
 ### Requirement: Tests are isolated from the owner's machine state
 Every end-to-end test SHALL set `CL9_HOME` and `CL9_SKILL_HOME` to fresh temporary folders,
 `CL9_CLAUDE` to the fake, `CL9_BIN` to the dev build, and remove inherited `TMUX`, `TMUX_PANE`,
-`CLAUDE_*` and `HERDR_*` variables. It SHALL leave `HOME`, `PATH` and git configuration unchanged
-and MUST NOT write anything under `HOME`, by cl9 or by tools the tests run.
+`CLAUDE_*` and `HERDR_*` variables. It SHALL leave `HOME`, `PATH` and git configuration unchanged and MUST NOT write
+application state under `HOME` (cl9's own paths, direnv's allow list, bd configuration); tool caches
+(uv, Python, git) may be written as usual.
 
 #### Scenario: cl9-owned real state untouched
 - **WHEN** the end-to-end suite runs
@@ -46,8 +47,8 @@ machine.
 ### Requirement: Portfolio builder creates realistic projects
 The harness SHALL provide a way to declare a portfolio (names, labels such as type, parent links,
 optional bare upstream repo, optional `.envrc` that is never allowed) and create it in the sandbox
-as real git repos, initialised with the real `cl9 init`. The old-project preset is a v1-style
-folder without a v2 manifest, so `cl9 init` registers it and leaves its outdated content alone.
+as real git repos, initialised with the real `cl9 init`. The old-project preset is written
+directly in the standard-1 layout (it is not created by `cl9 init`) and left unregistered.
 
 #### Scenario: Declared portfolio exists
 - **WHEN** a test declares three projects, one with a parent and one with an upstream
@@ -55,8 +56,8 @@ folder without a v2 manifest, so `cl9 init` registers it and leaves its outdated
 
 ### Requirement: Playground and old-project fixtures
 The harness SHALL offer a realistic "playground" project (several wiki pages, at least one with an
-invalid header, loose files, and real beads issues) and an "old" project in an outdated layout
-(cl9 v1 leftovers in `.cl9/`, a legacy fenced cl9 section in `AGENTS.md`).
+invalid header, loose files, and real beads issues) and an "old" project on an older v2 standard
+(a standard-1 manifest without uuid and id, the legacy fenced cl9 section in `AGENTS.md`).
 
 #### Scenario: Playground is realistic
 - **WHEN** the playground fixture is created
@@ -64,7 +65,7 @@ invalid header, loose files, and real beads issues) and an "old" project in an o
 
 #### Scenario: Old project needs upgrading
 - **WHEN** the old-project fixture is created
-- **THEN** after `cl9 init`, its existing wiki, beads and brief are unchanged, `cl9 doctor` reports it as not current, and `cl9 doctor --fix --yes` brings it to a clean state without losing its own content
+- **THEN** `cl9 doctor` reports pending migrations, and `cl9 doctor --fix --yes` migrates it to the current standard, registers it and removes the legacy section, without losing its own content
 
 ### Requirement: Fake Claude stands in for the harness
 The harness SHALL provide a fast fake Claude executable, selected through `CL9_CLAUDE`. It SHALL accept `--resume <id>`
@@ -139,4 +140,4 @@ status) instead of adding a separate harness.
 
 #### Scenario: Story against today's commands
 - **WHEN** the lifecycle test runs before any federation feature exists
-- **THEN** it creates a portfolio including the playground and old project, registers all in the index, runs `cl9 doctor` on each, applies `cl9 doctor --fix --yes`, and the only remaining finding is the playground's invalid wiki page
+- **THEN** it creates a portfolio including the playground and the old project (upgraded by `doctor --fix`), all end up in the index, runs `cl9 doctor` on each, applies `cl9 doctor --fix --yes`, and the only remaining finding is the playground's invalid wiki page
