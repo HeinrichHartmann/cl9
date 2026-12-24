@@ -346,3 +346,66 @@ def test_index_ids_uuid_lookup_and_no_reuse(tmp_path, monkeypatch):
     idx = index.load()
     assert [e.id for e in idx.projects] == [1, 3]
     assert idx.register("u9", tmp_path / "d").id == 4
+
+
+STANDARD1 = """# cl9 project manifest
+standard = 1
+name = "old"
+type = "research"
+parent = "boss"
+
+[master]
+harness = "claude"
+session = ""
+resume = []
+sandbox = ""
+
+[screen]
+manager = "herdr"
+space = ""
+
+[tools]
+cli = []
+
+[tasks]
+provider = "beads"
+"""
+
+
+def test_migration_0002_standard_1_to_2(tmp_path):
+    boss = make(tmp_path, "boss")
+    old = tmp_path / "old"
+    old.mkdir()
+    (old / ".cl9").mkdir()
+    (old / ".cl9/project.toml").write_text(STANDARD1)
+    (old / "wiki").mkdir()
+    (old / "wiki/x.md").write_text("mine\n")
+    assert any("migrations pending" in f.message for f in doctor.run(old))
+    r = CliRunner().invoke(main, ["doctor", str(old), "--fix"])
+    assert "plan only" in r.output and (old / ".cl9/project.toml").read_text() == STANDARD1
+    fix(old)
+    m = Manifest.load(old)
+    assert (m.standard, m.id, m.parent_uuid) == (2, 2, Manifest.load(boss).uuid) and m.uuid
+    assert index.load().by_uuid(m.uuid).path == str(old.resolve())
+    text = (old / ".cl9/project.toml").read_text()
+    assert text.replace(f'uuid = "{m.uuid}"\nid = 2\n', "").replace(f'\nparent_uuid = "{m.parent_uuid}"', "") \
+        == STANDARD1.replace("standard = 1", "standard = 2")
+    assert (old / "wiki/x.md").read_text() == "mine\n"
+    before = (old / ".cl9/project.toml").read_text(), index.file().read_text()
+    fix(old)  # second run: no migration, no second registration
+    assert before == ((old / ".cl9/project.toml").read_text(), index.file().read_text())
+    r = CliRunner().invoke(main, ["init", str(old), "-t", "research"])
+    assert r.exit_code != 0 and "doctor --fix" in r.output
+
+
+def test_ls_marks_standard_1(tmp_path):
+    d = make(tmp_path, "boss")
+    old = tmp_path / "old"
+    (old / ".cl9").mkdir(parents=True)
+    (old / ".cl9/project.toml").write_text(STANDARD1)
+    idx = index.load()
+    idx.register("u-old", old)
+    idx.save()
+    r = CliRunner().invoke(main, ["ls"])
+    assert r.exit_code == 0 and "boss" in r.output and "needs `cl9 doctor --fix`" in r.output
+    assert str(d.resolve()) in r.output
