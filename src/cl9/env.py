@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import shutil
+import sys
 from pathlib import Path
 
 
@@ -27,6 +29,14 @@ def bd() -> str:
     return os.environ.get("CL9_BD") or "bd"
 
 
-def cl9_bin() -> str:
-    """The cl9 executable to call back into (CL9_BIN, default cl9)."""
-    return os.environ.get("CL9_BIN") or "cl9"
+def cl9_bin() -> list[str]:
+    """The cl9 command to call back into: CL9_BIN, else the running build (`sys.executable -m cl9`)."""
+    exe = os.environ.get("CL9_BIN")
+    return [exe] if exe else [sys.executable, "-m", "cl9"]
+
+
+def project_argv(root: Path, argv: list[str]) -> list[str]:
+    """argv run inside a project's environment: `direnv exec <root>` when it has an .envrc and direnv exists."""
+    if (root / ".envrc").exists() and shutil.which("direnv"):
+        return ["direnv", "exec", str(root), *argv]
+    return list(argv)

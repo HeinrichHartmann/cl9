@@ -1,12 +1,15 @@
+import json
 import os
 import shutil
 import stat
 import subprocess
+import sys
 
+import click
 import pytest
 from click.testing import CliRunner
 
-from cl9 import beads, doctor, index, projects, section, steps
+from cl9 import beads, broadcast, doctor, env, index, projects, section, steps
 from cl9.actions import execute
 from cl9.cli import main
 from cl9.init import AlreadyInitialised, plan
@@ -302,14 +305,14 @@ def test_env_defaults_and_overrides(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     assert env.home() == tmp_path / ".cl9" and env.skill_home() == tmp_path
     assert env.claude_cmd(["claude", "--resume", "x"]) == ["claude", "--resume", "x"]
-    assert env.cl9_bin() == "cl9"
+    assert env.cl9_bin() == [sys.executable, "-m", "cl9"]
     monkeypatch.setenv("CL9_HOME", str(tmp_path / "h"))
     monkeypatch.setenv("CL9_SKILL_HOME", str(tmp_path / "s"))
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
     monkeypatch.setenv("CL9_BIN", "/x/cl9")
     assert env.home() == tmp_path / "h" and env.skill_home() == tmp_path / "s"
     assert env.claude_cmd(["claude", "--resume", "x"]) == ["/x/fake", "--resume", "x"]
-    assert env.cl9_bin() == "/x/cl9"
+    assert env.cl9_bin() == ["/x/cl9"]
 
 
 def test_skill_install_follows_skill_home(tmp_path, monkeypatch):
@@ -398,19 +401,6 @@ def test_migration_0002_standard_1_to_2(tmp_path):
     assert r.exit_code != 0 and "doctor --fix" in r.output
 
 
-def test_ls_marks_standard_1(tmp_path):
-    d = make(tmp_path, "boss")
-    old = tmp_path / "old"
-    (old / ".cl9").mkdir(parents=True)
-    (old / ".cl9/project.toml").write_text(STANDARD1)
-    idx = index.load()
-    idx.register("u-old", old)
-    idx.save()
-    r = CliRunner().invoke(main, ["ls"])
-    assert r.exit_code == 0 and "boss" in r.output and "needs `cl9 doctor --fix`" in r.output
-    assert str(d.resolve()) in r.output
-
-
 def test_providers_none_round_trip(repo, monkeypatch):
     def boom(root):
         raise AssertionError("bd must not run")
@@ -466,3 +456,92 @@ def test_init_runs_cl9_bd(repo, monkeypatch):
     assert beads.init_cmd()[0] == "/x/fake-bd"
     _, acts = plan(repo, name="p", type="project")
     assert any(a.kind == "run" and a.note.startswith("/x/fake-bd init") for a in acts)
+
+
+def set_labels(d, text):
+    f = d / ".cl9/project.toml"
+    f.write_text(f.read_text() + text)
+
+
+def test_labels_selector_and_doctor(repo):
+    init(repo)
+    set_labels(repo, '\n[labels]\nstatus = "active"\narea = "home"\n')
+    m = Manifest.load(repo)
+    assert m.labels == {"status": "active", "area": "home"}
+    assert m.selector_labels() == {"type": "research", "status": "active", "area": "home"}
+    m.save(repo)
+    assert Manifest.load(repo).labels == m.labels
+    set_labels(repo, 'bad = 3\n')
+    assert any("label `bad`" in p for p in Manifest.load(repo).problems())
+
+
+def test_info_json_and_outside_project(repo, tmp_path, monkeypatch):
+    init(repo)
+    set_labels(repo, '\n[labels]\nstatus = "active"\n')
+    (repo / "sub").mkdir()
+    monkeypatch.chdir(repo / "sub")
+    r = CliRunner().invoke(main, ["info", "--json"])
+    d = json.loads(r.output)
+    assert (d["id"], d["name"], d["path"]) == (1, "demo", str(repo.resolve()))
+    assert d["labels"] == {"type": "research", "status": "active"}
+    monkeypatch.chdir(tmp_path)
+    r = CliRunner().invoke(main, ["info"])
+    assert r.exit_code != 0 and "not in a cl9 project" in r.output
+
+
+def test_doctor_json(repo):
+    init(repo)
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--json"])
+    d = json.loads(r.output)
+    assert d["result"] in ("ok", "info", "warn", "error")
+    assert all(set(f) == {"severity", "check", "message", "fix"} for f in d["findings"])
+    assert r.exit_code == (1 if d["result"] == "error" else 0)
+
+
+def test_project_argv_wraps_in_direnv_only_with_envrc(tmp_path, monkeypatch):
+    monkeypatch.setattr(env.shutil, "which", lambda name: "/bin/direnv")
+    assert env.project_argv(tmp_path, ["ls", "-l"]) == ["ls", "-l"]
+    (tmp_path / ".envrc").write_text("")
+    assert env.project_argv(tmp_path, ["ls", "-l"]) == ["direnv", "exec", str(tmp_path), "ls", "-l"]
+    monkeypatch.setattr(env.shutil, "which", lambda name: None)
+    assert env.project_argv(tmp_path, ["ls"]) == ["ls"]
+
+
+def test_run_exit_code_and_cwd(repo, monkeypatch, capfd):
+    init(repo)
+    (repo / "sub").mkdir()
+    monkeypatch.chdir(repo / "sub")
+    r = CliRunner().invoke(main, ["run", "--", "sh", "-c", "exit 3"])
+    assert r.exit_code == 3
+    r = CliRunner().invoke(main, ["run", "--", "pwd"])
+    assert r.exit_code == 0 and capfd.readouterr().out.strip() == str(repo.resolve())
+
+
+def test_broadcast_passes_arguments_unchanged(tmp_path, monkeypatch):
+    make(tmp_path, "a")
+    calls = []
+
+    class Done:
+        stdout = iter(["hi\n"])
+        wait = lambda self: 0
+
+    monkeypatch.setattr(broadcast, "run_one", lambda argv, root, merge: calls.append(argv) or Done())
+    r = CliRunner().invoke(main, ["broadcast", "--yes", "run", "--", "sh", "-c", "echo hi"])
+    assert r.exit_code == 0 and "1 a| hi" in r.output
+    assert calls == [[*env.cl9_bin(), "run", "--", "sh", "-c", "echo hi"]]
+
+
+def test_command_tree_matches_broadcast_tables():
+    def walk(cmd, path=()):
+        for c in getattr(cmd, "commands", {}).values():
+            yield (*path, c.name), c
+            yield from walk(c, (*path, c.name))
+
+    tree = {" ".join(p): c for p, c in walk(main)}
+    assert broadcast.READ_ONLY.keys() <= tree.keys() and broadcast.JSON <= tree.keys()
+    for name, c in tree.items():
+        if name == "broadcast":  # its own --json aggregates; it is not a broadcastable command
+            continue
+        has_json = any("--json" in o.opts for o in c.params if isinstance(o, click.Option))
+        assert has_json == (name in broadcast.JSON), name
+        assert c.help, name

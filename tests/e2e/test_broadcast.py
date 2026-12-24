@@ -1,0 +1,64 @@
+"""broadcast on a throw-away portfolio (fixtures have no .envrc, so no direnv)."""
+
+import json
+import re
+
+from conftest import playground
+
+
+def label(project, text):
+    f = project / ".cl9/project.toml"
+    f.write_text(f.read_text() + "\n[labels]\n" + text)
+
+
+def portfolio(sandbox):
+    boss = sandbox.project("boss", type="domain")
+    kid = sandbox.project("kid", parent="boss")
+    play = playground(sandbox)
+    return boss, kid, play
+
+
+def test_label_selection(sandbox):
+    boss, kid, play = portfolio(sandbox)
+    label(boss, 'status = "active"\n')
+    label(play, 'status = "active"\n')
+    label(kid, 'status = "inactive"\n')
+    out = json.loads(sandbox.cl9("broadcast", "-l", "status=active", "--json", "info").stdout)
+    assert [(e["name"], e["exit"], e["result"]["labels"]["status"]) for e in out] == [("boss", 0, "active"),
+                                                                                    ("playground", 0, "active")]
+    assert [e["name"] for e in json.loads(sandbox.cl9("broadcast", "-l", "type=domain", "--json", "info").stdout)] == ["boss"]
+    assert [e["id"] for e in json.loads(sandbox.cl9("broadcast", "--json", "2,3", "info").stdout)] == [2, 3]
+
+
+def test_changing_commands_stop_or_keep_going(sandbox):
+    portfolio(sandbox)
+    r = sandbox.cl9("broadcast", "--yes", "run", "--", "false", check=False)
+    assert r.returncode == 1 and "1 failed, 0 skipped, 2 not run" in r.stdout
+    r = sandbox.cl9("broadcast", "--yes", "--keep-going", "run", "--", "false", check=False)
+    assert r.returncode == 1 and "3 failed, 0 skipped, 0 not run" in r.stdout
+    r = sandbox.cl9("broadcast", "--yes", "run", "--", "sh", "-c", "echo hi")
+    assert r.stdout.count("| hi") == 3 and "1 boss| hi" in r.stdout
+
+
+def test_nothing_runs_on_bad_requests(sandbox):
+    portfolio(sandbox)
+    touch = ["run", "--", "touch", "ran.txt"]
+    for args in (["--yes", "99", *touch], ["--yes", "broadcast", "info"], ["--json", "--yes", *touch], touch):
+        assert sandbox.cl9("broadcast", *args, check=False).returncode != 0, args
+    assert not list(sandbox.projects.glob("*/ran.txt"))
+
+
+def test_doctor_keeps_going_and_skips_old_standard(sandbox):
+    boss, kid, _ = portfolio(sandbox)
+    m = boss / ".cl9/project.toml"
+    m.write_text(m.read_text().replace("standard = 2", "standard = 1"))
+    r = sandbox.cl9("broadcast", "doctor", check=False)
+    assert "1 boss| skipped: needs `cl9 doctor --fix`" in r.stdout
+    assert re.search(r"3 playground\| .*ideas\.md", r.stdout)  # doctor ran in the later projects too
+    assert "2 kid| result:" in r.stdout and "1 skipped" in r.stdout
+    kid_manifest = kid / ".cl9/project.toml"
+    kid_manifest.unlink()
+    ls = sandbox.cl9("global", "ls").stdout.splitlines()
+    assert len(ls) == 3 and "(manifest missing)" in ls[1] and str(kid.resolve()) in ls[1]
+    r = sandbox.cl9("broadcast", "info", check=False)
+    assert "2 (manifest missing)| skipped: manifest missing" in r.stdout
