@@ -10,7 +10,7 @@ import click
 import pytest
 from click.testing import CliRunner
 
-from cl9 import beads, broadcast, doctor, env, index, projects, section, steps
+from cl9 import beads, broadcast, doctor, env, index, projects, section, status, steps
 from cl9.actions import execute
 from cl9.cli import main
 from cl9.init import AlreadyInitialised, plan
@@ -71,7 +71,7 @@ def test_init_keeps_existing_and_refuses_twice(repo):
     init(repo)
     text = (repo / "AGENTS.md").read_text()
     assert text.startswith("mine\n") and section.has_pointer(text) and text.count("\n") == 3
-    assert (repo / ".gitignore").read_text() == "x\n.cl9/\n"
+    assert (repo / ".gitignore").read_text() == "x\n.cl9/\n.claude/settings.local.json\n"
     assert (repo / "wiki/index.md").read_text() == "my index\n"
     assert (repo / ".beads/config.yaml").read_text() == "keep\n" and len(list((repo / ".beads").iterdir())) == 1
     assert index.load().by_path(repo).id == 1
@@ -680,3 +680,109 @@ def test_launch_argv_scenarios(tmp_path, monkeypatch):
     assert m.editor_argv(tmp_path) == ["sh", "-c", "nvim ."]
     monkeypatch.setattr(env.shutil, "which", lambda name: "/bin/direnv")
     assert m.editor_argv(tmp_path) == ["direnv", "exec", str(tmp_path), "sh", "-c", "nvim ."]
+
+
+def run_hook(root, event, sid="s1"):
+    payload = json.dumps({"session_id": sid, "hook_event_name": event, "cwd": str(root)})
+    return subprocess.run(["sh", str(root / ".cl9/hooks/status.sh")], input=payload, text=True, check=False,
+                          capture_output=True, cwd="/")
+
+
+def status_file(root, sid="s1"):
+    return root / ".cl9/sessions" / f"{sid}.status"
+
+
+def test_status_hook_each_event_and_unknown(repo):
+    init(repo)
+    for event, state in [("SessionStart", "started"), ("UserPromptSubmit", "working"), ("Stop", "idle"),
+                         ("Notification", "blocked"), ("SessionEnd", "ended")]:
+        assert run_hook(repo, event).returncode == 0
+        parts = status_file(repo).read_text().split()
+        assert parts[:2] == [state, event] and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", parts[2])
+        assert parts[3].isdigit()
+    before = status_file(repo).read_text()
+    assert run_hook(repo, "PreToolUse").returncode == 0 and status_file(repo).read_text() == before
+    assert sorted(p.name for p in status_file(repo).parent.iterdir()) == ["s1.status"]  # no temp files
+
+
+def test_status_hook_unchanged_state_writes_nothing(repo):
+    init(repo)
+    run_hook(repo, "Stop")
+    f = status_file(repo)
+    f.write_text("idle Stop 2000-01-01T00:00:00Z 1\n")
+    run_hook(repo, "Stop")
+    assert f.read_text() == "idle Stop 2000-01-01T00:00:00Z 1\n"
+    assert run_hook(repo, "UserPromptSubmit").returncode == 0 and f.read_text().startswith("working ")
+
+
+def test_status_hook_garbage_input_exits_zero(repo):
+    init(repo)
+    r = subprocess.run(["sh", str(repo / ".cl9/hooks/status.sh")], input="not json", text=True, check=False)
+    assert r.returncode == 0 and not (repo / ".cl9/sessions").exists()
+
+
+def test_init_installs_and_registers_status_hook(repo):
+    init(repo)
+    assert (repo / ".cl9/hooks/status.sh").read_text() == status.packaged()
+    s = json.loads((repo / ".claude/settings.local.json").read_text())
+    for ev in status.EVENTS:
+        assert s["hooks"][ev] == [{"hooks": [{"type": "command", "command": f'sh "{repo.resolve()}/.cl9/hooks/status.sh"'}]}]
+    assert ".claude/settings.local.json" in (repo / ".gitignore").read_text().splitlines()
+    assert sev(doctor.run(repo), "status") == {"ok"}
+
+
+def test_fix_keeps_other_settings_and_replaces_moved_entry(repo):
+    init(repo)
+    p = repo / ".claude/settings.local.json"
+    s = json.loads(p.read_text())
+    s["permissions"] = {"allow": ["Bash(ls)"]}
+    s["hooks"]["Stop"].insert(0, {"hooks": [{"type": "command", "command": "echo mine"}]})
+    s["hooks"]["Stop"][1]["hooks"][0]["command"] = 'sh "/old/place/.cl9/hooks/status.sh"'
+    p.write_text(json.dumps(s, indent=2))
+    assert "status" in {f.check for f in doctor.run(repo) if f.severity == "warn"}
+    fix(repo)
+    s = json.loads(p.read_text())
+    assert s["permissions"] == {"allow": ["Bash(ls)"]}
+    assert s["hooks"]["Stop"][0]["hooks"][0]["command"] == "echo mine"
+    assert [e["hooks"][0]["command"] for e in s["hooks"]["Stop"]].count(status.command(repo.resolve())) == 1
+    assert len(s["hooks"]["Stop"]) == 2 and not any("/old/place" in json.dumps(e) for e in s["hooks"]["Stop"])
+    assert sev(doctor.run(repo), "status") == {"ok"}
+
+
+def test_outdated_or_missing_script_is_repaired(repo):
+    init(repo)
+    script = repo / ".cl9/hooks/status.sh"
+    script.write_text("old\n")
+    assert sev(doctor.run(repo), "status") == {"warn"}
+    fix(repo)
+    assert script.read_text() == status.packaged()
+    script.unlink()
+    assert sev(doctor.run(repo), "status") == {"warn"}
+    fix(repo)
+    assert script.read_text() == status.packaged()
+
+
+def test_malformed_settings_never_overwritten(repo):
+    p = repo / ".claude/settings.local.json"
+    p.parent.mkdir()
+    p.write_text("{ not json")
+    r = CliRunner().invoke(main, ["init", str(repo), "-t", "research", "--tasks-provider", "none"])
+    assert r.exit_code != 0 and "not valid JSON" in r.output and not (repo / ".cl9/project.toml").exists()
+    p.write_text("{}")
+    init(repo)
+    p.write_text("{ not json")
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
+    assert r.exit_code == 1 and "not valid JSON" in r.output and p.read_text() == "{ not json"
+
+
+def test_info_master_state(repo, monkeypatch):
+    init(repo, session="s1")
+    monkeypatch.chdir(repo)
+    d = json.loads(CliRunner().invoke(main, ["info", "--json"]).output)
+    assert d["master"] == {"session": "s1", "state": None, "since": None}
+    assert "master -" in CliRunner().invoke(main, ["info"]).output
+    status_file(repo).parent.mkdir(parents=True)
+    status_file(repo).write_text("idle Stop 2026-12-24T10:00:00Z 123\n")
+    d = json.loads(CliRunner().invoke(main, ["info", "--json"]).output)
+    assert d["master"] == {"session": "s1", "state": "idle", "since": "2026-12-24T10:00:00Z"}
+    assert "master idle" in CliRunner().invoke(main, ["info"]).output

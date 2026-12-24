@@ -148,3 +148,53 @@ def test_slow_turn(sandbox):
     assert "Stop" not in names(log)
     assert wait_for(lambda: names(log)[-1] == "Stop")
     stop(p)
+
+
+def master_state(sandbox, proj):
+    import json
+    return json.loads(sandbox.cl9("info", "--json", cwd=proj).stdout)["master"]
+
+
+def test_status_hook_end_to_end(sandbox):
+    import json
+    proj = sandbox.projects / "hooked"
+    proj.mkdir(parents=True)
+    sandbox.git(proj, "init", "-q", "-b", "main")
+    sandbox.cl9("init", proj, "-t", "development", "--tasks-provider", "none", "--session", "S1")
+    settings = proj / ".claude/settings.local.json"
+    data = json.loads(settings.read_text())
+    data["permissions"] = {"allow": ["Bash(ls)"]}
+    settings.write_text(json.dumps(data, indent=2))
+    sandbox.git(proj, "add", "-A")
+    sandbox.git(proj, "commit", "-q", "-m", "init")
+    assert sandbox.git(proj, "status", "--porcelain").stdout == ""  # hook files are ignored
+
+    p = start("--resume", "S1", cwd=proj, env={**sandbox.env, "FAKE_CLAUDE_BLOCK": "1"})
+    p.stdout.readline()
+    assert wait_for(lambda: master_state(sandbox, proj)["state"] == "started")
+    send(p, "hello")
+    assert wait_for(lambda: master_state(sandbox, proj)["state"] == "blocked")
+    send(p, "y")
+    assert wait_for(lambda: master_state(sandbox, proj)["state"] == "idle")
+    m = master_state(sandbox, proj)
+    assert m["session"] == "S1" and m["since"]
+    assert (proj / ".cl9/sessions/S1.status").read_text().startswith("idle Stop ")
+    stop(p)
+    assert wait_for(lambda: master_state(sandbox, proj)["state"] == "ended")
+    assert json.loads(settings.read_text())["permissions"] == {"allow": ["Bash(ls)"]}
+
+
+def test_moved_project_is_reregistered_once(sandbox):
+    import json
+    proj = sandbox.project("before")
+    new = sandbox.projects / "after path"  # a space: the quoted command must still run
+    proj.rename(new)
+    sandbox.cl9("doctor", new, "--fix", "--yes")
+    stops = json.loads((new / ".claude/settings.local.json").read_text())["hooks"]["Stop"]
+    assert [e["hooks"][0]["command"] for e in stops] == [f'sh "{new.resolve()}/.cl9/hooks/status.sh"']
+    p = start("--resume", "S2", cwd=new, env=sandbox.env)
+    p.stdout.readline()
+    send(p, "hi")
+    assert wait_for(lambda: (new / ".cl9/sessions/S2.status").exists() and
+                    (new / ".cl9/sessions/S2.status").read_text().startswith("idle"))
+    stop(p)
