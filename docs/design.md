@@ -225,6 +225,8 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
 - Messages: `send` delivers text + "reply with `cl9 msg reply <id>`"; sent/reply files in each
   project's `.cl9/msgs/`; `cl9 broadcast msg show <id>` collects. cl9 owns the transport only.
 - Screen-manager adapter (Herdr, then tmux and a fake); `[screen]` fields replace spaces.toml.
+- `cl9 global` only for truly global state: the index (`global ls`, `global doctor`, later
+  `prune`). It never acts inside projects; that is `broadcast`.
 
 Only master sessions are long-lived and restored; sub-agents are short-lived. Anything that changes
 the contract is a standard bump with a migration (§9).

@@ -39,12 +39,12 @@ registered = 2026-12-24T09:21:34+01:00
     increasing, never reused (tombstoned ids stay taken). No UUIDs.
   - `name`: defaults to the folder name at `init`; renamed by editing the manifest. **The local
     manifest is authoritative**: renaming it locally renames the project globally. Names are unique
-    across the index (`global doctor` errors on duplicates).
+    across the index (`cl9 global doctor` errors on duplicates).
   - Consistency: folder name = project name = GitHub repo name (when there is an upstream), ideally.
     `doctor` **warns** when they differ and suggests renaming by hand; `--fix` never renames.
 - Facts about a project stay in its manifest; the index only answers "which folders are projects".
 - `init` registers; `doctor` checks the project is registered; `doctor --fix` registers it.
-- Index-wide maintenance (`cl9 index prune`, tombstoning, rescans) is a global command and comes later.
+- Index-wide maintenance lives under `cl9 global` (§7).
 - Plain TOML, written atomically (write temp, rename). No database until we need queries or history.
 
 ### 2. Active / inactive, as a label
@@ -125,6 +125,15 @@ Concepts copied from Kubernetes: every project has an **id** and free-form **lab
   selectors for live state) are added only when needed, and then with exactly kubectl's syntax and
   semantics. Nothing kubectl-like with different meaning.
 - `broadcast` prints the resolved targets (id, name) before acting.
+
+### 7. `cl9 global`: only truly global state
+`cl9 global` is reserved for state that belongs to no single project: the index (and later other
+files under `~/.cl9/`). It never acts *inside* projects; that is `broadcast`'s job.
+- `cl9 global ls`: the index as stored (id, name, path, registered/removed), without running
+  anything in the projects (for the live view: `cl9 broadcast info`).
+- `cl9 global doctor [--fix --yes]`: index health: duplicate names, entries whose folder or
+  manifest is gone (fix: tombstone), unregistered projects under the scan roots (report).
+- Later: `cl9 global prune` (drop tombstones), rescans.
 
 ## Consequences
 + The reboot story becomes one command: `cl9 broadcast start`.
