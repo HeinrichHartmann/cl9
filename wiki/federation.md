@@ -1,7 +1,7 @@
 ---
 type: topic
 id: federation
-title: Federation: fleet management
+title: "Federation: fleet management"
 updated: '2026-12-24'
 sources: [adr/0005-federation-index-broadcast.md, adr/0006-session-status-hook.md]
 tags: [federation]
