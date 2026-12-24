@@ -43,8 +43,8 @@ registered = 2026-12-24T09:21:34+01:00
 - Index-wide maintenance (`cl9 index prune`, tombstoning, rescans) is a global command and comes later.
 - Plain TOML, written atomically (write temp, rename). No database until we need queries or history.
 
-### 2. Active / inactive, in the manifest
-`[master] state = "active" | "inactive"`. Only active projects are restored and receive fan-out messages.
+### 2. Active / inactive, as a label
+Label `state = "active" | "inactive"` (see §6). Only active projects are restored.
 `cl9 activate` / `cl9 deactivate` set it. (Last-touched time is informational, not a state.)
 
 ### 3. Screen-manager adapter
@@ -87,16 +87,22 @@ Replies stay where they are written; cl9 stores no copies.
 - Files first because every harness can write a file; an MCP endpoint can replace the transport
   later without changing the contract (path + header).
 
-### 6. Selecting projects (Kubernetes conventions)
-Every `cl9 global` command takes the same selection, modelled on `kubectl`:
-- **Positional** ids or names: `cl9 global ls 3 Math 'Signals*'` (globs allowed).
-- **Label selector** `-l` / `--selector`, kubectl syntax: `key=value`, `key!=value`,
-  `key in (a,b)`, `key notin (a,b)`, `key` (exists), `!key` (absent), comma = AND.
-  Built-in labels from the manifest: `type`, `parent`, `name`; own labels in `[labels]` of the
-  manifest (e.g. `client = "eg-levern"`, `public = "true"`).
-- **Field selector** `--field-selector` for live state: `state=active|inactive`,
-  `status=idle|working|blocked|ended` (master session, ADR 0006).
-- `--all` for every registered project; the default is active projects.
+### 6. Labels and selection (Kubernetes concepts, minimal syntax)
+Concepts copied from Kubernetes: every project has an **id** and free-form **labels**
+(key = value); commands select projects by id/name or by label. No namespaces.
+
+- **Labels** live in the manifest's `[labels]` table and are free-form; set them by hand (later
+  `cl9 label key=value`). `type` becomes a label (suggested values: development, project, domain,
+  operations, research, publishing; not enforced). `state` (active/inactive) is a label too.
+  `name` and `parent` stay top-level fields and are also matchable as labels.
+- **Selection** (what is implemented now):
+  - positional ids or names: `cl9 global ls 3 Math`;
+  - `-l key=value[,key=value…]`: equality, comma = AND.
+  - Default: **all registered projects**. Commands whose meaning implies it add their own filter
+    (e.g. `restore` only starts projects with `state=active`), and say so in the plan.
+- **Growth rule:** further selector forms (`!=`, `in (…)`, `notin`, exists/`!key`, globs, field
+  selectors for live status) are added only when needed, and then with exactly kubectl's syntax and
+  semantics. Nothing kubectl-like with different meaning.
 - Every command prints the resolved targets (id, name) before acting.
 
 ### 7. Acting on projects: `global doctor`, `global run`

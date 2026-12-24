@@ -213,7 +213,7 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
 
 **Step 1 (to build):**
 - Index: `init` registers, `doctor` checks, `doctor --fix` registers; pruning later.
-- `[master] state = active|inactive`; `cl9 activate/deactivate`.
+- Label `state = active|inactive`; `cl9 activate/deactivate`.
 - Screen-manager adapter (Herdr first): running / start / send / status, keyed by `cl9.project` label.
 - `cl9 global restore [--dry-run]`: start the master session of every active project that is not running.
 - `cl9 global msg send|status|collect` (sender) and `cl9 msg reply|ls` (receiver, project-local):
@@ -224,8 +224,9 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
 - Command layout: `cl9 <cmd>` is project-local; `cl9 global <cmd>` works across the index
   (`ls`, `doctor`, `run`, `restore`, `msg`).
 - Identity: numeric id from the index (never reused) + unique manifest `name`.
-- Selection, kubectl style: positional ids/names/globs, `-l` label selector (`type`, `parent`,
-  `name` + manifest `[labels]`), `--field-selector` for live state, `--all`.
+- Labels (Kubernetes concept): free-form `[labels]` in the manifest; `type` and `state` are labels.
+  Selection now: positional ids/names and `-l key=value,…` (equality, AND); default all projects.
+  More selector forms only when needed, then with exact kubectl semantics.
 - `cl9 global run [sel] -- <cmd>`: stewardship commands inside each project's environment;
   skips projects whose master agent is working.
 - `spaces.toml` fields move into manifests (`[screen]`), then it is retired.
