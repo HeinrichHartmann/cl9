@@ -22,7 +22,8 @@ calls), plugin JS functions (Claude-specific). Measured on this machine: `sh` < 
   `doctor` compares it with the packaged copy; `doctor --fix` replaces it after a cl9 upgrade. It registers as a `command` hook in the project's
   **`.claude/settings.local.json`** (local, gitignored by Claude Code, never committed).
 - Events: `SessionStart` → started, `UserPromptSubmit` → working, `Stop` → idle (waiting for input),
-  `Notification` → blocked (needs permission or input), `SessionEnd` → ended. No per-tool events.
+  `Notification` → blocked, only for `notification_type` `permission_prompt` or `elicitation_dialog` (other
+  types, e.g. the `idle_prompt` reminder about 60 s after each turn, change nothing), `SessionEnd` → ended. No per-tool events.
 - The script extracts `session_id` from stdin with `sed` (no jq dependency). **Only the master
   session is tracked** (changed by the master-pid change, 2026-12-24): the hook reads
   `[master] session` from `.cl9/project.toml` by line match and does nothing for any other session.

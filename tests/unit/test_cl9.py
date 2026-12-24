@@ -764,7 +764,8 @@ def test_global_doctor(tmp_path):
         broadcast.select([1], None)
     assert [t.id for t in broadcast.select([], None)] == [3, 4]
 def run_hook(root, event, sid="s1"):
-    payload = json.dumps({"session_id": sid, "hook_event_name": event, "cwd": str(root)})
+    extra = {"notification_type": "permission_prompt"} if event == "Notification" else {}
+    payload = json.dumps({"session_id": sid, "hook_event_name": event, "cwd": str(root), **extra})
     return subprocess.run(["sh", str(root / ".cl9/hooks/status.sh")], input=payload, text=True, check=False,
                           capture_output=True, cwd="/", env=hook_env())
 
@@ -782,8 +783,8 @@ def hook_env(**kw):
     return {**e, **kw}
 
 
-def hook(root, event, sid="s1", **env):
-    payload = json.dumps({"session_id": sid, "hook_event_name": event})
+def hook(root, event, sid="s1", ntype=None, **env):
+    payload = json.dumps({"session_id": sid, "hook_event_name": event, **({"notification_type": ntype} if ntype else {})})
     return subprocess.run(["sh", str(root / ".cl9/hooks/status.sh")], input=payload, text=True, check=False,
                           capture_output=True, env=hook_env(**env))
 
@@ -875,6 +876,21 @@ def test_hook_manifest_line_match_tolerates_whitespace(repo):
     f.write_text(f.read_text().replace('session = ""', '  session\t=\t"s1"  # who'))
     hook(repo, "Stop")
     assert read_pid(repo)["session"] == "s1"
+
+
+def test_hook_notification_blocks_only_for_questions(repo):
+    init(repo, session="s1")
+    pid_file(repo).write_text(f"session=s1\npid={os.getpid()}\nstarted={status.started_of(os.getpid())}\n"
+                              "terminal=-\nstate=idle\nsince=2000-01-01T00:00:00Z\n")
+    before = pid_file(repo).read_text()
+    for nt in ("idle_prompt", "auth_success", "agent_needs_input", None):  # no type: nothing changes either
+        assert hook(repo, "Notification", ntype=nt).returncode == 0
+        assert pid_file(repo).read_text() == before
+    hook(repo, "Notification", ntype="permission_prompt")
+    assert read_pid(repo)["state"] == "blocked"
+    hook(repo, "Stop")
+    hook(repo, "Notification", ntype="elicitation_dialog")
+    assert read_pid(repo)["state"] == "blocked"
 
 
 def test_hook_stale_file_is_taken_over(repo):

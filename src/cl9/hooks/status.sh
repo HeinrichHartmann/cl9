@@ -11,7 +11,9 @@ case "$ev" in
   SessionStart) state=started ;;
   UserPromptSubmit) state=working ;;
   Stop) state=idle ;;
-  Notification) state=blocked ;;
+  Notification)  # only a question for the user blocks; idle_prompt, auth_success etc. change nothing
+    nt=$(printf '%s' "$input" | sed -n 's/.*"notification_type" *: *"\([^"]*\)".*/\1/p' | head -n 1)
+    case "$nt" in permission_prompt|elicitation_dialog) state=blocked ;; *) exit 0 ;; esac ;;
   SessionEnd) state=ended ;;
   *) exit 0 ;;
 esac

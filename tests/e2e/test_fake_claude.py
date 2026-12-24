@@ -127,7 +127,7 @@ def test_trust_prompt_blocks_input_until_answered(sandbox):
 
 def test_permission_block_holds_stop_until_released(sandbox):
     proj, log = hooked_project(sandbox)
-    p = start(cwd=proj, env={**sandbox.env, "FAKE_CLAUDE_BLOCK": "1"})
+    p = start(cwd=proj, env={**sandbox.env, "FAKE_CLAUDE_BLOCK": "1", "FAKE_CLAUDE_IDLE_PROMPT": "1"})
     p.stdout.readline()
     send(p, "hello")
     assert wait_for(lambda: names(log) == ["SessionStart", "UserPromptSubmit", "Notification"])
@@ -169,7 +169,7 @@ def test_status_hook_end_to_end(sandbox):
     sandbox.git(proj, "commit", "-q", "-m", "init")
     assert sandbox.git(proj, "status", "--porcelain").stdout == ""  # hook files are ignored
 
-    p = start("--resume", "S1", cwd=proj, env={**sandbox.env, "FAKE_CLAUDE_BLOCK": "1"})
+    p = start("--resume", "S1", cwd=proj, env={**sandbox.env, "FAKE_CLAUDE_BLOCK": "1", "FAKE_CLAUDE_IDLE_PROMPT": "1"})
     p.stdout.readline()
     assert wait_for(lambda: master_state(sandbox, proj)["state"] == "started")
     send(p, "hello")

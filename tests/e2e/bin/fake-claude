@@ -10,6 +10,8 @@
 # FAKE_CLAUDE_BLOCK=1 (permission block in each turn).
 # A prompt saying "reply with `cl9 msg reply <id>`" runs that command (via ${CL9_BIN:-cl9}) with a
 # canned reply naming the project on stdin.
+# Notification events carry "notification_type": permission_prompt for the trust question and the block;
+# FAKE_CLAUDE_IDLE_PROMPT=1 adds an idle_prompt Notification after each finished turn.
 # Each command gets {"session_id", "hook_event_name", "cwd"} on stdin. No hooks: skipped silently.
 session=""
 while [ $# -gt 0 ]; do
@@ -35,7 +37,7 @@ fire() {
 '
   for cmd in $cmds; do
     IFS=$old_ifs
-    printf '{"session_id":"%s","hook_event_name":"%s","cwd":"%s"}\n' "$session" "$1" "$PWD" | sh -c "exec $cmd" 2>/dev/null
+    printf '{"session_id":"%s","hook_event_name":"%s","cwd":"%s"%s}\n' "$session" "$1" "$PWD" "${2:+,\"notification_type\":\"$2\"}" | sh -c "exec $cmd" 2>/dev/null
   done
   IFS=$old_ifs
   return 0
@@ -49,7 +51,7 @@ echo "fake-claude session $session"
 # FAKE_CLAUDE_TRUST=1: ask the folder-trust question first; prompts are ignored until it is answered
 if [ -n "$FAKE_CLAUDE_TRUST" ]; then
   echo "fake-claude: do you trust the files in this folder? (y/n)"
-  fire Notification
+  fire Notification permission_prompt
   while IFS= read -r line; do
     case "$line" in y|yes) break ;; esac
   done
@@ -61,7 +63,7 @@ while IFS= read -r line; do
   # FAKE_CLAUDE_BLOCK=1: stop on a permission question; no Stop until it is answered
   if [ -n "$FAKE_CLAUDE_BLOCK" ]; then
     echo "fake-claude: permission needed (y/n)"
-    fire Notification
+    fire Notification permission_prompt
     while IFS= read -r answer; do
       case "$answer" in y|yes) break ;; esac
     done
@@ -74,5 +76,6 @@ while IFS= read -r line; do
   fi
   echo "fake-claude: ok"
   fire Stop
+  [ -z "$FAKE_CLAUDE_IDLE_PROMPT" ] || fire Notification idle_prompt
 done
 finish
