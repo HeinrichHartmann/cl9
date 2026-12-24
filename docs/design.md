@@ -204,18 +204,22 @@ cl9 owns the task and wiki *systems*, so it is responsible for their data surviv
 - cl9 never degrades task content: no dropping closed issues, comments or fields to fit a
   target. If the target cannot hold something, the migration keeps it in an export file and says so.
 
-## 10. Federation layer (owned, not built)
+## 10. Federation layer (ADR 0005)
 
-cl9 also owns the contract that a future federation layer (the main session, a portfolio view,
-cross-project coordination) relies on. Nothing is built yet; what cl9 standardizes now so it can
-plug in later:
+cl9 owns the contract a federation relies on, and builds its first step.
 
-- **Discovery**: a project is a folder with `.cl9/project.toml`; `cl9 ls` enumerates them.
-- **Identity and relations**: `name`, `type`, advisory `parent` (flat, ADR 0001).
-- **Uniform read interfaces**: tasks via beads (`bd ... --json`), knowledge via the wiki layout
-  and headers, history via git, the main session via `[main]` in the manifest.
-- **Machine-readable status**: `cl9 doctor --json` and `cl9 ls --json` (to add) so a federation
-  layer reads compliance and state without parsing prose.
-- **Turf rules** in `.cl9/AGENTS.md`: read down, report up, nothing sideways.
+**Contract (standardized now):** discovery via the project index `~/.cl9/index.toml` plus
+manifests; identity and relations (`name`, `type`, advisory `parent`); read interfaces (beads,
+wiki, git, `[main]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`.
 
-Anything that changes this contract is a standard bump with a migration (§9).
+**Step 1 (to build):**
+- Index: `init` registers, `doctor` checks, `doctor --fix` registers; pruning later.
+- `[main] state = active|inactive`; `cl9 activate/deactivate`.
+- Screen-manager adapter (Herdr first): running / start / send / status, keyed by `cl9.project` label.
+- `cl9 restore [--dry-run]`: start the main session of every active project that is not running.
+- `cl9 brief "<q>" --yes` / `cl9 brief collect <id>`: answers in `.cl9/briefings/<id>.md` with a
+  fixed header, gathered into `~/.cl9/briefings/<id>/`.
+- `spaces.toml` fields move into manifests (`[screen]`), then it is retired.
+
+Only main sessions are long-lived and restored; sub-agents are short-lived. Anything that changes
+the contract is a standard bump with a migration (§9).

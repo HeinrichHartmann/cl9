@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cl9/page",
+  "title": "Wiki page header: metadata every page carries",
+  "type": "object",
+  "required": ["type", "id", "title", "updated", "sources"],
+  "properties": {
+    "type": {"type": "string", "description": "Page kind, e.g. topic, entity, index; may select schemas/<kind>.schema.json for a data block"},
+    "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "Stable slug, equals the file name"},
+    "title": {"type": "string", "minLength": 1},
+    "updated": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "sources": {"type": "array", "items": {"type": "string"}},
+    "tags": {"type": "array", "items": {"type": "string"}},
+    "related": {"type": "array", "items": {"type": "string"}},
+    "data": {"type": "object"}
+  }
+}
