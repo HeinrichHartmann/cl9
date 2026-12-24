@@ -11,3 +11,5 @@ Where code and documents live, tools, commands, deploy and review rules.
 
 ## Rules
 What you must never do without asking.
+
+This project is managed via cl9 (agentic workflow federation); for details see @.cl9/AGENTS.md

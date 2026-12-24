@@ -45,6 +45,11 @@ class GitState:
         return Path(d) / "hooks" if d else None
 
     @staticmethod
+    def tracked(root: Path, sub: str) -> list[str]:
+        out = git(root, "ls-files", "--", sub) or ""
+        return [ln for ln in out.splitlines() if ln]
+
+    @staticmethod
     def ignored(root: Path, rel: str) -> bool:
         return subprocess.run(
             ["git", "-C", str(root), "check-ignore", "-q", rel], check=False, capture_output=True

@@ -16,8 +16,10 @@ from .actions import Action
 from .gitstate import GitState, git
 from .manifest import LOCAL_DIR, Manifest
 
+CL9_DIR = Path(".cl9")
+
 Step = Callable[[Path, Manifest], list[Action]]
-GITIGNORE_LINE = f"{LOCAL_DIR.as_posix()}/"
+GITIGNORE_LINE = ".cl9/"  # all cl9 state is local to this machine
 
 
 def _real(p: Path) -> bool:
@@ -69,40 +71,53 @@ def brief_move(root: Path, m: Manifest) -> list[Action]:
     return [Action("move", "CLAUDE.md", "-> AGENTS.md, CLAUDE.md becomes a link", apply, [claude])]
 
 
-def _section_targets(root: Path) -> list[Path]:
+def _brief_targets(root: Path) -> list[Path]:
     """Every real brief file a harness reads: AGENTS.md, and CLAUDE.md if it is a separate file."""
     agents, claude = root / "AGENTS.md", root / "CLAUDE.md"
     return [p for p in (agents, claude) if _real(p)] or [agents]
 
 
-def cl9_section(root: Path, m: Manifest, *, rewrite: bool = True) -> list[Action]:
-    new = section.expected(root, m)
+def cl9_brief(root: Path, m: Manifest) -> list[Action]:
+    """Generate .cl9/AGENTS.md (cl9-owned, gitignored)."""
+    p = root / section.FILE
+    new = section.expected(m)
+    if p.exists() and section.body_without_header(p.read_text()) == section.body_without_header(new):
+        return []
+
+    def apply() -> None:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(section.expected(m))
+
+    return [Action("rewrite" if p.exists() else "create", str(section.FILE), "generated", apply)]
+
+
+def pointer(root: Path, m: Manifest) -> list[Action]:
+    """One line in each committed brief pointing at .cl9/AGENTS.md."""
     out = []
-    for p in _section_targets(root):
-        rel = p.name
-        text = p.read_text() if p.exists() else ""
-        found = section.find(text)
-        if len(found) > 1:
-            out.append(Action("skip", rel, f"{len(found)} cl9 sections: fix by hand"))
+    for p in _brief_targets(root):
+        if p.exists() and section.has_pointer(p.read_text()):
             continue
-        if found:
-            f = found[0]
-            if new == text[f.span[0]:f.span[1]]:
-                continue
-            if f.edited:
-                out.append(Action("skip", rel, "cl9 section was edited by hand: not overwritten"))
-                continue
-            if not rewrite:
-                out.append(Action("skip", rel, "cl9 section outdated: run `cl9 doctor --fix`"))
-                continue
-            kind, note = "rewrite", f"cl9 section v:{f.version} -> current"
-        else:
-            kind, note = "append", "cl9 section"
 
         def apply(p: Path = p) -> None:
-            p.write_text(section.replace(p.read_text() if p.exists() else "", section.expected(root, m)))
+            text = p.read_text() if p.exists() else ""
+            if not section.has_pointer(text):  # a brief created earlier in this plan may have it
+                p.write_text(section.add_pointer(text))
 
-        out.append(Action(kind, rel, note, apply, [p]))
+        out.append(Action("append", p.name, "cl9 pointer line", apply, [p]))
+    return out
+
+
+def legacy_section(root: Path, m: Manifest) -> list[Action]:
+    """Remove the fenced cl9 section earlier pilots wrote into committed briefs."""
+    out = []
+    for p in _brief_targets(root):
+        if not (p.exists() and section.has_legacy(p.read_text())):
+            continue
+
+        def apply(p: Path = p) -> None:
+            p.write_text(section.strip_legacy(p.read_text()))
+
+        out.append(Action("rewrite", p.name, "remove old cl9 section (now in .cl9/AGENTS.md)", apply, [p]))
     return out
 
 
@@ -155,9 +170,9 @@ def beads_hooks(root: Path, m: Manifest) -> list[Action]:
     return out
 
 
-INIT_STEPS: list[Step] = [local_dir, gitignore, brief_files,
-                          lambda r, m: cl9_section(r, m, rewrite=False), wiki, beads_store]
-FIX_STEPS: list[Step] = [local_dir, gitignore, brief_move, brief_files, cl9_section, wiki, beads_store, beads_hooks]
+INIT_STEPS: list[Step] = [local_dir, gitignore, brief_files, cl9_brief, pointer, wiki, beads_store]
+FIX_STEPS: list[Step] = [local_dir, gitignore, brief_move, brief_files, legacy_section, cl9_brief, pointer,
+                         wiki, beads_store, beads_hooks]
 
 
 def plan(root: Path, m: Manifest, steps: list[Step]) -> list[Action]:

@@ -43,13 +43,17 @@ def repo(tmp_path):
 def test_init_creates_standard(repo):
     m, acts = init(repo)
     created = {a.path for a in acts if a.kind in ("create", "link", "run")}
-    assert created >= {".cl9/project.toml", "AGENTS.md", "CLAUDE.md", "wiki/index.md",
+    assert created >= {".cl9/project.toml", ".cl9/AGENTS.md", "AGENTS.md", "CLAUDE.md", "wiki/index.md",
                        "wiki/schemas/page.schema.json", ".beads/"}
     assert os.readlink(repo / "CLAUDE.md") == "AGENTS.md"
-    assert ".cl9/local/" in (repo / ".gitignore").read_text()
+    assert ".cl9/" in (repo / ".gitignore").read_text().splitlines()
     m = Manifest.load(repo)
     assert (m.name, m.type, m.standard) == ("demo", "research", STANDARD)
-    assert len(section.find((repo / "AGENTS.md").read_text())) == 1
+    brief = (repo / "AGENTS.md").read_text()
+    assert brief.count(".cl9/AGENTS.md") == 1 and "Reports to" not in brief
+    assert "Reports to" in (repo / ".cl9/AGENTS.md").read_text()
+    assert "warn" not in sev(doctor.run(repo), "section")
+    assert "error" not in sev(doctor.run(repo), "git")
 
 
 def test_init_idempotent_and_keeps_existing(repo):
@@ -58,10 +62,10 @@ def test_init_idempotent_and_keeps_existing(repo):
     _, acts = init(repo)
     assert {a.kind for a in acts} <= {"skip", "append"}
     text = (repo / "AGENTS.md").read_text()
-    assert text.startswith("mine\n") and len(section.find(text)) == 1
+    assert text.startswith("mine\n") and section.has_pointer(text)
     _, acts = init(repo)
-    assert {a.kind for a in acts} == {"skip"}
-    assert (repo / ".gitignore").read_text().count(".cl9/local/") == 1
+    assert {a.kind for a in acts} <= {"skip"}
+    assert (repo / ".gitignore").read_text().count(".cl9/") == 1
 
 
 def test_init_session_resume(repo):
@@ -74,7 +78,7 @@ def test_init_with_only_claude_md_does_not_create_agents(repo):
     init(repo)
     assert not (repo / "AGENTS.md").exists()
     text = (repo / "CLAUDE.md").read_text()
-    assert text.startswith("old brief") and len(section.find(text)) == 1
+    assert text.startswith("old brief") and section.has_pointer(text)
 
 
 def test_dry_run_writes_nothing(repo):
@@ -93,30 +97,33 @@ def test_fix_moves_claude_md_with_backup(repo):
     assert (bdir / "CLAUDE.md").read_text().startswith("old brief\n")
 
 
-def test_section_in_both_briefs_and_hand_edit_protected(repo):
+def test_pointer_in_both_briefs(repo):
     (repo / "AGENTS.md").write_text("a\n")
     (repo / "CLAUDE.md").write_text("c\n")
     init(repo)
     for n in ("AGENTS.md", "CLAUDE.md"):
-        assert len(section.find((repo / n).read_text())) == 1
-    p = repo / "AGENTS.md"
-    p.write_text(p.read_text().replace("Scratch", "SCRATCH"))
-    m = Manifest.load(repo)
-    acts = steps.plan(repo, m, steps.FIX_STEPS)
-    assert any(a.kind == "skip" and "edited" in a.note for a in acts)
-    assert "warn" in sev(doctor.run(repo), "section")
+        assert section.has_pointer((repo / n).read_text())
 
 
-def test_section_outdated_is_rewritten(repo):
+def test_fix_removes_legacy_section_and_regenerates(repo):
     init(repo)
     p = repo / "AGENTS.md"
-    old = section.render(Manifest(name="demo", type="research"), ["kid"])
-    p.write_text(section.replace(p.read_text(), old))
+    legacy = "<!-- BEGIN CL9 v:2.0.0a1 hash:abc123 -->\n## cl9 project\nReports to: X\n<!-- END CL9 -->\n"
+    p.write_text(p.read_text() + "\n" + legacy)
+    (repo / ".cl9/AGENTS.md").write_text("stale\n")
+    assert "warn" in sev(doctor.run(repo), "section")
     m = Manifest.load(repo)
-    acts = steps.plan(repo, m, steps.FIX_STEPS)
-    assert [a.kind for a in acts if a.path == "AGENTS.md"] == ["rewrite"]
-    execute(repo, acts)
-    assert "kid" not in p.read_text()
+    bdir = execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
+    assert "BEGIN CL9" not in p.read_text() and section.has_pointer(p.read_text())
+    assert "BEGIN CL9" in (bdir / "AGENTS.md").read_text()
+    assert "Reports to" in (repo / ".cl9/AGENTS.md").read_text()
+    assert "warn" not in sev(doctor.run(repo), "section")
+
+
+def test_unignored_cl9_is_an_error(repo):
+    init(repo)
+    (repo / ".gitignore").write_text("")
+    assert "error" in sev(doctor.run(repo), "git")
 
 
 def test_fix_undoes_beads_hooks(repo):
@@ -153,8 +160,8 @@ def test_children_listed_in_parent_section(tmp_path):
         init(d, name=n, type="domain", parent=parent)
     m = Manifest.load(tmp_path / "boss")
     execute(tmp_path / "boss", steps.plan(tmp_path / "boss", m, steps.FIX_STEPS))
-    assert "**kid**" in (tmp_path / "boss" / "AGENTS.md").read_text()
-    assert "Reports to: **boss**" in (tmp_path / "kid" / "AGENTS.md").read_text()
+    assert "**kid**" in (tmp_path / "boss" / ".cl9/AGENTS.md").read_text()
+    assert "Reports to: **boss**" in (tmp_path / "kid" / ".cl9/AGENTS.md").read_text()
 
 
 def test_wiki_header_validation(repo):
@@ -199,9 +206,3 @@ def test_skill_install_openspec_layout(tmp_path):
     assert skills.status(tmp_path)[0] == "ok"
     skills.install(tmp_path)
     assert skills.status(tmp_path)[0] == "ok"
-
-
-def test_ignored_manifest_is_an_error(repo):
-    init(repo)
-    (repo / ".gitignore").write_text(".cl9/\n")
-    assert "error" in sev(doctor.run(repo), "git")

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import beads, section, skills, templates
 from .gitstate import GitState
-from .manifest import LOCAL_DIR, MANIFEST, STANDARD, Manifest, ManifestError
+from .manifest import MANIFEST, STANDARD, Manifest, ManifestError
 from .wiki import Wiki
 
 ERROR, WARN, INFO, OK = "error", "warn", "info", "ok"
@@ -70,24 +70,24 @@ def check_brief(root: Path) -> list[Finding]:
 def check_section(root: Path, m: Manifest | None) -> list[Finding]:
     if m is None:
         return []
-    want = section.expected(root, m)
     out = []
+    p = root / section.FILE
+    if not p.exists():
+        out.append(Finding(WARN, "section", f"{section.FILE} missing", "cl9 doctor --fix"))
+    elif section.body_without_header(p.read_text()) != section.body_without_header(section.expected(m)):
+        out.append(Finding(WARN, "section", f"{section.FILE} outdated", "cl9 doctor --fix"))
     for name in ("AGENTS.md", "CLAUDE.md"):
-        p = root / name
-        if not p.is_file() or p.is_symlink():
+        b = root / name
+        if not b.is_file() or b.is_symlink():
             continue
-        text = p.read_text(errors="replace")
-        found = section.find(text)
-        if not found:
-            out.append(Finding(WARN, "section", f"{name}: no cl9 section", "cl9 doctor --fix"))
-        elif len(found) > 1:
-            out.append(Finding(ERROR, "section", f"{name}: {len(found)} cl9 sections", "keep one by hand"))
-        elif found[0].edited:
-            out.append(Finding(WARN, "section", f"{name}: cl9 section edited by hand (fix will not overwrite)",
-                               "move edits outside the fence, then delete the section and run cl9 doctor --fix"))
-        elif text[found[0].span[0]:found[0].span[1]] != want:
-            out.append(Finding(WARN, "section", f"{name}: cl9 section outdated (v:{found[0].version})", "cl9 doctor --fix"))
-    return out or ([Finding(OK, "section", "cl9 section current")] if (root / "AGENTS.md").exists() else [])
+        text = b.read_text(errors="replace")
+        if section.has_legacy(text):
+            out.append(Finding(WARN, "section", f"{name}: old cl9 section (portfolio facts in a committed file)",
+                               "cl9 doctor --fix"))
+        if not section.has_pointer(text):
+            out.append(Finding(WARN, "section", f"{name}: no pointer to {section.FILE}", "cl9 doctor --fix"))
+    return out or [Finding(OK, "section", f"{section.FILE} current, briefs point to it")]
+
 
 def check_wiki(root: Path, git: GitState) -> list[Finding]:
     w = Wiki(root)
@@ -160,11 +160,13 @@ def check_git(root: Path, git: GitState) -> list[Finding]:
             out.append(Finding(INFO, "git", f"{git.behind} commits behind {git.upstream}", "git pull"))
     if git.dirty:
         out.append(Finding(INFO, "git", f"{git.dirty} uncommitted changes"))
-    if (root / MANIFEST).is_file() and GitState.ignored(root, MANIFEST.as_posix()):
-        out.append(Finding(ERROR, "git", f"{MANIFEST} is gitignored (e.g. a `.cl9/` line)",
-                           f"ignore only {LOCAL_DIR.as_posix()}/ in .gitignore"))
-    if (root / ".cl9").is_dir() and not GitState.ignored(root, f"{LOCAL_DIR.as_posix()}/x"):
-        out.append(Finding(WARN, "git", ".cl9/local/ is not gitignored", f"echo '{LOCAL_DIR.as_posix()}/' >> .gitignore"))
+    if (root / ".cl9").is_dir() and not GitState.ignored(root, MANIFEST.as_posix()):
+        out.append(Finding(ERROR, "git", ".cl9/ is not gitignored: portfolio facts would be committed",
+                           "cl9 doctor --fix"))
+    tracked = GitState.tracked(root, ".cl9")
+    if tracked:
+        out.append(Finding(ERROR, "git", f"{len(tracked)} files under .cl9/ are tracked in git",
+                           "git rm -r --cached .cl9"))
     return out or [Finding(OK, "git", f"in sync with {git.upstream}")]
 
 
