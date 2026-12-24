@@ -11,8 +11,11 @@ Registered = list[tuple[index.Entry, Manifest | None]]
 
 
 def registered() -> Registered:
+    """Live entries only: tombstoned ones are not projects."""
     out: Registered = []
     for e in sorted(index.load().projects, key=lambda e: e.id):
+        if e.removed:
+            continue
         try:
             out.append((e, Manifest.load(Path(e.path))))
         except ManifestError:

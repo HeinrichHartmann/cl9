@@ -2,6 +2,7 @@
 
 import json
 import re
+import shutil
 
 from conftest import playground
 
@@ -90,3 +91,29 @@ def test_info_shows_screen_launch_argv(sandbox):
     s = json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["screen"]
     assert (s["wrap"], s["editor"]) == (["caffeinate"], "true")
     assert s["launch"][0] == "caffeinate" and s["launch"][-1].endswith("fake-claude")  # direnv in between if installed
+
+
+def test_global_doctor_tombstones(sandbox):
+    _, kid, _ = portfolio(sandbox)
+    shutil.rmtree(kid)
+    r = sandbox.cl9("global", "doctor", check=False)
+    assert r.returncode == 1 and "2" in r.stdout
+    assert sandbox.cl9("global", "doctor", "--fix", check=False).returncode == 1
+    assert not (sandbox.cl9_home / "backups").exists()
+    assert sandbox.cl9("global", "doctor", "--fix", "--yes").returncode == 0
+    assert len(list((sandbox.cl9_home / "backups").iterdir())) == 1
+    assert "2 kid|" not in sandbox.cl9("broadcast", "info").stdout
+    assert "removed" in sandbox.cl9("global", "ls").stdout.splitlines()[1]
+    assert sandbox.cl9("broadcast", "2", "info", check=False).returncode != 0
+    sandbox.cl9("global", "doctor", "--fix", "--yes")  # second run: no-op, no new backup
+    assert len(list((sandbox.cl9_home / "backups").iterdir())) == 1
+    assert sandbox.project("fresh") and json.loads(sandbox.cl9("broadcast", "--json", "4", "info").stdout)[0]["id"] == 4
+
+
+def test_global_doctor_uuid_mismatch(sandbox):
+    _, kid, _ = portfolio(sandbox)
+    m = kid / ".cl9/project.toml"
+    m.write_text(re.sub(r'uuid = "[^"]*"', 'uuid = "other"', m.read_text()))
+    assert sandbox.cl9("global", "doctor", check=False).returncode == 1
+    sandbox.cl9("global", "doctor", "--fix", "--yes")
+    assert sandbox.cl9("global", "doctor").returncode == 0
