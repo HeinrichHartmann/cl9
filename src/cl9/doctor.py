@@ -55,7 +55,7 @@ def check_brief(root: Path) -> list[Finding]:
                            "cl9 doctor --fix"))
     elif not (claude.is_symlink() and os.readlink(claude) == "AGENTS.md"):
         out.append(Finding(WARN, "brief", "CLAUDE.md is a separate file, not a link to AGENTS.md (two briefs drift)",
-                           "main agent: merge into AGENTS.md, then ln -sf AGENTS.md CLAUDE.md"))
+                           "master agent: merge into AGENTS.md, then ln -sf AGENTS.md CLAUDE.md"))
     text = agents.read_text(errors="replace")
     headings = {ln.lstrip("#").strip().lower() for ln in text.splitlines() if ln.startswith("#")}
     missing = [s for s in templates.BRIEF_SECTIONS if s.lower() not in headings]
