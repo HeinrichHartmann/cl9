@@ -19,10 +19,14 @@ v1 (the session manager) lives on the `v1` branch.
 ## Commands
 
 ```bash
-cl9 init [PATH] -t <type> [--parent P] [--dry-run] [--force]   # scaffold; never overwrites without --force
-cl9 doctor [PATH] [-v] [--strict]                              # compliance check (alias: cl9 lint)
-cl9 ls [ROOT] [--all] [--check]                                # list projects under ~/Projects
+cl9 init [PATH] -t <type> [--parent P] [--tasks-provider beads|none] [--screen-manager herdr|tmux|none] [--dry-run]
+                                                               # create what is missing and register; refuses on a cl9 project
+cl9 doctor [PATH] [-v] [--strict] [--fix [--yes]]              # compliance check (alias: cl9 lint); --fix registers, migrates, repairs
+cl9 ls [--check]                                               # list the registered projects (the index)
 ```
+
+Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index.toml`). Skills install under
+`$CL9_SKILL_HOME` (default `HOME`).
 
 Types: development, project, domain, operations, research, publishing.
 
@@ -33,3 +37,19 @@ make test    # pytest
 make lint    # ruff
 make install # uv tool install
 ```
+
+## Testing
+
+```bash
+make test    # all tests: unit (tests/unit) and end-to-end (tests/e2e), under 30 s
+make e2e     # only the end-to-end tests (-m e2e)
+```
+
+End-to-end tests run the working tree's `cl9` as a subprocess against throw-away projects, with real
+git and `bd`, a fake Claude (`tests/e2e/bin/fake-claude`) and a private tmux server. They are
+isolated only through `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE` and `CL9_BIN` (never `HOME`), and
+are skipped when `bd` or `tmux` is missing. To extend the harness, use the `sandbox` fixture
+(`sandbox.project(...)`, `playground(sandbox)`, `old_project(sandbox)`, `sandbox.cl9(...)`, the `tmux`
+fixture) and add a stage to `tests/e2e/test_lifecycle.py`. Philosophy:
+[`adr/0007-testing-philosophy.md`](adr/0007-testing-philosophy.md); contract:
+`openspec/changes/add-e2e-test-harness/specs/e2e-harness/spec.md`.

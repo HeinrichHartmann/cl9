@@ -19,7 +19,7 @@ not have caught them.
 - **Unit tests for logical units**: parsing, selectors, plan building, section/pointer rendering,
   migrations. Fast, no processes.
 - **No coverage targets.** The goal is confidence that there are no silly breakages, not a number.
-- **Never real Claude, never the owner's state.** Tests set `HOME` and `CL9_HOME` to temp folders.
+- **Never real Claude, never the owner's state.** Tests use only the cl9 overrides (`CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE`, `CL9_BIN`), never a redirected `HOME`.
 - **Fast**: the whole suite under 30 s; e2e marked (`-m e2e`) and skipped, not failed, when `tmux`
   or `bd` is missing.
 - **Spec-driven**: new behaviour starts as an OpenSpec change whose scenarios become the tests.
