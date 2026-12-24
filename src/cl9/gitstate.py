@@ -30,15 +30,22 @@ class GitState:
             counts = git(root, "rev-list", "--left-right", "--count", "HEAD...@{u}")
             if counts:
                 ahead, behind = (int(x) for x in counts.split())
-        status = git(root, "status", "--porcelain") or ""
-        return cls(True, upstream, ahead, behind, len([ln for ln in status.splitlines() if ln]))
+        return cls(True, upstream, ahead, behind, len(cls.dirt(root)))
+
+    @staticmethod
+    def dirt(root: Path, *pathspec: str) -> list[str]:
+        """Porcelain status lines that count as dirt. Nested git repos (untracked `?? dir/` holding
+        its own .git dir or file) are not cl9's business and are skipped."""
+        out = git(root, "status", "--porcelain", "--untracked-files=all", *(("--", *pathspec) if pathspec else ())) or ""
+        return [ln for ln in out.splitlines()
+                if ln and not (ln.startswith("?? ") and (root / ln[3:].strip('"').rstrip("/") / ".git").exists())]
 
     @staticmethod
     def unclean_reason(root: Path) -> str | None:
         """Why `doctor --fix --yes` must refuse (ADR 0008): not a git repo, or uncommitted/untracked files."""
         if git(root, "rev-parse", "--is-inside-work-tree") != "true":
             return "not a git repo: git is the safety net for --fix --yes; run `git init` and commit first"
-        if git(root, "status", "--porcelain", "--", ".", ":!.cl9"):  # .cl9/ is never committed
+        if GitState.dirt(root, ".", ":!.cl9"):  # .cl9/ is never committed
             return "git working tree is not clean: commit or stash first, so changes can be reviewed with `git diff`"
         return None
 

@@ -14,7 +14,7 @@ not a transactional engine.
 - `init` works the same way: shows what it creates, `--dry-run` writes nothing.
 - **Git is the safety net.** Before `--yes` changes anything, `doctor` checks that the project's
   git working tree is clean (tracked files committed) and refuses otherwise, so every change can be
-  reviewed with `git diff` and undone with git. Projects that are not git repos are refused too.
+  reviewed with `git diff` and undone with git. Projects that are not git repos are refused too. Nested git repos inside the project tree (untracked folders with their own `.git`) are not dirt: cl9 only cares about the root repo.
 - The only files cl9 rewrites outside git's reach are its own, gitignored ones under `.cl9/`; the
   manifest is copied to `.cl9/local/backups/` before a rewrite. The one other exception is the index: `cl9 global doctor --fix --yes` copies it to
   `$CL9_HOME/backups/<ts>/index.toml` before tombstoning (it lives outside any git repo). No other backups.
