@@ -15,33 +15,57 @@ started. It is a changing command under `broadcast`.
 - **THEN** exactly the two active projects get a running master session, and a second run starts nothing
 
 ### Requirement: Screen-manager adapters
-Each adapter SHALL implement `running(m)` (is this project's master running), `start(m, root)` and
-`send(m, text)`. `herdr` SHALL use `$CL9_HC` (default `hc`) and identify the terminal by label
-`cl9.project=<uuid>`; `tmux` SHALL use one session named `cl9-<id>` on the server named by
-`$CL9_TMUX` (`tmux -L`), or the default server when unset; `none` SHALL fail `start` with "no
-screen manager configured".
+Each adapter SHALL implement `running(m)` and `start(m, root)`. A missing, unknown or `none`
+manager SHALL fail `start` with "no screen manager configured".
 
-#### Scenario: tmux adapter
+#### Scenario: No manager
+- **WHEN** `[screen] manager = "none"` and the project is active
+- **THEN** `cl9 start` fails with "no screen manager configured"
+
+### Requirement: tmux adapter
+The tmux adapter SHALL use one session `cl9-<id>` on the server named by `$CL9_TMUX` (`tmux -L`),
+or the default server when unset: start = `new-session -d -s cl9-<id> -c <root> -e CL9_MASTER=1
+-- <argv>`; running = `has-session -t cl9-<id>` succeeds.
+
+#### Scenario: tmux start
 - **WHEN** `CL9_TMUX` names a private server and `cl9 start` runs in an active tmux project
 - **THEN** session `cl9-<id>` exists there running the fake Claude in the project root
 
+### Requirement: herdr adapter
+The herdr adapter SHALL use `$CL9_HC` (default `hc`): start = `hc run --bg --no-parent
+--outlive-parent --keep --name cl9-<id> --cwd <root> --label cl9.project=<uuid> -- env CL9_MASTER=1
+<argv>`; running = `hc ls --json --label cl9.project=<uuid>` lists at least one terminal.
+
 #### Scenario: herdr command line
 - **WHEN** the herdr adapter starts project 7 with uuid U
-- **THEN** it runs `hc run --bg --no-parent --outlive-parent --keep --name <name> --cwd <root> --label cl9.project=U -- <launch argv>`
+- **THEN** it runs exactly `hc run --bg --no-parent --outlive-parent --keep --name cl9-7 --cwd <root> --label cl9.project=U -- env CL9_MASTER=1 <launch argv>`
+
+### Requirement: Tests never reach the owner's screen manager
+The e2e sandbox SHALL always set `CL9_TMUX` to the harness's private socket and `CL9_HC` to a stub
+that fails loudly.
+
+#### Scenario: herdr project in e2e
+- **WHEN** an active herdr project runs `cl9 start` in the sandbox
+- **THEN** it fails via the stub and no real `hc` runs
 
 ### Requirement: Master session id after a fresh start
-`start` SHALL launch the master with `CL9_MASTER=1` in its environment. The status hook SHALL, on
-`SessionStart` with `CL9_MASTER=1`, write the session id to `.cl9/sessions/master`. `info` and
-`start` SHALL use that id when present, else `[master] session`. `doctor` SHALL warn when they
-differ, and `doctor --fix --yes` SHALL copy it into the manifest.
+`start` SHALL delete `.cl9/sessions/master` and launch with `CL9_MASTER=1`. The status hook SHALL,
+on `SessionStart` with `CL9_MASTER=1`, write the session id to `.cl9/sessions/master` only when
+the file is missing. `start` SHALL always launch from the manifest; `info` SHALL prefer the pointer
+over `[master] session`; `doctor` SHALL warn when they differ, and `doctor --fix --yes` SHALL set
+`[master] session` (and its resume command) from the pointer.
 
 #### Scenario: Fresh session recorded
 - **WHEN** an active project with no `[master] session` is started and the fake Claude starts session S
 - **THEN** `.cl9/sessions/master` contains S, `cl9 info --json` reports `master.session = S`, and after `doctor --fix --yes` the manifest has `session = "S"`
 
+#### Scenario: Child session does not take over
+- **WHEN** a second `SessionStart` with `CL9_MASTER=1` and session T arrives after S
+- **THEN** `.cl9/sessions/master` still contains S
+
 ### Requirement: start never answers prompts
 `start` MUST NOT send any input to the started session.
 
 #### Scenario: Trust prompt
-- **WHEN** the fake Claude starts with `FAKE_CLAUDE_TRUST=1`
-- **THEN** `cl9 start` returns after starting it and the fake is still waiting at the prompt
+- **WHEN** the fake Claude starts with `FAKE_CLAUDE_TRUST=1` via the tmux adapter
+- **THEN** `capture-pane` still shows the trust question and there is no `idle` status file
