@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -13,7 +14,7 @@ from cl9 import beads, broadcast, doctor, env, index, projects, section, steps
 from cl9.actions import execute
 from cl9.cli import main
 from cl9.init import AlreadyInitialised, plan
-from cl9.manifest import STANDARD, Manifest, find_root
+from cl9.manifest import STANDARD, Main, Manifest, find_root
 
 
 def sev(findings, check):
@@ -102,14 +103,14 @@ def test_dry_run_writes_nothing(repo):
     assert not (repo / ".cl9").exists() and not (repo / "AGENTS.md").exists()
 
 
-def test_fix_moves_claude_md_with_backup(repo):
+def test_fix_moves_claude_md_no_file_backup(repo):
     (repo / "CLAUDE.md").write_text("old brief\n")
     init(repo)
     m = Manifest.load(repo)
     bdir = execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
     assert os.readlink(repo / "CLAUDE.md") == "AGENTS.md"
     assert (repo / "AGENTS.md").read_text().startswith("old brief")
-    assert (bdir / "CLAUDE.md").read_text().startswith("old brief\n")
+    assert bdir is None  # only the manifest is ever backed up
 
 
 def test_pointer_in_both_briefs(repo):
@@ -128,9 +129,8 @@ def test_fix_removes_legacy_section_and_regenerates(repo):
     (repo / ".cl9/AGENTS.md").write_text("stale\n")
     assert "warn" in sev(doctor.run(repo), "section")
     m = Manifest.load(repo)
-    bdir = execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
+    execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
     assert "BEGIN CL9" not in p.read_text() and section.has_pointer(p.read_text())
-    assert "BEGIN CL9" in (bdir / "AGENTS.md").read_text()
     assert "Reports to" in (repo / ".cl9/AGENTS.md").read_text()
     assert "warn" not in sev(doctor.run(repo), "section")
 
@@ -156,10 +156,10 @@ def test_fix_undoes_beads_hooks(repo):
     restored = repo / ".git" / "hooks" / "pre-commit"
     assert "mine" in restored.read_text() and restored.stat().st_mode & stat.S_IXUSR
     assert (hooks / "pre-commit").exists()  # beads files untouched
-    assert ".beads/hooks" in (bdir / "saved.txt").read_text()
+    assert bdir is None
 
 
-def test_fix_works_without_git(tmp_path):
+def test_execute_works_without_git(tmp_path):  # the engine only; the CLI refuses --yes without git
     d = tmp_path / "plain"
     d.mkdir()
     init(d)
@@ -175,7 +175,17 @@ def make(tmp_path, name, **kw):
     return d
 
 
+def commit_all(d):
+    """Make the tree clean (git init if needed): `--fix --yes` refuses otherwise."""
+    git = ["git", "-C", str(d), "-c", "user.name=t", "-c", "user.email=t@t.invalid"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".cl9"], check=True)  # never committed
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+
+
 def fix(d, *args):
+    commit_all(d)
     r = CliRunner().invoke(main, ["doctor", str(d), "--fix", "--yes", *args])
     assert "failed" not in r.output, r.output
     return r
@@ -274,8 +284,51 @@ def test_cli_fix_plan_then_yes(repo):
     (repo / "CLAUDE.md").unlink()
     r = CliRunner().invoke(main, ["doctor", str(repo), "--fix"])
     assert "plan only" in r.output and not (repo / "CLAUDE.md").is_symlink()
+    commit_all(repo)
     r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
     assert (repo / "CLAUDE.md").is_symlink(), r.output
+
+
+def test_fix_yes_refuses_unclean_or_non_git(tmp_path, repo):
+    init(repo)
+    (repo / "CLAUDE.md").unlink()
+    def run(d):
+        return CliRunner().invoke(main, ["doctor", str(d), "--fix", "--yes"])
+
+    r = run(repo)  # untracked files, no commit
+    assert r.exit_code != 0 and "not clean" in r.output and not (repo / "CLAUDE.md").exists()
+    commit_all(repo)
+    (repo / "AGENTS.md").write_text("changed\n")  # tracked file modified
+    assert "not clean" in run(repo).output
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / ".cl9").mkdir()
+    shutil.copy(repo / ".cl9/project.toml", plain / ".cl9/project.toml")
+    assert "not a git repo" in run(plain).output
+
+
+def test_manifest_is_backed_up_before_rewrite(repo):
+    init(repo)
+    mf = repo / ".cl9/project.toml"
+    m = Manifest.load(repo)
+    m.id = 99  # mismatched with the index: the plan rewrites the manifest
+    m.save(repo)
+    before = mf.read_text()
+    bdir = execute(repo, steps.plan(repo, Manifest.load(repo), steps.FIX_STEPS))
+    assert bdir is not None and (bdir / ".cl9/project.toml").read_text() == before
+    assert mf.read_text() != before
+
+
+def test_fix_yes_ignores_cl9_dir_and_nothing_to_fix_succeeds(repo):
+    init(repo)
+    commit_all(repo)
+    (repo / ".cl9/local").mkdir(parents=True, exist_ok=True)
+    (repo / ".cl9/local/scratch.txt").write_text("x")  # untracked, never committed
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
+    assert "not clean" not in r.output, r.output
+    (repo / "junk.txt").write_text("x")  # dirty tree but nothing to fix: still fine
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
+    assert "not clean" not in r.output and "nothing to fix" in r.output, r.output
 
 
 def test_skill_install_openspec_layout(tmp_path):
@@ -557,3 +610,86 @@ def test_activate_deactivate_keep_other_labels(repo, monkeypatch):
     assert CliRunner().invoke(main, ["deactivate"]).exit_code == 0
     assert Manifest.load(repo).labels == {"status": "inactive", "team": "x"}
     assert "# cl9 project manifest" in f.read_text()
+    assert list((repo / ".cl9/local/backups").glob("*/.cl9/project.toml"))
+    assert list((repo / ".cl9/local/backups").glob("*/.cl9/project.toml"))
+
+OLD_MANIFEST = """standard = 2
+uuid = "11111111-1111-1111-1111-111111111111"
+id = 1
+name = "demo"
+type = "research"
+parent = ""
+parent_uuid = ""
+
+[master]
+harness = "claude"
+session = ""
+resume = []
+sandbox = ""
+
+[screen]
+manager = "herdr"
+space = ""
+
+[tools]
+cli = []
+
+[tasks]
+provider = "beads"
+
+[labels]
+team = "x"
+"""
+
+
+def test_screen_defaults_round_trip_and_types(repo):
+    m, _ = init(repo, editor="nvim .")
+    m.screen_wrap = ["caffeinate", "-i"]
+    m.save(repo)
+    m2 = Manifest.load(repo)
+    assert (m2.screen_editor, m2.screen_wrap) == ("nvim .", ["caffeinate", "-i"])
+
+
+def test_old_manifest_without_editor_and_wrap(repo):
+    init(repo)
+    p = repo / ".cl9/project.toml"
+    p.write_text(OLD_MANIFEST)
+    m = Manifest.load(repo)
+    assert (m.screen_editor, m.screen_wrap) == ("", [])
+    assert not m.problems()
+    assert not [f for f in doctor.run(repo) if "screen" in f.message]
+    m.save(repo)
+    assert Manifest.load(repo).labels == {"team": "x"}
+
+
+def test_wrong_wrap_type_is_reported_and_never_splatted(repo):
+    init(repo)
+    p = repo / ".cl9/project.toml"
+    p.write_text(re.sub(r"(?m)^wrap = .*$", 'wrap = "caffeinate"', p.read_text()))
+    m = Manifest.load(repo)
+    assert m.screen_wrap == []
+    assert any("screen.wrap" in x for x in m.problems())
+    assert any("screen.wrap" in x.message for x in doctor.run(repo))
+    assert "c" not in m.launch_argv(repo)
+
+
+def test_launch_argv_scenarios(tmp_path, monkeypatch):
+    monkeypatch.setenv("CL9_CLAUDE", "/x/claude")
+    monkeypatch.setattr(env.shutil, "which", lambda name: "/bin/direnv")
+    m = Manifest(name="d", type="research", main=Main(session="abc", resume=["claude", "--resume", "abc", "--model", "S"]),
+                 screen_wrap=["caffeinate", "-i"])
+    assert m.launch_argv(tmp_path) == ["caffeinate", "-i", "/x/claude", "--resume", "abc", "--model", "S"]
+    (tmp_path / ".envrc").write_text("")
+    assert m.launch_argv(tmp_path) == ["caffeinate", "-i", "direnv", "exec", str(tmp_path),
+                                       "/x/claude", "--resume", "abc", "--model", "S"]
+    m.main.session, m.screen_wrap = "", []
+    assert m.launch_argv(tmp_path) == ["direnv", "exec", str(tmp_path), "/x/claude"]
+    monkeypatch.setattr(env.shutil, "which", lambda name: None)
+    assert m.launch_argv(tmp_path) == ["/x/claude"]
+    monkeypatch.delenv("CL9_CLAUDE")
+    assert m.launch_argv(tmp_path) == ["claude"]
+    assert m.editor_argv(tmp_path) == []
+    m.screen_editor = "nvim ."
+    assert m.editor_argv(tmp_path) == ["sh", "-c", "nvim ."]
+    monkeypatch.setattr(env.shutil, "which", lambda name: "/bin/direnv")
+    assert m.editor_argv(tmp_path) == ["direnv", "exec", str(tmp_path), "sh", "-c", "nvim ."]

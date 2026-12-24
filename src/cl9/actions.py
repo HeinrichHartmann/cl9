@@ -2,9 +2,9 @@
 
 Every change is an Action that is planned first and applied later. Safety rules:
 - Creating new files is safe.
-- Before an existing file is modified or moved, it is copied to `.cl9/local/backups/<ts>/`,
-  because git may not exist or the file may not be tracked; the backup is the undo.
-- Git config changes record the old value in the backup folder.
+- Git is the safety net (ADR 0008): `doctor --fix --yes` refuses on a dirty tree, so changes to tracked
+  files are undone with git. The one file outside git's reach is the manifest; it is copied to
+  `.cl9/local/backups/<ts>/` before a rewrite. No other backups.
 - External commands (e.g. `bd init`) are marked so the plan shows them.
 """
 
@@ -22,10 +22,10 @@ from .manifest import LOCAL_DIR
 RISK = {
     "create": "new",
     "link": "new",
-    "append": "modifies (backed up)",
-    "rewrite": "modifies (backed up)",
-    "move": "moves (backed up)",
-    "git-config": "git config (old value saved)",
+    "append": "modifies",
+    "rewrite": "modifies",
+    "move": "moves",
+    "git-config": "git config",
     "run": "runs external command",
     "skip": "",
 }
@@ -37,8 +37,7 @@ class Action:
     path: str
     note: str = ""
     apply: Callable[[], object] | None = None
-    backup: list[Path] = field(default_factory=list)  # existing files to copy before applying
-    saved: str = ""  # extra text to save (e.g. old git config value)
+    backup: list[Path] = field(default_factory=list)  # the manifest, copied before it is rewritten
 
     @property
     def risk(self) -> str:
@@ -55,16 +54,11 @@ def execute(root: Path, actions: list[Action]) -> Path | None:
     for a in actions:
         if a.kind == "skip" or a.apply is None:
             continue
-        if a.backup or a.saved:
+        if a.backup:
             bdir = bdir or backup_dir(root)
             for p in a.backup:
-                if p.exists() or p.is_symlink():
-                    dest = bdir / p.relative_to(root)
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(p, dest, follow_symlinks=False)
-            if a.saved:
-                bdir.mkdir(parents=True, exist_ok=True)
-                with (bdir / "saved.txt").open("a") as f:
-                    f.write(f"{a.kind} {a.path}: {a.saved}\n")
+                dest = bdir / p.relative_to(root)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(p, dest, follow_symlinks=False)
         a.apply()
     return bdir

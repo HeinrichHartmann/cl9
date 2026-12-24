@@ -57,7 +57,11 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
     assert "1 boss| result:" in r.stdout  # doctor is never skipped
     assert re.search(r"3 playground\| .*ideas\.md", r.stdout)  # doctor ran in the later projects too
     assert "2 kid| result:" in r.stdout
-    sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix", "--yes", check=False)
+    for p in (boss, kid, sandbox.projects / "playground"):
+        sandbox.git(p, "add", "-A")
+        sandbox.git(p, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".cl9")  # never committed
+        sandbox.git(p, "commit", "-q", "--allow-empty", "-m", "before doctor --fix")
+    sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix", "--yes")
     assert "standard = 2" in m.read_text()
     kid_manifest = kid / ".cl9/project.toml"
     kid_manifest.unlink()
@@ -72,3 +76,17 @@ def test_activate_selects_by_label(sandbox):
     sandbox.cl9("broadcast", "--yes", "1,2", "activate")
     out = json.loads(sandbox.cl9("broadcast", "-l", "status=active", "--json", "info").stdout)
     assert [e["id"] for e in out] == [1, 2]
+    sandbox.cl9("broadcast", "--yes", "2", "deactivate")
+    out = json.loads(sandbox.cl9("broadcast", "-l", "status=active", "--json", "info").stdout)
+    assert [e["id"] for e in out] == [1]
+    sandbox.cl9("broadcast", "--yes", "2", "deactivate")
+    out = json.loads(sandbox.cl9("broadcast", "-l", "status=active", "--json", "info").stdout)
+    assert [e["id"] for e in out] == [1]
+
+def test_info_shows_screen_launch_argv(sandbox):
+    p = sandbox.project("wrapped", envrc=True)
+    f = p / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('wrap = []', 'wrap = ["caffeinate"]').replace('editor = ""', 'editor = "true"'))
+    s = json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["screen"]
+    assert (s["wrap"], s["editor"]) == (["caffeinate"], "true")
+    assert s["launch"][0] == "caffeinate" and s["launch"][-1].endswith("fake-claude")  # direnv in between if installed

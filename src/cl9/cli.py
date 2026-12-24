@@ -14,8 +14,10 @@ from . import __version__, doctor, env, migrations, projects, skills, steps
 from . import init as init_mod
 from .actions import Action, execute
 from .broadcast import broadcast
+from .gitstate import GitState
 from .manifest import (
     HARNESSES,
+    MANIFEST,
     SCREEN_MANAGERS,
     STANDARD,
     TASK_PROVIDERS,
@@ -23,7 +25,6 @@ from .manifest import (
     Manifest,
     ManifestError,
     find_root,
-    set_label,
 )
 
 COLORS = {"error": "red", "warn": "yellow", "info": "cyan", "ok": "green"}
@@ -63,9 +64,10 @@ def _apply(root: Path, acts: list[Action]) -> None:
 @click.option("--resume-args", default="", help="Extra args for the resume command, e.g. '--model Sonnet'")
 @click.option("--tasks-provider", type=click.Choice(TASK_PROVIDERS), default="beads", show_default=True)
 @click.option("--screen-manager", type=click.Choice(SCREEN_MANAGERS), default="herdr", show_default=True)
+@click.option("--editor", default="", help="Command line for the editor pane (empty = no editor pane)")
 @click.option("--dry-run", is_flag=True, help="Show the plan, write nothing")
 def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, session: str,
-         resume_args: str, tasks_provider: str, screen_manager: str, dry_run: bool) -> None:
+         resume_args: str, tasks_provider: str, screen_manager: str, editor: str, dry_run: bool) -> None:
     """Make PATH a cl9 project: create what is missing and register it. Refuses on a cl9 project."""
     if not path.is_dir():
         raise click.UsageError(f"{path} is not a directory")
@@ -73,7 +75,7 @@ def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, se
     try:
         _, acts = init_mod.plan(root, name=name or path.name, type=ptype, parent=parent, harness=harness,
                                 session=session, resume_args=resume_args, tasks_provider=tasks_provider,
-                                screen_manager=screen_manager)
+                                screen_manager=screen_manager, editor=editor)
     except init_mod.AlreadyInitialised as e:
         raise click.ClickException(str(e)) from None
     click.echo(str(root))
@@ -120,13 +122,21 @@ def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool, as
             m = Manifest.load(root)
         except ManifestError as e:
             raise click.ClickException(f"{e}; run `cl9 init` first") from None
+        def require_clean() -> None:
+            if yes and (why := GitState.unclean_reason(root)):
+                raise click.ClickException(why)
+
+        migrated = False
         if m.standard < STANDARD:
             acts = migrations.plan(root, m.standard)
             _print_plan(acts)
             if not yes:
                 click.echo("plan only: re-run with --fix --yes to migrate; further repairs are planned after that")
                 return
+            if acts:
+                require_clean()
             _apply(root, acts)
+            migrated = bool(acts)
             m = Manifest.load(root)
         acts = steps.plan(root, m, steps.FIX_STEPS)
         if not acts:
@@ -136,6 +146,8 @@ def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool, as
             if not yes:
                 click.echo("plan only: re-run with --fix --yes to apply")
                 return
+            if not migrated:  # after migrations the tree holds our own changes
+                require_clean()
             _apply(root, acts)
         click.echo("")
     findings = doctor.run(root) + doctor.check_skill()
@@ -174,11 +186,14 @@ def skill_status() -> None:
 @main.command()
 @click.option("--json", "as_json", is_flag=True, help="Print one JSON object")
 def info(as_json: bool) -> None:
-    """Show this project: id, name, type, labels, standard, path."""
+    """Show this project: id, name, type, labels, standard, path; --json adds the screen config and launch argv."""
     root, m = _require_root()
     if as_json:
         click.echo(json.dumps({"id": m.id, "name": m.name, "type": m.type, "labels": m.selector_labels(),
-                               "standard": m.standard, "path": str(root)}))
+                               "standard": m.standard, "path": str(root),
+                               "screen": {"manager": m.screen_manager, "space": m.screen_space,
+                                          "editor": m.screen_editor, "wrap": m.screen_wrap,
+                                          "launch": m.launch_argv(root)}}))
         return
     labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
     click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  {root}")
@@ -188,7 +203,8 @@ def _set_status(value: str) -> None:
     root, m = _require_root()
     if m.standard < STANDARD:
         raise click.ClickException("needs `cl9 doctor --fix`")
-    set_label(root, "status", value)
+    m.labels["status"] = value
+    execute(root, [Action("rewrite", str(MANIFEST), f"status={value}", lambda: m.save(root), [root / MANIFEST])])
     click.echo(f"{m.name}: status={value}")
 
 

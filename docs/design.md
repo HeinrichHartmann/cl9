@@ -233,7 +233,12 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
   when needed, with exact kubectl semantics.
 - Messages: `send` delivers text + "reply with `cl9 msg reply <id>`"; sent/reply files in each
   project's `.cl9/msgs/`; `cl9 broadcast msg show <id>` collects. cl9 owns the transport only.
-- Screen-manager adapter (Herdr, then tmux and a fake); `[screen]` fields replace spaces.toml.
+- Screen-manager adapter (Herdr, then tmux and a fake); `[screen]` (`manager`, `space`, `editor`,
+  `wrap`) replaces spaces.toml. `wrap` is an argv prefix for the master (e.g. `["caffeinate", "-i"]`), `editor` a
+  command line for the editor pane (empty = none); direnv is derived (`.envrc` and direnv on PATH), not stored.
+  `Manifest.launch_argv(root)` is the one place that builds the master's command line (a fresh session when
+  `[master] session` is empty). Missing keys read as defaults; no standard bump. spaces.toml is retired by a
+  one-time import outside cl9.
 - `cl9 global` only for truly global state: the index (`global ls`, `global doctor`, later
   `prune`). It never acts inside projects; that is `broadcast`.
 
