@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "cl9"
-version = "2.0.0.dev0"
+version = "2.0.0a1"
 description = "Project standard for agent-run workspaces: scaffold and lint projects so a federation of them works the same way"
 readme = "README.md"
 requires-python = ">=3.11"

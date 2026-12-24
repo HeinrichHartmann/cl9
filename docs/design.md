@@ -1,0 +1,225 @@
+# cl9 v2 design
+
+Status: draft, 2026-12-24. Decisions are recorded as ADRs in `adr/`; this document is the
+overall picture that ties them together. Read it before building a feature.
+
+## 1. What cl9 is
+
+cl9 is a **project standard** for a portfolio of agent-run projects (one folder, one main
+agent, one owner). It scaffolds projects (`init`), checks them (`doctor`/`lint`), upgrades
+what it owns (`upgrade`) and lists them (`ls`). It does not start, configure or track agent
+sessions (ADR 0001).
+
+## 2. Ownership principle
+
+Every file has one owner. cl9 writes only what it owns and never edits content it does not own.
+
+| Thing | Owner | cl9's role |
+|---|---|---|
+| `.cl9/project.toml` | cl9 (values set by the owner) | writes, validates |
+| `.cl9/local/` | the project (scratch) | creates, keeps gitignored |
+| `AGENTS.md` (body) | the project's main agent and the owner | creates once from a template, never edits |
+| `AGENTS.md` cl9 section | **cl9** | writes, versions, upgrades (ADR 0003) |
+| `wiki/` layout, schema, page headers | **cl9** | scaffolds, lints, migrates (§9) |
+| `wiki/` page content | the project | never rewritten by cl9 |
+| Task setup (`.beads/` config, prefix, conventions) | **cl9** (data format: beads) | `init` creates it, migrates (ADR 0002, §9) |
+| Task content (issues) | the project writes them; **cl9 guarantees they survive** | migrated losslessly (§9.5) |
+| Git hooks | the owner | none installed; `doctor --fix` removes beads hooks (§4.3) |
+| Harness settings (`.claude/`, `.codex/`, `.cursor/`, `opencode.json`) | the harness / the owner | **not written by cl9** |
+| Global skills (`~/.agents/skills/<name>`, linked from `~/.claude/skills`) | the tool that ships them | `cl9 skill install` for cl9's own skill |
+
+Consequence: cl9 integrates with agents through exactly two channels, the owned section in
+`AGENTS.md` (read by every harness at start-up) and global skills (loaded on demand). It does
+not install per-harness settings, hooks or rules.
+
+## 3. Findings that shaped this (2026-12-24)
+
+- **Harness start-up files.** Claude Code reads `CLAUDE.md`, or `AGENTS.md` when no `CLAUDE.md`
+  exists, plus `.claude/rules/*.md` and `@imports`. OpenCode and Codex read `AGENTS.md`. The
+  only file every harness reads is `AGENTS.md` (with `CLAUDE.md` as a symlink to it).
+- **Skills.** `~/.agents/skills` is the shared location (OpenCode, Codex); Claude Code reads
+  only `~/.claude/skills`. openspec's convention: real copy in `~/.agents/skills/<name>`,
+  relative symlink from `~/.claude/skills/<name>`. cl9 follows it.
+- **`bd init` does three jobs** (tracker, git hooks, agent integration). In Signals-2027 one
+  `bd init` commit touched ~20 files in five tool folders (`.claude/settings.json`,
+  `.codex/*`, `.cursor/hooks.json`, `.agents/skills/beads/`, `.beads/hooks/*`) and created
+  `AGENTS.md` with three overlapping beads sections: unfenced starter text, a
+  `BEGIN BEADS INTEGRATION v:1 profile:minimal hash:…` block and a `BEGIN BEADS CODEX SETUP`
+  block. Each recipe is idempotent on its own block but unaware of the others.
+- **Fenced, versioned blocks work.** The beads `BEGIN … v:1 … hash:… / END` pattern lets a tool
+  find, version and replace its block and detect hand edits. Its problem is multiple tools and
+  recipes each adding their own; cl9 fixes that by owning one section only.
+
+## 4. Tasks (ADR 0002)
+
+### 4.1 Decision
+Tasks use **beads exclusively** for now (`manifest: tasks.provider = "beads"`). No TODO files, no
+second tracker. Other providers stay possible through the manifest field, not built.
+
+### 4.2 Responsibilities
+| Job | Who | How |
+|---|---|---|
+| Create the tracker | `cl9 init` | `bd init --skip-agents --skip-hooks --non-interactive [-p <prefix>]` |
+| Teach agents to use it | cl9 section in `AGENTS.md` | short: "tasks live in beads; `bd ready`, `bd prime` for full context" |
+| Beads workflow detail | beads skill, installed globally once | `~/.agents/skills/beads`, linked from `~/.claude/skills` |
+| Per-harness beads settings | nobody | not installed |
+| Check | `cl9 doctor` | `.beads/` exists, `bd` on PATH, no beads git hooks (§4.3), no beads blocks in `AGENTS.md` (suggest `bd setup <recipe> --remove`), no per-harness beads settings (info) |
+
+### 4.3 Git hooks: none
+**Philosophy: cl9 does not hook into git.** Agents get up to speed by *reading* history
+(`git log`, diffs, beads, the wiki), not by running code on commit, merge or checkout. Git
+belongs to the owner; cl9 never sets `core.hooksPath` or writes hook files.
+
+Findings (2026-12-24, Signals-2027): `bd init` set `core.hooksPath=.beads/hooks` and installed
+five shims calling `bd hooks run`. Their documented purpose is JSONL export on pre-commit (only
+with `export.auto`, off here), legacy JSONL import on merge/checkout (only without a Dolt remote;
+one is configured), agent trailers on prepare-commit-msg, and chaining displaced hooks. None
+applies: issues sync via `bd dolt push/pull`. The take-over has real costs: the owner's 20 MB
+pre-commit check now sits above the beads block and `exit`s before it, and upstream reports
+hooks silently skipped without `bd` on PATH (#6751), stranded on repo moves (#5853) and broken in
+worktrees (#1127).
+
+- `init` passes `--skip-hooks`.
+- `doctor` warns when beads hooks are installed or `core.hooksPath` points into `.beads/`.
+- `doctor --fix` (plan first, apply with `--yes`): `bd hooks uninstall`, unset `core.hooksPath`
+  if it points into `.beads/`, restore a displaced `*.backup`/`*.old` hook to `.git/hooks/`.
+- Revisit only if JSONL export is turned on (then the pre-commit export matters).
+
+### 4.3a bd init and git
+`bd init` always ends with a git commit ("bd init: initialize beads issue tracking"), also
+with `--skip-agents --skip-hooks --non-interactive`, and that commit includes anything already
+staged (reproduced 2026-12-24; upstream #1989; no `--no-commit`). It commits only beads' config
+(`config.yaml`, `metadata.json`, `.gitignore`, README), which the beads docs mark git-tracked;
+issues stay in Dolt (`refs/dolt/data`). **Policy: we follow beads here, no override.** cl9 does
+not undo or wrap the commit; a clean history is not a goal. `cl9 init` lists `bd init` as an
+external step in its plan so the commit is expected.
+
+### 4.4 Migration of existing projects
+`doctor` reports, `doctor --fix` proposes, the owner applies. For projects already set up by
+`bd init`: keep `.beads/`; remove the agent integration with `bd setup <recipe> --remove` per
+recipe; move any hand-written beads notes out of `AGENTS.md` (the skill covers them). Nothing is
+removed automatically.
+
+## 5. Agent bootstrap: the cl9 section in AGENTS.md (ADR 0003)
+
+cl9 owns one fenced section in `AGENTS.md`:
+
+```
+<!-- BEGIN CL9 v:2.0.0 hash:<sha256-12> -->
+## cl9 project
+…generated from .cl9/project.toml…
+<!-- END CL9 -->
+```
+
+- Content (generated, short): project name and type; who it reports to (`parent`) and its
+  children; turf rules (down: read and ask; up: report; sideways: none); where tasks, wiki and
+  scratch live; "use the `cl9` skill, check with `cl9 doctor`".
+- `v:` is the cl9 version that wrote it; `hash:` covers the block body so hand edits are detected.
+- `init` appends it (creating `AGENTS.md` from the template if missing); `upgrade` replaces it
+  when the version or manifest changed; it refuses when the hash shows hand edits unless
+  `--force`. Content outside the fence is never touched.
+- `doctor`: missing section (warn), older version (warn, `cl9 upgrade`), edited (warn), stale
+  vs. manifest (warn), more than one cl9 section (error).
+- `CLAUDE.md`: a symlink to `AGENTS.md` (Claude also falls back to `AGENTS.md` when there is no
+  `CLAUDE.md`). Where a project has a separate real `CLAUDE.md`, `doctor` warns; merging is the
+  main agent's job.
+
+## 6. Skills
+
+`cl9 skill install` writes `~/.agents/skills/cl9/SKILL.md` (stamped with the cl9 version) and the
+relative link `~/.claude/skills/cl9`. Other tools' skills (beads) are installed globally by their
+own installers, not per project. `doctor` checks the cl9 skill is present and current.
+
+## 7. Commands (target)
+
+| Command | Does |
+|---|---|
+| `cl9 init PATH -t TYPE [--parent] [--session] [--resume]` | manifest, `AGENTS.md` + cl9 section, wiki skeleton, `.cl9/local`, beads tracker |
+| `cl9 doctor [PATH] [--fix [--yes]]` (`lint`) | compliance report; `--fix` shows a plan of safe repairs, applies with `--yes` |
+| `cl9 upgrade [PATH] [--dry-run]` | run pending migrations (§9) and rewrite cl9-owned parts |
+| `cl9 skill install / status` | global skill |
+| `cl9 ls [ROOT] [--check]` | portfolio view |
+
+## 8. Open questions
+
+- Should `upgrade` be part of `doctor --fix`? Leaning separate: `upgrade` runs versioned
+  migrations (§9), `--fix` repairs drift within the current standard.
+- OpenCode: deferred. Claude Code is the supported harness for now; OpenCode paths are fixed
+  when we start using it.
+- Whether the cl9 section should also list tools/MCP from the manifest.
+
+## 9. Versions and migrations (ADR 0004)
+
+### 9.1 Two kinds of content
+| Owned by cl9: upgraded when cl9 upgrades | Left to the project: never changed by an upgrade |
+|---|---|
+| `.cl9/project.toml` format | `AGENTS.md` outside the cl9 fence |
+| the cl9 section in `AGENTS.md` | wiki page *content* (prose) |
+| task setup: beads config, prefix, labels/conventions, **and the task store itself** | individual tasks' wording |
+| wiki layout, `schemas/page.schema.json`, page header fields | code, documents, scratch |
+| | git hooks, harness settings, `.envrc`, tool installs |
+| the global cl9 skill | |
+
+The rule: if cl9 defines the shape, cl9 may migrate it; if the project wrote the substance,
+cl9 does not touch it. A migration that must touch project content (e.g. renaming a wiki header
+field in every page) is allowed only because the header format is cl9's; it changes the
+structure, never the prose.
+
+### 9.2 Standard version
+- The manifest records the standard a project is on: `standard = 1` in `.cl9/project.toml`.
+  This is separate from the cl9 package version: many releases share one standard; the
+  standard only bumps when a migration exists.
+- `doctor` compares it with the current standard: older → warn "N migrations pending,
+  run `cl9 upgrade`"; newer → error "upgrade cl9".
+
+### 9.3 Migrations
+- Live in the package as `src/cl9/migrations/NNNN_<slug>.py`, numbered, applied in order,
+  each moving `standard` from N-1 to N.
+- Each migration has `plan(root) -> list[Action]` and `apply(root, actions)`, is idempotent,
+  and touches only cl9-owned content. `cl9 upgrade --dry-run` prints the combined plan;
+  `cl9 upgrade` applies it and bumps `standard` only when every step succeeded.
+- **Mechanical vs. judgment.** Mechanical steps (rename a field, move a folder, rewrite the
+  fence) are code. Steps that need judgment (split a page, re-file tasks, rewrite a brief to
+  new sections) are **migration skills**: the migration ships instructions
+  (`migrations/NNNN_<slug>.md`), `upgrade` prints them for the project's main agent, and the
+  project stays on N-1 until the agent finishes and `doctor` passes the migration's check.
+- Git is the safety net: `upgrade` refuses on a dirty tree unless `--allow-dirty`, and leaves
+  its changes uncommitted for review.
+- Portfolio: `cl9 ls --check` shows each project's standard; upgrades run per project, never
+  in bulk without a dry run.
+
+### 9.4 What we expect to get wrong
+The owned/left boundary will move. Moving something *into* cl9 ownership is itself a
+migration (with a migration skill to reconcile what the project did by hand); moving something
+*out* is a release note, and cl9 simply stops checking it.
+
+### 9.5 Task and wiki data: lossless by contract
+cl9 owns the task and wiki *systems*, so it is responsible for their data surviving every change.
+
+- **Upgrading the beads setup** (config, prefix, conventions, a beads version bump): every
+  issue survives with id, status, history, links and comments. A migration that cannot prove
+  this (count and id set before == after) aborts.
+- **Changing task technology** (e.g. beads → Linear or another tracker): a migration moves
+  *everything*: open and closed issues, dependencies, comments, history where the target can hold
+  it, plus an id map (old id → new id) kept in the project so old references in commits and wiki
+  pages still resolve. The old store is kept read-only until the owner removes it.
+- **Wiki**: structural migrations rewrite headers and paths, never prose; links are rewritten via
+  the same id-map approach when ids or paths change.
+- cl9 never degrades task content: no dropping closed issues, comments or fields to fit a
+  target. If the target cannot hold something, the migration keeps it in an export file and says so.
+
+## 10. Federation layer (owned, not built)
+
+cl9 also owns the contract that a future federation layer (the main session, a portfolio view,
+cross-project coordination) relies on. Nothing is built yet; what cl9 standardizes now so it can
+plug in later:
+
+- **Discovery**: a project is a folder with `.cl9/project.toml`; `cl9 ls` enumerates them.
+- **Identity and relations**: `name`, `type`, advisory `parent` (flat, ADR 0001).
+- **Uniform read interfaces**: tasks via beads (`bd ... --json`), knowledge via the wiki layout
+  and headers, history via git, the main session via `[main]` in the manifest.
+- **Machine-readable status**: `cl9 doctor --json` and `cl9 ls --json` (to add) so a federation
+  layer reads compliance and state without parsing prose.
+- **Turf rules** in the cl9 section of `AGENTS.md`: read down, report up, nothing sideways.
+
+Anything that changes this contract is a standard bump with a migration (§9).

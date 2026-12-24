@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import shlex
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,6 +15,7 @@ TYPES = ("development", "project", "domain", "operations", "research", "publishi
 HARNESSES = ("claude", "opencode")
 SCREEN_MANAGERS = ("herdr", "tmux", "none")
 TASK_PROVIDERS = ("beads",)
+STANDARD = 1  # bump only together with a migration (ADR 0004)
 
 
 class ManifestError(Exception):
@@ -37,6 +40,7 @@ class Manifest:
     screen_space: str = ""
     tools: list[str] = field(default_factory=list)
     tasks_provider: str = "beads"
+    standard: int = STANDARD
 
     @classmethod
     def load(cls, root: Path) -> Manifest:
@@ -63,6 +67,7 @@ class Manifest:
             screen_space=screen.get("space", ""),
             tools=list(data.get("tools", {}).get("cli", [])),
             tasks_provider=data.get("tasks", {}).get("provider", "beads"),
+            standard=int(data.get("standard", 0)),
         )
 
     def problems(self) -> list[str]:
@@ -86,6 +91,7 @@ class Manifest:
         arr = lambda xs: "[" + ", ".join(q(x) for x in xs) + "]"
         return (
             f"# cl9 project manifest (see `cl9 doctor`)\n"
+            f"standard = {self.standard}\n"
             f"name = {q(self.name)}\n"
             f"type = {q(self.type)}            # {' | '.join(TYPES)}\n"
             f"parent = {q(self.parent)}             # advisory: who this project reports to\n"
@@ -111,3 +117,31 @@ def find_root(start: Path) -> Path | None:
         if (d / MANIFEST).is_file():
             return d
     return None
+
+
+def portfolio_root() -> Path:
+    return Path(os.environ.get("CL9_ROOT", str(Path.home() / "Projects")))
+
+
+def projects(root: Path | None = None) -> list[tuple[Path, Manifest]]:
+    root = root or portfolio_root()
+    out = []
+    if not root.is_dir():
+        return out
+    for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        try:
+            out.append((d, Manifest.load(d)))
+        except ManifestError:
+            pass
+    return out
+
+
+def children_of(name: str, root: Path | None = None) -> list[str]:
+    return [m.name for _, m in projects(root) if m.parent == name]
+
+
+def default_resume(harness: str, session: str, extra: str = "") -> list[str]:
+    if not session:
+        return []
+    base = {"claude": ["claude", "--resume", session], "opencode": ["opencode", "--session", session]}[harness]
+    return base + shlex.split(extra)

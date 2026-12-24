@@ -1,4 +1,4 @@
-# ADR 0013: cl9 v2 — Project Standard, not Session Manager
+# ADR 0001: cl9 v2 — Project Standard, not Session Manager
 
 **Date**: 2026-12-23
 **Status**: Proposed

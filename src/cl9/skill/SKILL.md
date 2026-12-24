@@ -1,0 +1,42 @@
+---
+name: cl9
+description: Work inside a cl9 project (a folder with .cl9/project.toml) - where tasks, wiki, brief and scratch live, what you may touch in parent and child projects, and how to check compliance with `cl9 doctor`. Use when starting work in a project, when creating a new project (`cl9 init`), when asked whether a project meets the standard, or when the user says "cl9".
+allowed-tools: Bash(cl9:*)
+license: MIT
+compatibility: Requires the cl9 CLI.
+metadata:
+  author: cl9
+  version: "{version}"
+---
+
+cl9 is a project standard for agent-run workspaces. Every project is one folder with a
+`.cl9/project.toml` manifest and one main session (you, if you were told you are the main agent).
+The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than relying on memory.
+
+## Day one in a project
+1. Read `AGENTS.md` (the brief; `CLAUDE.md` is a symlink to it).
+2. Run `cl9 doctor` and note what is not compliant.
+3. Check open work: `bd ready`.
+4. Read `wiki/index.md`.
+
+## Where things go
+- Tasks: beads (`bd create`, `bd ready`, `bd close`). Not TODO files.
+- Lasting knowledge: `wiki/`. Pages are `<topic>.md` or `<topic>.d/<id>/<id>.md` with a YAML header
+  (`type`, `id`, `title`, `updated`, `sources`), see `wiki/schemas/page.schema.json`. Commit wiki changes.
+- Scratch: `.cl9/local/` (gitignored, disposable).
+- The brief (`AGENTS.md`) stays short: Purpose, Reports to, Where things live, How to work here, Rules.
+
+## Turf: other projects
+- Your own project: yours to change.
+- Child projects (their manifest names you as `parent`): read freely; ask their main agent before changing anything.
+- Parent (your manifest's `parent`): that is who you report to. Do not edit it.
+- Siblings and unrelated projects: do not touch.
+
+## Commands
+- `cl9 init PATH -t TYPE [--parent P]`: scaffold or complete a project. Never overwrites without `--force`; use `--dry-run` first.
+- `cl9 doctor [PATH]` (alias `lint`): compliance report; `-v` shows passing checks.
+- `cl9 ls [ROOT] --check`: all projects with error/warning counts.
+
+## Before you finish
+Run `cl9 doctor` again, close or update beads tasks, and commit wiki changes. Do not push, post or send
+anything without the owner's go.

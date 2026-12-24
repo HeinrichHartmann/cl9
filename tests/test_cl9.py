@@ -1,105 +1,207 @@
 import os
+import stat
 import subprocess
 
 import pytest
 from click.testing import CliRunner
 
-from cl9 import doctor
+from cl9 import beads, doctor, section, steps
+from cl9.actions import execute
 from cl9.cli import main
-from cl9.init import plan_and_apply
-from cl9.manifest import Manifest, find_root
+from cl9.init import plan
+from cl9.manifest import STANDARD, Manifest, find_root
 
 
 def sev(findings, check):
     return {f.severity for f in findings if f.check == check}
 
 
+def init(root, **kw):
+    kw.setdefault("name", "demo")
+    kw.setdefault("type", "research")
+    m, acts = plan(root, **kw)
+    execute(root, acts)
+    return m, acts
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path, monkeypatch):
+    monkeypatch.setenv("CL9_ROOT", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(beads, "init", lambda root: (root / ".beads").mkdir())
+    monkeypatch.setattr(beads, "available", lambda: True)
+
+
 @pytest.fixture
 def repo(tmp_path):
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    return tmp_path
+    d = tmp_path / "demo"
+    d.mkdir()
+    subprocess.run(["git", "init", "-q", str(d)], check=True)
+    return d
 
 
-def test_init_creates_standard_files(repo):
-    acts = plan_and_apply(repo, name="demo", type="research")
-    assert {a.path for a in acts if a.verb == "create"} >= {
-        ".cl9/project.toml", "AGENTS.md", "wiki/index.md", "wiki/schemas/page.schema.json"}
+def test_init_creates_standard(repo):
+    m, acts = init(repo)
+    created = {a.path for a in acts if a.kind in ("create", "link", "run")}
+    assert created >= {".cl9/project.toml", "AGENTS.md", "CLAUDE.md", "wiki/index.md",
+                       "wiki/schemas/page.schema.json", ".beads/"}
     assert os.readlink(repo / "CLAUDE.md") == "AGENTS.md"
     assert ".cl9/local/" in (repo / ".gitignore").read_text()
     m = Manifest.load(repo)
-    assert (m.name, m.type, m.main.harness) == ("demo", "research", "claude")
+    assert (m.name, m.type, m.standard) == ("demo", "research", STANDARD)
+    assert len(section.find((repo / "AGENTS.md").read_text())) == 1
 
 
-def test_init_is_idempotent_and_never_overwrites(repo):
-    plan_and_apply(repo, name="demo", type="research")
-    (repo / "AGENTS.md").write_text("mine")
-    acts = plan_and_apply(repo, name="demo", type="research")
-    assert all(a.verb == "skip" for a in acts)
-    assert (repo / "AGENTS.md").read_text() == "mine"
+def test_init_idempotent_and_keeps_existing(repo):
+    init(repo)
+    (repo / "AGENTS.md").write_text("mine\n")
+    _, acts = init(repo)
+    assert {a.kind for a in acts} <= {"skip", "append"}
+    text = (repo / "AGENTS.md").read_text()
+    assert text.startswith("mine\n") and len(section.find(text)) == 1
+    _, acts = init(repo)
+    assert {a.kind for a in acts} == {"skip"}
     assert (repo / ".gitignore").read_text().count(".cl9/local/") == 1
 
 
-def test_init_keeps_existing_claude_md(repo):
-    (repo / "CLAUDE.md").write_text("old brief")
-    plan_and_apply(repo, name="demo", type="domain")
+def test_init_session_resume(repo):
+    init(repo, session="abc", resume_args="--model Sonnet")
+    assert Manifest.load(repo).main.resume == ["claude", "--resume", "abc", "--model", "Sonnet"]
+
+
+def test_init_with_only_claude_md_does_not_create_agents(repo):
+    (repo / "CLAUDE.md").write_text("old brief\n")
+    init(repo)
     assert not (repo / "AGENTS.md").exists()
-    assert (repo / "CLAUDE.md").read_text() == "old brief"
-    assert "error" in sev(doctor.run(repo), "brief")
+    text = (repo / "CLAUDE.md").read_text()
+    assert text.startswith("old brief") and len(section.find(text)) == 1
 
 
 def test_dry_run_writes_nothing(repo):
-    plan_and_apply(repo, name="demo", type="research", dry_run=True)
+    r = CliRunner().invoke(main, ["init", str(repo), "-t", "research", "--dry-run"])
+    assert r.exit_code == 0, r.output
     assert not (repo / ".cl9").exists() and not (repo / "AGENTS.md").exists()
 
 
-def test_fresh_init_only_misses_beads(repo, monkeypatch):
-    plan_and_apply(repo, name="demo", type="research")
-    fs = doctor.run(repo)
-    errors = {f.check for f in fs if f.severity == "error"}
-    assert errors <= {"tasks"}
-    assert sev(fs, "manifest") >= {"ok"}
-    (repo / ".beads").mkdir()
-    monkeypatch.setattr(doctor.shutil, "which", lambda t: "/bin/" + t)
-    assert not [f for f in doctor.run(repo) if f.severity == "error"]
+def test_fix_moves_claude_md_with_backup(repo):
+    (repo / "CLAUDE.md").write_text("old brief\n")
+    init(repo)
+    m = Manifest.load(repo)
+    bdir = execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
+    assert os.readlink(repo / "CLAUDE.md") == "AGENTS.md"
+    assert (repo / "AGENTS.md").read_text().startswith("old brief")
+    assert (bdir / "CLAUDE.md").read_text().startswith("old brief\n")
 
 
-def test_doctor_on_empty_folder_reports_everything(tmp_path):
-    checks = {f.check for f in doctor.run(tmp_path) if f.severity == "error"}
-    assert {"manifest", "brief", "wiki", "tasks"} <= checks
-    assert "warn" in sev(doctor.run(tmp_path), "git")
+def test_section_in_both_briefs_and_hand_edit_protected(repo):
+    (repo / "AGENTS.md").write_text("a\n")
+    (repo / "CLAUDE.md").write_text("c\n")
+    init(repo)
+    for n in ("AGENTS.md", "CLAUDE.md"):
+        assert len(section.find((repo / n).read_text())) == 1
+    p = repo / "AGENTS.md"
+    p.write_text(p.read_text().replace("Scratch", "SCRATCH"))
+    m = Manifest.load(repo)
+    acts = steps.plan(repo, m, steps.FIX_STEPS)
+    assert any(a.kind == "skip" and "edited" in a.note for a in acts)
+    assert "warn" in sev(doctor.run(repo), "section")
+
+
+def test_section_outdated_is_rewritten(repo):
+    init(repo)
+    p = repo / "AGENTS.md"
+    old = section.render(Manifest(name="demo", type="research"), ["kid"])
+    p.write_text(section.replace(p.read_text(), old))
+    m = Manifest.load(repo)
+    acts = steps.plan(repo, m, steps.FIX_STEPS)
+    assert [a.kind for a in acts if a.path == "AGENTS.md"] == ["rewrite"]
+    execute(repo, acts)
+    assert "kid" not in p.read_text()
+
+
+def test_fix_undoes_beads_hooks(repo):
+    init(repo)
+    hooks = repo / ".beads" / "hooks"
+    hooks.mkdir(parents=True)
+    (hooks / "pre-commit").write_text("#!/bin/sh\n# beads\n")
+    (hooks / "pre-commit.backup").write_text("#!/bin/sh\necho mine\n")
+    subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", ".beads/hooks"], check=True)
+    assert "warn" in sev(doctor.run(repo), "tasks")
+    m = Manifest.load(repo)
+    bdir = execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
+    r = subprocess.run(["git", "-C", str(repo), "config", "--get", "core.hooksPath"], capture_output=True, check=False)
+    assert r.returncode == 1
+    restored = repo / ".git" / "hooks" / "pre-commit"
+    assert "mine" in restored.read_text() and restored.stat().st_mode & stat.S_IXUSR
+    assert (hooks / "pre-commit").exists()  # beads files untouched
+    assert ".beads/hooks" in (bdir / "saved.txt").read_text()
+
+
+def test_fix_works_without_git(tmp_path):
+    d = tmp_path / "plain"
+    d.mkdir()
+    init(d)
+    m = Manifest.load(d)
+    execute(d, steps.plan(d, m, steps.FIX_STEPS))
+    assert "warn" in sev(doctor.run(d), "git")
+
+
+def test_children_listed_in_parent_section(tmp_path):
+    for n, parent in (("boss", ""), ("kid", "boss")):
+        d = tmp_path / n
+        d.mkdir()
+        init(d, name=n, type="domain", parent=parent)
+    m = Manifest.load(tmp_path / "boss")
+    execute(tmp_path / "boss", steps.plan(tmp_path / "boss", m, steps.FIX_STEPS))
+    assert "**kid**" in (tmp_path / "boss" / "AGENTS.md").read_text()
+    assert "Reports to: **boss**" in (tmp_path / "kid" / "AGENTS.md").read_text()
 
 
 def test_wiki_header_validation(repo):
-    plan_and_apply(repo, name="demo", type="research")
-    (repo / "wiki" / "good.md").write_text("---\ntype: topic\nid: good\ntitle: G\nupdated: '2026-12-23'\nsources: []\n---\nx")
-    (repo / "wiki" / "bad.md").write_text("no header")
-    (repo / "wiki" / "sources.d").mkdir()
-    (repo / "wiki" / "sources.d" / "raw.md").write_text("raw, ignored")
-    msgs = [f.message for f in doctor.run(repo) if f.check == "wiki" and "schema" in f.message]
-    assert len(msgs) == 1 and "1/3 pages" in msgs[0] and "bad.md" in msgs[0]
+    init(repo)
+    (repo / "wiki" / "x.md").write_text("no header\n")
+    assert "warn" in sev(doctor.run(repo), "wiki")
 
 
-def test_manifest_problems(repo):
-    plan_and_apply(repo, name="demo", type="research")
+def test_manifest_problems_and_standard(repo):
+    init(repo)
     p = repo / ".cl9" / "project.toml"
-    p.write_text(p.read_text().replace('type = "research"', 'type = "bogus"'))
-    assert any("type" in f.message for f in doctor.run(repo) if f.check == "manifest" and f.severity == "error")
+    good = p.read_text()
+    p.write_text(good.replace('type = "research"', 'type = "nope"'))
+    assert "error" in sev(doctor.run(repo), "manifest")
+    p.write_text(good.replace("standard = 1", "standard = 0"))
+    assert any("migrations pending" in x.message for x in doctor.run(repo))
 
 
 def test_find_root_walks_up(repo):
-    plan_and_apply(repo, name="demo", type="research")
-    sub = repo / "a" / "b"
-    sub.mkdir(parents=True)
-    assert find_root(sub) == repo.resolve()
+    init(repo)
+    (repo / "a" / "b").mkdir(parents=True)
+    assert find_root(repo / "a" / "b") == repo.resolve()
 
 
-def test_cli_init_doctor_ls(tmp_path):
-    r = CliRunner()
-    proj = tmp_path / "alpha"
-    assert r.invoke(main, ["init", str(proj), "-t", "development"]).exit_code == 0
-    res = r.invoke(main, ["doctor", str(proj)])
-    assert res.exit_code == 1 and "beads" in res.output
-    (tmp_path / "plain").mkdir()
-    out = r.invoke(main, ["ls", str(tmp_path), "--all"]).output
-    assert "alpha" in out and "plain" in out
-    assert "plain" not in r.invoke(main, ["ls", str(tmp_path)]).output
+def test_cli_fix_plan_then_yes(repo):
+    init(repo)
+    (repo / "CLAUDE.md").unlink()
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix"])
+    assert "plan only" in r.output and not (repo / "CLAUDE.md").is_symlink()
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
+    assert (repo / "CLAUDE.md").is_symlink(), r.output
+
+
+def test_skill_install_openspec_layout(tmp_path):
+    from cl9 import __version__, skills
+    skills.install(tmp_path)
+    a = tmp_path / ".agents/skills/cl9"
+    c = tmp_path / ".claude/skills/cl9"
+    assert (a / "SKILL.md").is_file() and not a.is_symlink()
+    assert c.is_symlink() and os.readlink(c) == "../../.agents/skills/cl9"
+    assert skills.installed_version(a) == __version__
+    assert skills.status(tmp_path)[0] == "ok"
+    skills.install(tmp_path)
+    assert skills.status(tmp_path)[0] == "ok"
+
+
+def test_ignored_manifest_is_an_error(repo):
+    init(repo)
+    (repo / ".gitignore").write_text(".cl9/\n")
+    assert "error" in sev(doctor.run(repo), "git")

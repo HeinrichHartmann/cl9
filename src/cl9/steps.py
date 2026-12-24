@@ -1,0 +1,164 @@
+"""Steps that bring a project to the standard. Each step inspects and returns planned Actions;
+nothing is written until `actions.execute`. `init` runs the additive steps, `doctor --fix`
+runs all of them. Apply functions read files at apply time, so steps compose in order.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+
+from . import beads, section, templates
+from .actions import Action
+from .gitstate import GitState, git
+from .manifest import LOCAL_DIR, Manifest
+
+Step = Callable[[Path, Manifest], list[Action]]
+GITIGNORE_LINE = f"{LOCAL_DIR.as_posix()}/"
+
+
+def _real(p: Path) -> bool:
+    return p.is_file() and not p.is_symlink()
+
+
+def local_dir(root: Path, m: Manifest) -> list[Action]:
+    d = root / LOCAL_DIR
+    if d.is_dir():
+        return []
+    return [Action("create", f"{LOCAL_DIR}/", apply=lambda: d.mkdir(parents=True, exist_ok=True))]
+
+
+def gitignore(root: Path, m: Manifest) -> list[Action]:
+    gi = root / ".gitignore"
+    lines = gi.read_text().splitlines() if gi.exists() else []
+    if GITIGNORE_LINE in lines:
+        return []
+
+    def apply() -> None:
+        text = gi.read_text() if gi.exists() else ""
+        gi.write_text(text + ("" if not text or text.endswith("\n") else "\n") + GITIGNORE_LINE + "\n")
+
+    return [Action("append" if gi.exists() else "create", ".gitignore", GITIGNORE_LINE, apply, [gi])]
+
+
+def brief_files(root: Path, m: Manifest) -> list[Action]:
+    """AGENTS.md from the template when there is no brief; CLAUDE.md -> AGENTS.md link."""
+    agents, claude = root / "AGENTS.md", root / "CLAUDE.md"
+    out: list[Action] = []
+    if not agents.exists() and not claude.exists():
+        text = templates.render("AGENTS.md", name=m.name, type=m.type, today=dt.date.today().isoformat())
+        out.append(Action("create", "AGENTS.md", "from template", lambda: agents.write_text(text)))
+    if (agents.exists() or out) and not claude.exists() and not claude.is_symlink():
+        out.append(Action("link", "CLAUDE.md", "-> AGENTS.md", lambda: claude.symlink_to("AGENTS.md")))
+    return out
+
+
+def brief_move(root: Path, m: Manifest) -> list[Action]:
+    """Only CLAUDE.md exists: make it AGENTS.md and link CLAUDE.md to it (content unchanged)."""
+    agents, claude = root / "AGENTS.md", root / "CLAUDE.md"
+    if agents.exists() or not _real(claude):
+        return []
+
+    def apply() -> None:
+        claude.rename(agents)
+        claude.symlink_to("AGENTS.md")
+
+    return [Action("move", "CLAUDE.md", "-> AGENTS.md, CLAUDE.md becomes a link", apply, [claude])]
+
+
+def _section_targets(root: Path) -> list[Path]:
+    """Every real brief file a harness reads: AGENTS.md, and CLAUDE.md if it is a separate file."""
+    agents, claude = root / "AGENTS.md", root / "CLAUDE.md"
+    return [p for p in (agents, claude) if _real(p)] or [agents]
+
+
+def cl9_section(root: Path, m: Manifest, *, rewrite: bool = True) -> list[Action]:
+    new = section.expected(root, m)
+    out = []
+    for p in _section_targets(root):
+        rel = p.name
+        text = p.read_text() if p.exists() else ""
+        found = section.find(text)
+        if len(found) > 1:
+            out.append(Action("skip", rel, f"{len(found)} cl9 sections: fix by hand"))
+            continue
+        if found:
+            f = found[0]
+            if new == text[f.span[0]:f.span[1]]:
+                continue
+            if f.edited:
+                out.append(Action("skip", rel, "cl9 section was edited by hand: not overwritten"))
+                continue
+            if not rewrite:
+                out.append(Action("skip", rel, "cl9 section outdated: run `cl9 doctor --fix`"))
+                continue
+            kind, note = "rewrite", f"cl9 section v:{f.version} -> current"
+        else:
+            kind, note = "append", "cl9 section"
+
+        def apply(p: Path = p) -> None:
+            p.write_text(section.replace(p.read_text() if p.exists() else "", section.expected(root, m)))
+
+        out.append(Action(kind, rel, note, apply, [p]))
+    return out
+
+
+def wiki(root: Path, m: Manifest) -> list[Action]:
+    out = []
+    for rel in ("wiki/index.md", "wiki/schemas/page.schema.json"):
+        p = root / rel
+        if p.exists():
+            continue
+        text = templates.render(rel, name=m.name, type=m.type, today=dt.date.today().isoformat())
+
+        def apply(p: Path = p, text: str = text) -> None:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text)
+
+        out.append(Action("create", rel, apply=apply))
+    return out
+
+
+def beads_store(root: Path, m: Manifest) -> list[Action]:
+    if (root / ".beads").is_dir():
+        return []
+    if not beads.available():
+        return [Action("skip", ".beads/", "`bd` not on PATH: install beads")]
+    return [Action("run", ".beads/", " ".join(beads.INIT_CMD) + "; bd commits its config", lambda: beads.init(root))]
+
+
+def beads_hooks(root: Path, m: Manifest) -> list[Action]:
+    """Undo beads' git-hook take-over (design §4.3). Never deletes .beads/hooks."""
+    st = beads.BeadsState.read(root)
+    if not st.hooks_path:
+        return []
+    hooks = GitState.hooks_dir(root)
+    out = [Action("git-config", "core.hooksPath", f"unset (was {st.hooks_path})",
+                  lambda: git(root, "config", "--local", "--unset", "core.hooksPath"), saved=st.hooks_path)]
+    for src in st.displaced:
+        if hooks is None:
+            break
+        dest = hooks / src.stem
+        if dest.exists():
+            out.append(Action("skip", f".git/hooks/{src.stem}", f"exists; displaced copy left at {src.relative_to(root)}"))
+            continue
+
+        def apply(src: Path = src, dest: Path = dest) -> None:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
+            os.chmod(dest, 0o755)
+
+        out.append(Action("create", f".git/hooks/{src.stem}", f"restored from {src.relative_to(root)}", apply))
+    return out
+
+
+INIT_STEPS: list[Step] = [local_dir, gitignore, brief_files,
+                          lambda r, m: cl9_section(r, m, rewrite=False), wiki, beads_store]
+FIX_STEPS: list[Step] = [local_dir, gitignore, brief_move, brief_files, cl9_section, wiki, beads_store, beads_hooks]
+
+
+def plan(root: Path, m: Manifest, steps: list[Step]) -> list[Action]:
+    return [a for step in steps for a in step(root, m)]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from importlib import resources
 
-BRIEF_SECTIONS = ("Purpose", "Reports to", "Where things live", "How to work here", "Rules")
+BRIEF_SECTIONS = ("Purpose", "How to work here", "Rules")  # the rest is in the cl9 section
 
 FILES = (
     "AGENTS.md",
