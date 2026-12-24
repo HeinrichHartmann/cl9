@@ -26,12 +26,21 @@ def check() -> tuple[list[tuple[index.Entry, str]], list[str]]:
     return errors, warns
 
 
-def tombstone(ids: list[int]) -> Path:
-    """Back up the index, then mark these entries removed. Returns the backup folder."""
-    bdir = env.home() / "backups" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    bdir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(index.file(), bdir / "index.toml")
-    idx = index.load()
+def tombstone(idx: index.Index, ids: list[int]) -> Path:
+    """Back up the index, then mark these entries removed in idx. Returns the backup folder."""
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    root = env.home() / "backups"
+    root.mkdir(parents=True, exist_ok=True)
+    bdir, n = root / stamp, 1
+    while True:
+        try:
+            bdir.mkdir(exist_ok=False)
+            break
+        except FileExistsError:
+            n += 1
+            bdir = root / f"{stamp}-{n}"
+    if index.file().exists():
+        shutil.copy2(index.file(), bdir / "index.toml")
     now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
     for e in idx.projects:
         if e.id in ids:

@@ -255,8 +255,8 @@ def global_ls() -> None:
     live = {e.id: m for e, m in projects.registered()}
     for e in sorted(index.load().projects, key=lambda e: e.id):
         m = live.get(e.id)
-        name = "removed" if e.removed else m.name if m else "(manifest missing)"
-        click.echo(f"{e.id:<4} {name:<24} {e.path}")
+        name = m.name if m else "-"
+        click.echo(f"{e.id:<4} {'removed' if e.removed else 'live':<8} {name:<24} {e.path}")
 
 
 @global_.command("doctor")
@@ -275,8 +275,10 @@ def global_doctor_cmd(fix: bool, yes: bool) -> None:
             click.echo(f"  tombstone  {e.id}  {e.path}")
         if not yes:
             click.echo("plan only: re-run with --fix --yes to apply")
+            click.echo("result: error (plan not applied)")
+            sys.exit(1)
         else:
-            click.echo(f"backup: {global_doctor.tombstone([e.id for e, _ in errors])}")
+            click.echo(f"backup: {global_doctor.tombstone(index.load(), [e.id for e, _ in errors])}")
             errors = []
     elif fix:
         click.echo("nothing to fix")

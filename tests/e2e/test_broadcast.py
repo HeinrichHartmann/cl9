@@ -67,7 +67,7 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
     kid_manifest = kid / ".cl9/project.toml"
     kid_manifest.unlink()
     ls = sandbox.cl9("global", "ls").stdout.splitlines()
-    assert len(ls) == 3 and "(manifest missing)" in ls[1] and str(kid.resolve()) in ls[1]
+    assert len(ls) == 3 and ls[1].split()[2] == "-" and str(kid.resolve()) in ls[1]
     r = sandbox.cl9("broadcast", "info", check=False)
     assert "2 (manifest missing)| skipped: manifest missing" in r.stdout
 
@@ -97,14 +97,15 @@ def test_global_doctor_tombstones(sandbox):
     _, kid, _ = portfolio(sandbox)
     shutil.rmtree(kid)
     r = sandbox.cl9("global", "doctor", check=False)
-    assert r.returncode == 1 and "2" in r.stdout
+    assert r.returncode == 1 and re.search(r"error\s+2\s", r.stdout) and str(kid.resolve()) in r.stdout
     assert sandbox.cl9("global", "doctor", "--fix", check=False).returncode == 1
     assert not (sandbox.cl9_home / "backups").exists()
     assert sandbox.cl9("global", "doctor", "--fix", "--yes").returncode == 0
     assert len(list((sandbox.cl9_home / "backups").iterdir())) == 1
     assert "2 kid|" not in sandbox.cl9("broadcast", "info").stdout
     assert "removed" in sandbox.cl9("global", "ls").stdout.splitlines()[1]
-    assert sandbox.cl9("broadcast", "2", "info", check=False).returncode != 0
+    r = sandbox.cl9("broadcast", "2", "info", check=False)
+    assert r.returncode != 0 and "unknown project id: 2" in r.stderr
     sandbox.cl9("global", "doctor", "--fix", "--yes")  # second run: no-op, no new backup
     assert len(list((sandbox.cl9_home / "backups").iterdir())) == 1
     assert sandbox.project("fresh") and json.loads(sandbox.cl9("broadcast", "--json", "4", "info").stdout)[0]["id"] == 4
