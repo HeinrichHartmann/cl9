@@ -13,5 +13,5 @@
 - [x] 2.2 The wheel contains the built frontend
 
 ## 3. Finish
-- [ ] 3.1 Review; must-fix findings fixed and re-verified
-- [ ] 3.2 Merge, install, restart the owner's server from the installed cl9
+- [x] 3.1 Review; must-fix findings fixed and re-verified
+- [x] 3.2 Merge, install, restart the owner's server from the installed cl9
