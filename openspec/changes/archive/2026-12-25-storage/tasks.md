@@ -6,5 +6,5 @@
 - [x] 1.5 Fake `gh`, tests
 
 ## 2. Roll out
-- [ ] 2.1 `doctor --fix` on all projects
-- [ ] 2.2 SchulSimulator67 and a fresh cloud-admin on GitHub
+- [x] 2.1 `doctor --fix` on all projects
+- [x] 2.2 SchulSimulator67 and a fresh cloud-admin on GitHub
