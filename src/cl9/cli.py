@@ -407,3 +407,45 @@ def global_doctor_cmd(fix: bool, yes: bool) -> None:
         click.echo("nothing to fix")
     click.echo(f"result: {'error' if errors else 'warn' if warns else 'ok'}")
     sys.exit(1 if errors else 0)
+
+
+def _ui_options(f):
+    f = click.option("--no-open", is_flag=True, help="Do not open a browser")(f)
+    f = click.option("--port", default=0, type=int, help="Port (default: a free one)")(f)
+    return click.option("--host", default="127.0.0.1", show_default=True, help="Address to bind (loopback by default)")(f)
+
+
+def _ui_run(srv, label: str, host: str, no_open: bool) -> None:
+    import webbrowser
+
+    shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    url = f"http://{shown}:{srv.server_address[1]}/"
+    click.echo(f"cl9 ui for {label}: {url}  (Ctrl-C to stop)")
+    if not no_open:
+        webbrowser.open(url)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+
+
+@main.command("ui")
+@_ui_options
+def ui_cmd(host: str, port: int, no_open: bool) -> None:
+    """Serve a read-only, mobile-first web UI over this project's tasks, wiki and slides."""
+    from . import ui
+
+    root, m = _require_root()
+    _ui_run(ui.serve(root, m.name, host, port, m.tasks_provider), m.name, host, no_open)
+
+
+@global_.command("ui")
+@_ui_options
+def global_ui_cmd(host: str, port: int, no_open: bool) -> None:
+    """The same UI for every project in the index, with a project selector."""
+    from . import ui
+
+    srv = ui.serve_global(host, port)
+    _ui_run(srv, "all indexed projects", host, no_open)

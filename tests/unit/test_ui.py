@@ -1,0 +1,91 @@
+import json
+import os
+import stat
+from pathlib import Path
+
+from cl9 import ui
+from cl9.ui.live import Live
+
+
+def test_split_slides_drops_headmatter_and_slide_frontmatter():
+    text = "---\ntitle: Demo\ndate: 2026-12-24\n---\n# One\n\n---\nlayout: center\n---\n# Two\n```\n---\n```\n"
+    slides = ui.split_slides(text)
+    assert slides[0] == "# One"
+    assert slides[1].startswith("# Two") and "---" in slides[1]
+    assert len(slides) == 2
+
+
+def test_deck(tmp_path: Path):
+    d = tmp_path / "slides" / "2026-12-24-demo"
+    d.mkdir(parents=True)
+    (d / "slides.md").write_text("---\ntitle: Demo deck\ndate: 2026-12-24\n---\n# A\n---\n# B\n")
+    assert ui.slide_deck(tmp_path, "2026-12-24-demo")["slides"] == ["# A", "# B"]
+    assert Live(tmp_path).slides == [{"deck": "2026-12-24-demo", "title": "Demo deck", "date": "2026-12-24"}]
+    assert Live(tmp_path / "nope").slides == []
+
+
+def test_wiki_links_and_backlinks(tmp_path: Path):
+    w = tmp_path / "wiki"
+    (w / "topics").mkdir(parents=True)
+    (w / "index.md").write_text("---\ntitle: Home\ntags: [a]\n---\nSee [[alpha|the alpha]] and [[ghost]].\n")
+    (w / "topics" / "alpha.md").write_text("---\ntype: topic\n---\n# Alpha page\n")
+    pages = {p["slug"]: p for p in ui.wiki_all(tmp_path)}
+    assert pages["topics/alpha"]["title"] == "Alpha page" and pages["index"]["tags"] == ["a"]
+    home = pages["index"]
+    assert "[the alpha](#/wiki/topics/alpha)" in home["markdown"] and "[ghost](#missing)" in home["markdown"]
+    assert pages["topics/alpha"]["backlinks"] == [{"slug": "index", "title": "Home"}]
+
+
+def test_wiki_all_has_content_and_backlinks(tmp_path: Path):
+    w = tmp_path / "wiki"
+    w.mkdir()
+    (w / "index.md").write_text("---\ntitle: Home\n---\nSee [[other]].\n")
+    (w / "other.md").write_text("# Other\n")
+    pages = {p["slug"]: p for p in ui.wiki_all(tmp_path)}
+    assert "(#/wiki/other)" in pages["index"]["markdown"]
+    assert pages["other"]["backlinks"] == [{"slug": "index", "title": "Home"}]
+
+
+def test_tasks_uses_cl9_bd_and_flags_ready(tmp_path: Path, monkeypatch):
+    fake = tmp_path / "bd"
+    issues = [{"id": "x-1", "status": "open"}, {"id": "x-2", "status": "open"}]
+    fake.write_text("#!/bin/sh\nif [ \"$1\" = ready ]; then echo '[{\"id\":\"x-1\"}]'; else echo '"
+                    + json.dumps(issues) + "'; fi\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("CL9_BD", str(fake))
+    r = ui.tasks(tmp_path)
+    assert r["state"] == "ok" and [i["ready"] for i in r["issues"]] == [True, False]
+    monkeypatch.setenv("CL9_BD", os.fspath(tmp_path / "missing"))
+    assert ui.tasks(tmp_path)["state"] == "no-bd"
+
+
+def test_one_bad_file_does_not_hide_the_others(tmp_path: Path):
+    w = tmp_path / "wiki"
+    (w / "folder.md").mkdir(parents=True)
+    (w / "good.md").write_text("# Good\n[[my page]]\n")
+    (w / "my page.md").write_text("---\nupdated: 2026-02-30\n---\n# Spaces\n")
+    (w / ".#good.md").symlink_to("nobody@nowhere.1")  # an Emacs lock
+    (w / "dangling.md").symlink_to("nowhere.md")
+    (tmp_path.parent / "outside.md").write_text("# Outside\n")
+    (w / "outside.md").symlink_to(tmp_path.parent / "outside.md")
+    (w / "secret.md").write_text("# Secret\n")
+    (w / "secret.md").chmod(0)
+    deck = tmp_path / "slides" / "2026-12-24-d"
+    deck.mkdir(parents=True)
+    (deck / "slides.md").write_text("---\ndate: 2026-13-45\n---\n# A\n")
+    (tmp_path.parent / "elsewhere").mkdir()
+    (tmp_path.parent / "elsewhere" / "slides.md").write_text("# Outside\n")
+    (tmp_path / "slides" / "linked").symlink_to(tmp_path.parent / "elsewhere")
+    lv = Live(tmp_path)
+    pages = {p["slug"]: p for p in lv.wiki}
+    assert set(pages) == {"good", "my page", "secret"}
+    assert "(#/wiki/my%20page)" in pages["good"]["markdown"] and pages["my page"]["title"] == "Spaces"
+    if os.geteuid() != 0:
+        assert "Could not read" in pages["secret"]["markdown"]
+    assert list(lv.decks) == ["2026-12-24-d"] and lv.decks["2026-12-24-d"]["slides"] == ["# A"]
+
+
+def test_binds_loopback_by_default(tmp_path: Path):
+    srv = ui.serve(tmp_path, "x")
+    assert srv.server_address[0] == "127.0.0.1"
+    srv.server_close()

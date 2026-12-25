@@ -22,3 +22,6 @@ REVIEW/
 .beads/proxieddb/
 *.gate.lock*
 .claude/settings.local.json
+
+# UI build deps (Node only to build; output is committed under src/cl9/ui/static)
+ui/node_modules/

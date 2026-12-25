@@ -59,6 +59,13 @@ class Manifest:
             raise ManifestError(f"no manifest at {path}") from None
         except tomllib.TOMLDecodeError as e:
             raise ManifestError(f"invalid TOML in {path}: {e}") from None
+        try:
+            return cls._from(data)
+        except (AttributeError, TypeError, ValueError) as e:  # valid TOML, wrong shape (`master = "x"`)
+            raise ManifestError(f"unexpected value in {path}: {e}") from None
+
+    @classmethod
+    def _from(cls, data: dict) -> Manifest:
         main = data.get("master", {})
         screen = data.get("screen", {})
         wrap = screen.get("wrap", [])

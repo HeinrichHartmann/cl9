@@ -1,7 +1,7 @@
 # ADR 0011: `slides/` in the standard; `cl9 ui` shows tasks, wiki and slides
 
 **Date**: 2026-12-24
-**Status**: Accepted; not built, 2026-12-24
+**Status**: Accepted; §2 built 2026-12-25, §1 not yet in the standard
 **Related**: ADR 0001 (standard), 0002 (beads), 0005 (federation), 0010 (development flow)
 
 ## Context
@@ -28,7 +28,7 @@ data; tasks (beads) and wiki already are, presentations need a standard place.
 - `init` and `doctor --fix` create the folder; `doctor` checks deck headers, never content.
 
 ### 2. `cl9 ui`
-- Starts a local, loopback-only server with views over the project's standard data:
+- Starts a local server (loopback unless `--host` says otherwise; no login) with views over the project's standard data:
   **tasks** (beads), **wiki**, **slides**, as the three top-level navigation items. That is all it
   does. Mobile first.
 - `cl9 global ui` is the same UI with a project selector fed by the index.
@@ -41,17 +41,18 @@ data; tasks (beads) and wiki already are, presentations need a standard place.
   and writes the result as an ordinary deck in `slides/`. Collected data stays where the send/collect
   flow puts it: in each project's `.cl9/` (ADR 0005 §5).
 
-## Open decision
-- **UI runtime.** (a) Slidev, i.e. a Node dependency started by `cl9 ui`; keeps the component
-  library and live reload. (b) A small Python-served page that renders the Markdown decks itself;
-  no Node, fewer slide features. To be decided in the OpenSpec change for `cl9 ui`.
+### 4. Runtime: a Vue app served by Python (2026-12-25)
+- The frontend is Vue 3 + Vite in `ui/`; its build is committed under `src/cl9/ui/static/` and served
+  by a Python standard-library server. Node is needed only to build, never to run.
+- Decks are split at `---` and rendered as Markdown. Slidev components and themes are not rendered;
+  whether rich decks need that is open until the owner has seen them in the UI.
 
 ## Consequences
 + Presentations become standard data like tasks and wiki; the UI is only a view.
 + No new concepts beyond a folder and a command.
 - A new committed folder in every project (a standard bump with migration).
-- Option (a) adds Node to cl9's runtime requirements.
+- Without a login, `--host` shows every indexed project to whoever can reach the port.
 
-## Implementation status (2026-12-24)
-- **Not built.** Next: OpenSpec changes for `slides/` in the standard (with migration), then
-  `cl9 ui`.
+## Implementation status (2026-12-25)
+- **Built**: §2 and §4 (`cl9 ui`, `cl9 global ui`; spec `ui`).
+- **Not built**: `slides/` in the standard with its migration (§1); comments (ADR 0012).
