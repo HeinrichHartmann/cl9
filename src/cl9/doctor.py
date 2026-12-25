@@ -7,7 +7,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import beads, github, index, projects, section, skills, status, templates
+from . import beads, github, index, pages, projects, section, skills, status, templates
 from .gitstate import GitState
 from .manifest import MANIFEST, STANDARD, Manifest, ManifestError
 from .wiki import Wiki
@@ -257,7 +257,41 @@ def check_github(root: Path, m: Manifest | None) -> list[Finding]:
     if m.pages is not None and repo.pages != m.pages:
         out.append(Finding(WARN, "github", f"Pages are {'on' if repo.pages else 'off'}, the manifest says {'on' if m.pages else 'off'}",
                            "cl9 doctor --fix"))
-    return out or [Finding(OK, "github", f"{repo.slug} ({repo.visibility}{', Pages' if repo.pages else ''})")]
+    out = out or [Finding(OK, "github", f"{repo.slug} ({repo.visibility}{', Pages' if repo.pages else ''})")]
+    return out + (_live(root, repo) if m.pages and repo.pages else [])
+
+
+def _live(root: Path, repo: github.Repo) -> list[Finding]:
+    """Is the site GitHub serves the pushed one? Nothing to say when the last deploy succeeded."""
+    if pages.other_workflow(root) or pages.problems(root, Manifest(name="", type="", pages=True)):
+        return []  # reported by check_website
+    try:
+        by_workflow, url = github.pages(repo.slug)
+        last = github.last_run(repo, pages.WORKFLOW.name)
+    except github.GhError as e:
+        return [Finding(WARN, "website", f"could not check: {e}")]
+    if not by_workflow:
+        return [Finding(WARN, "website", "Pages are served from a branch, not by the workflow", "cl9 doctor --fix")]
+    if last is None:
+        return [Finding(WARN, "website", "never deployed", f"commit and push {pages.SITE}/ and {pages.WORKFLOW}")]
+    state, run_url = last
+    if state == "running":
+        return [Finding(INFO, "website", f"deploy is running: {run_url}")]
+    if state != "success":
+        return [Finding(WARN, "website", f"last deploy: {state}: {run_url}", f"gh run view --log-failed; then gh workflow run {pages.WORKFLOW.name}")]
+    return [Finding(OK, "website", f"live at {url}")]
+
+
+def check_website(root: Path, m: Manifest | None) -> list[Finding]:
+    if m is None or m.storage != "github" or github.foreign_top(root):
+        return []
+    if m.pages and (own := pages.other_workflow(root)):
+        return [Finding(WARN, "website", f"{own} deploys Pages, so cl9 does not manage the site", pages.OWN_FIX)]
+    out = [Finding(WARN, "website", p, "cl9 doctor --fix") for p in pages.problems(root, m)]
+    loose = [f for p in (pages.SITE, pages.WORKFLOW) for f in GitState.untracked_or_modified(root, str(p))] if m.pages else []
+    if loose:
+        out.append(Finding(WARN, "website", f"{len(loose)} files not committed, so not published", "git add site .github && git commit, then push"))
+    return out
 
 
 def run(root: Path) -> list[Finding]:
@@ -272,6 +306,7 @@ def run(root: Path) -> list[Finding]:
     findings += check_tasks(root, m)
     findings += check_tools(m)
     findings += check_git(root, m, git)
+    findings += check_website(root, m)
     findings += check_github(root, m)
     return findings
 

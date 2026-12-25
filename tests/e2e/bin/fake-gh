@@ -28,7 +28,7 @@ if a[:2] == ["repo", "create"]:
     if (DIR / f"{name}.json").exists():
         die("GraphQL: Name already exists on this account (createRepository)")
     subprocess.run(["git", "init", "-q", "--bare", DIR / f"{name}.git"], check=True)
-    (DIR / f"{name}.json").write_text(json.dumps({"full_name": f"me/{name}", "visibility": vis, "has_pages": False}))
+    (DIR / f"{name}.json").write_text(json.dumps({"full_name": f"me/{name}", "visibility": vis, "has_pages": False, "default_branch": "main"}))
     git = ["git", "-C", src]
     subprocess.run([*git, "remote", "add", "origin", f"git@github.com:me/{name}.git"], check=True)
     subprocess.run([*git, "config", f"url.{DIR}/.insteadOf", "git@github.com:me/"], check=True)
@@ -39,7 +39,18 @@ elif a[:2] == ["repo", "edit"]:
     p.write_text(json.dumps({**json.loads(p.read_text()), "visibility": a[a.index("--visibility") + 1]}))
 elif a[0] == "api" and a[1] == "-X":
     p = repo(a[3].removeprefix("repos/").removesuffix("/pages"))
-    p.write_text(json.dumps({**json.loads(p.read_text()), "has_pages": a[2] == "POST"}))
+    d = json.loads(p.read_text())
+    if d["has_pages"] == (a[2] == "POST"):
+        die("Conflict (HTTP 409)")
+    p.write_text(json.dumps({**d, "has_pages": a[2] != "DELETE", "build_type": "workflow"}))
+elif a[0] == "api" and a[1].endswith("/pages"):
+    d = json.loads(repo(a[1].removeprefix("repos/").removesuffix("/pages")).read_text())
+    print(json.dumps({"build_type": d["build_type"], "html_url": "https://me.github.io/x/"}))
+elif a[0] == "api" and "/actions/workflows/" in a[1]:  # "run" in <name>.json is what the test says happened
+    d = json.loads(repo("/".join(a[1].split("/")[1:3])).read_text())
+    if "run" not in d:
+        die("Not Found (HTTP 404)")
+    print(json.dumps({"workflow_runs": [{"conclusion": d["run"], "html_url": "https://github.com/run/1"}]}))
 elif a[0] == "api":
     print(repo(a[1].removeprefix("repos/")).read_text())
 else:
