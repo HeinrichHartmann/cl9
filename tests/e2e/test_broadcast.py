@@ -52,7 +52,7 @@ def test_nothing_runs_on_bad_requests(sandbox):
 def test_doctor_keeps_going_and_skips_old_standard(sandbox):
     boss, kid, _ = portfolio(sandbox)
     m = boss / ".cl9/project.toml"
-    m.write_text(m.read_text().replace("standard = 2", "standard = 1"))
+    m.write_text(m.read_text().replace("standard = 3", "standard = 1"))
     assert "1 boss| skipped: needs `cl9 doctor --fix`" in sandbox.cl9("broadcast", "info", check=False).stdout
     r = sandbox.cl9("broadcast", "doctor", check=False)
     assert "1 boss| result:" in r.stdout  # doctor is never skipped
@@ -63,7 +63,7 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
         sandbox.git(p, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".cl9")  # never committed
         sandbox.git(p, "commit", "-q", "--allow-empty", "-m", "before doctor --fix")
     sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix", "--yes")
-    assert "standard = 2" in m.read_text()
+    assert "standard = 3" in m.read_text()
     kid_manifest = kid / ".cl9/project.toml"
     kid_manifest.unlink()
     ls = sandbox.cl9("global", "ls").stdout.splitlines()

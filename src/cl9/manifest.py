@@ -16,7 +16,9 @@ TYPES = ("development", "project", "domain", "operations", "research", "publishi
 HARNESSES = ("claude", "opencode")
 SCREEN_MANAGERS = ("herdr", "tmux", "none")
 TASK_PROVIDERS = ("beads", "none")
-STANDARD = 2  # bump only together with a migration (ADR 0004)
+STORAGE_PROVIDERS = ("github", "git", "none")
+VISIBILITIES = ("private", "public")
+STANDARD = 3  # bump only together with a migration (ADR 0004)
 
 
 class ManifestError(Exception):
@@ -47,6 +49,9 @@ class Manifest:
     screen_wrap_bad: bool = False  # `screen.wrap` was not an array of strings; reported by `problems`
     tools: list[str] = field(default_factory=list)
     tasks_provider: str = "beads"
+    storage: str = "git"
+    visibility: str = ""  # GitHub; empty: not declared, left as it is
+    pages: bool | None = None  # GitHub Pages; None: not declared, left as it is
     standard: int = STANDARD
     labels: dict = field(default_factory=dict)
 
@@ -90,6 +95,9 @@ class Manifest:
             screen_wrap_bad=not wrap_ok,
             tools=list(data.get("tools", {}).get("cli", [])),
             tasks_provider=data.get("tasks", {}).get("provider", "beads"),
+            storage=data.get("storage", {}).get("provider", ""),
+            visibility=data.get("storage", {}).get("visibility", ""),
+            pages=data.get("storage", {}).get("pages"),
             standard=int(data.get("standard", 0)),
             labels=dict(data.get("labels", {})),
         )
@@ -114,6 +122,12 @@ class Manifest:
             out.append("`screen.wrap` must be an array of strings")
         if self.tasks_provider not in TASK_PROVIDERS:
             out.append(f"`tasks.provider` must be one of {', '.join(TASK_PROVIDERS)}")
+        if self.standard >= 3 and self.storage not in STORAGE_PROVIDERS:
+            out.append(f"`storage.provider` must be one of {', '.join(STORAGE_PROVIDERS)}")
+        if self.visibility not in ("", *VISIBILITIES):
+            out.append(f"`storage.visibility` must be one of {', '.join(VISIBILITIES)}")
+        if self.pages not in (None, True, False):
+            out.append("`storage.pages` must be true or false")
         if self.main.session and not self.main.resume:
             out.append("`master.session` is set but `master.resume` is empty")
         out += [f"label `{k}` must be a string" for k, v in self.labels.items() if not isinstance(v, str)]
@@ -171,6 +185,10 @@ class Manifest:
             f"cli = {arr(self.tools)}              # must be on PATH inside the harness/sandbox\n"
             f"\n[tasks]\n"
             f"provider = {q(self.tasks_provider)}\n"
+            f"\n[storage]\n"
+            f"provider = {q(self.storage)}         # {' | '.join(STORAGE_PROVIDERS)}\n"
+            + (f"visibility = {q(self.visibility)}      # {' | '.join(VISIBILITIES)}; applied by `cl9 doctor --fix`\n" if self.visibility else "")
+            + (f"pages = {str(self.pages).lower()}              # GitHub Pages, public even for a private repo\n" if self.pages is not None else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
         )
 

@@ -16,13 +16,14 @@ class AlreadyInitialised(Exception):
 
 def plan(root: Path, *, name: str, type: str, parent: str = "", harness: str = "claude",
          session: str = "", resume_args: str = "", tasks_provider: str = "beads",
-         screen_manager: str = "herdr", editor: str = "") -> tuple[Manifest, list[Action]]:
+         screen_manager: str = "herdr", editor: str = "", storage: str = "git") -> tuple[Manifest, list[Action]]:
     root = root.resolve()
     if (root / MANIFEST).exists():
         raise AlreadyInitialised(f"{root} is already a cl9 project; use `cl9 doctor --fix`")
     m = Manifest(name=name, type=type, parent=parent, uuid=str(uuid.uuid4()),
                  main=Main(harness=harness, session=session, resume=default_resume(harness, session, resume_args)),
-                 screen_manager=screen_manager, screen_editor=editor, tasks_provider=tasks_provider)
+                 screen_manager=screen_manager, screen_editor=editor, tasks_provider=tasks_provider,
+                 storage=storage, visibility="private" if storage == "github" else "", pages=False if storage == "github" else None)
 
     def apply() -> None:
         idx = index.load()

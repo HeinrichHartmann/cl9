@@ -7,7 +7,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import beads, index, projects, section, skills, status, templates
+from . import beads, github, index, projects, section, skills, status, templates
 from .gitstate import GitState
 from .manifest import MANIFEST, STANDARD, Manifest, ManifestError
 from .wiki import Wiki
@@ -198,11 +198,17 @@ def check_tools(m: Manifest | None) -> list[Finding]:
     return [Finding(OK, "tools", ", ".join(m.tools))]
 
 
-def check_git(root: Path, git: GitState) -> list[Finding]:
+def check_git(root: Path, m: Manifest | None, git: GitState) -> list[Finding]:
+    storage = m.storage if m else ""
     if not git.is_repo:
-        return [Finding(WARN, "git", "not a git repository: no durable history, no remote sessions", "git init")]
-    out = []
-    if not git.upstream:
+        return [] if storage == "none" else [
+            Finding(WARN, "git", "not a git repository: no durable history, no remote sessions", "cl9 doctor --fix")]
+    out = _cl9_private(root)
+    if storage == "none":
+        return out
+    if not git.upstream and storage == "git" and not github.origin(root):
+        out.append(Finding(INFO, "git", "local only: no remote"))
+    elif not git.upstream:
         out.append(Finding(WARN, "git", "no upstream branch", "git push -u origin <branch>"))
     else:
         if git.ahead and git.behind:
@@ -214,6 +220,12 @@ def check_git(root: Path, git: GitState) -> list[Finding]:
             out.append(Finding(INFO, "git", f"{git.behind} commits behind {git.upstream}", "git pull"))
     if git.dirty:
         out.append(Finding(INFO, "git", f"{git.dirty} uncommitted changes"))
+    return out or [Finding(OK, "git", f"in sync with {git.upstream}")]
+
+
+def _cl9_private(root: Path) -> list[Finding]:
+    """`.cl9/` never gets into a repository."""
+    out = []
     if (root / ".cl9").is_dir() and not GitState.ignored(root, MANIFEST.as_posix()):
         out.append(Finding(ERROR, "git", ".cl9/ is not gitignored: portfolio facts would be committed",
                            "cl9 doctor --fix"))
@@ -221,7 +233,31 @@ def check_git(root: Path, git: GitState) -> list[Finding]:
     if tracked:
         out.append(Finding(ERROR, "git", f"{len(tracked)} files under .cl9/ are tracked in git",
                            "git rm -r --cached .cl9"))
-    return out or [Finding(OK, "git", f"in sync with {git.upstream}")]
+    return out
+
+
+def check_github(root: Path, m: Manifest | None) -> list[Finding]:
+    if m is None or m.storage != "github":
+        return []
+    url = github.origin(root)
+    name = github.slug(url)
+    if not url:
+        return [Finding(WARN, "github", "not on GitHub", "cl9 doctor --fix")]
+    if not name:
+        return [Finding(WARN, "github", f"origin is {url}, not GitHub", "git remote set-url origin <url>, or change [storage] provider")]
+    try:
+        repo = github.read(name)
+    except github.GhError as e:
+        return [Finding(WARN, "github", f"could not check: {e}")]
+    if repo is None:
+        return [Finding(WARN, "github", f"{name} does not exist or this login cannot see it", "check origin")]
+    out = []
+    if m.visibility and repo.visibility != m.visibility:
+        out.append(Finding(WARN, "github", f"{repo.slug} is {repo.visibility}, the manifest says {m.visibility}", "cl9 doctor --fix"))
+    if m.pages is not None and repo.pages != m.pages:
+        out.append(Finding(WARN, "github", f"Pages are {'on' if repo.pages else 'off'}, the manifest says {'on' if m.pages else 'off'}",
+                           "cl9 doctor --fix"))
+    return out or [Finding(OK, "github", f"{repo.slug} ({repo.visibility}{', Pages' if repo.pages else ''})")]
 
 
 def run(root: Path) -> list[Finding]:
@@ -235,7 +271,8 @@ def run(root: Path) -> list[Finding]:
     findings += check_wiki(root, git)
     findings += check_tasks(root, m)
     findings += check_tools(m)
-    findings += check_git(root, git)
+    findings += check_git(root, m, git)
+    findings += check_github(root, m)
     return findings
 
 

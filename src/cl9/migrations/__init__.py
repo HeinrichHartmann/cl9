@@ -9,9 +9,9 @@ from pathlib import Path
 
 from ..actions import Action
 from ..manifest import STANDARD
-from . import m0002
+from . import m0002, m0003
 
-MIGRATIONS = {2: m0002}
+MIGRATIONS = {2: m0002, 3: m0003}
 
 
 def plan(root: Path, standard: int) -> list[Action]:

@@ -33,6 +33,7 @@ from .manifest import (
     MANIFEST,
     SCREEN_MANAGERS,
     STANDARD,
+    STORAGE_PROVIDERS,
     TASK_PROVIDERS,
     TYPES,
     Manifest,
@@ -77,11 +78,13 @@ def _apply(root: Path, acts: list[Action]) -> None:
 @click.option("--session", default="", help="Main session id (resume command is derived)")
 @click.option("--resume-args", default="", help="Extra args for the resume command, e.g. '--model Sonnet'")
 @click.option("--tasks-provider", type=click.Choice(TASK_PROVIDERS), default="beads", show_default=True)
+@click.option("--storage", type=click.Choice(STORAGE_PROVIDERS), default="git", show_default=True,
+              help="github: git, plus a private GitHub repo as origin, created if there is none")
 @click.option("--screen-manager", type=click.Choice(SCREEN_MANAGERS), default="herdr", show_default=True)
 @click.option("--editor", default="", help="Command line for the editor pane (empty = no editor pane)")
 @click.option("--dry-run", is_flag=True, help="Show the plan, write nothing")
 def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, session: str,
-         resume_args: str, tasks_provider: str, screen_manager: str, editor: str, dry_run: bool) -> None:
+         resume_args: str, tasks_provider: str, storage: str, screen_manager: str, editor: str, dry_run: bool) -> None:
     """Make PATH a cl9 project: create what is missing and register it. Refuses on a cl9 project."""
     if not path.is_dir():
         raise click.UsageError(f"{path} is not a directory")
@@ -89,7 +92,7 @@ def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, se
     try:
         _, acts = init_mod.plan(root, name=name or path.name, type=ptype, parent=parent, harness=harness,
                                 session=session, resume_args=resume_args, tasks_provider=tasks_provider,
-                                screen_manager=screen_manager, editor=editor)
+                                screen_manager=screen_manager, editor=editor, storage=storage)
     except (init_mod.AlreadyInitialised, status.SettingsError) as e:
         raise click.ClickException(str(e)) from None
     click.echo(str(root))

@@ -33,7 +33,7 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 - Siblings and unrelated projects: do not touch.
 
 ## Commands
-- `cl9 init PATH -t TYPE [--parent P]`: create what is missing and register the project; refuses on an existing cl9 project (use `cl9 doctor --fix`). Use `--dry-run` first.
+- `cl9 init PATH -t TYPE [--parent P] [--storage git|github|none]`: create what is missing and register the project (`github`: also a private GitHub repo as origin; visibility and Pages are set under `[storage]` in the manifest and applied by `cl9 doctor --fix`); refuses on an existing cl9 project (use `cl9 doctor --fix`). Use `--dry-run` first.
 - `cl9 doctor [PATH] [--fix [--yes]]` (alias `lint`): compliance report; `-v` shows passing checks; `--fix` registers, migrates and repairs.
 - `cl9 info [--json]`: this project (id, name, type, labels, standard, path, master state (`master idle|working|blocked|stopped|-`, from `.cl9/master.pid` written by the status hook); `--json` adds `master` {session, state, since, pid, terminal} and `screen`: manager, space, editor, wrap and the master's `launch` argv). `[screen]` in the manifest replaces spaces.toml.
 - `cl9 run -- CMD`: run CMD in this project's folder and environment.
