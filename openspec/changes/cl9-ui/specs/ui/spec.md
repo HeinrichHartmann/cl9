@@ -2,7 +2,8 @@
 
 ### Requirement: One project's UI
 `cl9 ui` SHALL serve a web UI with three views over the current project: tasks (beads), wiki
-(`wiki/`) and slides (`slides/<deck>/slides.md`). It MUST be read-only: no request changes a project.
+(`wiki/`) and slides (`slides/<deck>/slides.md`). It MUST be read-only: no request changes
+a project, including `bd`'s own bookkeeping.
 A project whose tasks provider is `none` SHALL show that it has no tasks, and no `bd` command runs.
 
 #### Scenario: Three views
@@ -15,7 +16,11 @@ A project whose tasks provider is `none` SHALL show that it has no tasks, and no
 
 #### Scenario: bd fails
 - **WHEN** a `bd` call fails or prints something unreadable
-- **THEN** the tasks view shows the reason, and the next load runs `bd` again
+- **THEN** the tasks view shows the last good list, or the reason when there is none, and corrects itself once `bd` works again
+
+#### Scenario: One bad file
+- **WHEN** a wiki page or deck is unreadable or has an invalid header
+- **THEN** all other pages, decks and tasks are still shown
 
 ### Requirement: One UI for all projects
 `cl9 global ui` SHALL serve the same UI for every live project in the index, with a project selector.
@@ -25,6 +30,10 @@ The selector SHALL follow the index while the server runs, and SHALL show each m
 #### Scenario: Project added while running
 - **WHEN** a project is registered after the server started and the selector is opened
 - **THEN** the project is listed and can be opened
+
+#### Scenario: Project moved, removed or changed
+- **WHEN** an opened project's index entry gets a new path or is removed, or its tasks provider changes
+- **THEN** the UI follows without a server restart
 
 #### Scenario: Master state
 - **WHEN** a project's master is idle and the selector is opened
@@ -41,6 +50,18 @@ The UI SHALL show a change to a task, wiki page or deck in the open project with
 - **WHEN** a wiki page is edited while its project is open in a browser
 - **THEN** the browser shows the new text without a reload
 
+#### Scenario: Any task change
+- **WHEN** a task is changed in any way (also its labels, comments or dependencies) while its project is open
+- **THEN** the browser shows the change without a reload
+
+#### Scenario: Reading causes no work
+- **WHEN** a task is open in a browser and nobody writes
+- **THEN** no `bd` command runs repeatedly
+
+#### Scenario: Connection lost
+- **WHEN** something changes while the browser is disconnected and it then reconnects
+- **THEN** the browser shows the current content
+
 ### Requirement: Loopback unless asked
 The server SHALL bind to the loopback address unless `--host` names another one. It has no login.
 
@@ -50,8 +71,9 @@ The server SHALL bind to the loopback address unless `--host` names another one.
 
 ### Requirement: Project content cannot run code in the browser
 Raw HTML in tasks, wiki pages and slides SHALL be shown as text, and links SHALL only be made for
-`http`, `https`, `mailto` and relative targets. Only files with web asset types inside the project's
-`wiki/` and the opened deck's folder SHALL be served.
+`http`, `https`, `mailto` and relative targets. Responses SHALL carry a content security policy that
+allows no inline script. Only images inside the project's `wiki/` and the opened deck's folder SHALL
+be served.
 
 #### Scenario: Script link
 - **WHEN** a wiki page contains `[x](javascript:alert(1))`

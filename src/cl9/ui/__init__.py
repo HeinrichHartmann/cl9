@@ -17,7 +17,7 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import yaml
 
@@ -44,7 +44,7 @@ def split_frontmatter(text: str) -> tuple[dict, str]:
         return {}, text
     try:
         data = yaml.safe_load(text[3:end]) or {}
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError):  # ValueError: an impossible date
         data = {}
     rest = text[end + 4:]
     return (data if isinstance(data, dict) else {}), rest.split("\n", 1)[1] if "\n" in rest else ""
@@ -98,27 +98,24 @@ def tasks(root: Path) -> dict:
     return {"state": "ok", "issues": issues}
 
 
-def task(root: Path, task_id: str) -> dict:
+def comments(root: Path, task_id: str) -> list:
+    """The one thing the task list lacks. (`bd show` is not used: it writes bd's last-touched issue.)"""
     if not ID.match(task_id):
         raise KeyError(task_id)
-    s = _bd_json(root, ["show", task_id])
-    issue = s[0] if isinstance(s, list) and s else s
-    if not isinstance(issue, dict):
-        raise KeyError(task_id)
-    try:
-        comments = _bd_json(root, ["comments", task_id]) or []
-    except BdError:
-        comments = []
-    return {**issue, "comments": comments}
+    out = _bd_json(root, ["comments", task_id])
+    return out if isinstance(out, list) else []
 
 
 # ---- wiki ---------------------------------------------------------------------------------------
 
 def _wiki_files(wdir: Path) -> list[str]:
     out = []
+    project = wdir.parent.resolve()
     for p in sorted(wdir.rglob("*.md")):
         rel = p.relative_to(wdir)
-        if any(part.startswith(".") or part in SKIP_DIRS for part in rel.parts[:-1]):
+        if any(part.startswith(".") for part in rel.parts) or SKIP_DIRS.intersection(rel.parts[:-1]):
+            continue
+        if not p.is_file() or (p.is_symlink() and not p.resolve().is_relative_to(project)):
             continue
         out.append(rel.as_posix())
     return out
@@ -139,8 +136,16 @@ def _resolve(by: dict[str, str], target: str) -> str | None:
     return by.get(t)
 
 
+def _read(p: Path) -> str:
+    """The file, or a note in its place: one unreadable file must not take the others down."""
+    try:
+        return p.read_text(errors="replace")
+    except OSError as e:
+        return f"Could not read this file: {e.strerror}\n"
+
+
 def _parse(wdir: Path, rel: str) -> tuple[dict, str, str]:
-    fm, body = split_frontmatter((wdir / rel).read_text(errors="replace"))
+    fm, body = split_frontmatter(_read(wdir / rel))
     h1 = re.search(r"^#\s+(.+)$", body, re.MULTILINE)
     title = str(fm.get("title") or (h1.group(1) if h1 else Path(rel).stem))
     return fm, body, title
@@ -163,7 +168,7 @@ def wiki_all(root: Path, parse: Callable[[Path, str], tuple[dict, str, str]] | N
     def link(m: re.Match) -> str:
         hit = _resolve(by, m.group(1))
         text = (m.group(2) or m.group(1)).strip()
-        return f"[{text}](#/wiki/{hit[:-3]})" if hit else f"[{text}](#missing)"
+        return f"[{text}](#/wiki/{quote(hit[:-3])})" if hit else f"[{text}](#missing)"
 
     return [{"slug": rel[:-3], "rel": rel, "title": title, "type": str(fm.get("type") or ""),
              "tags": _strs(fm.get("tags")), "created": _day(fm.get("created")), "updated": _day(fm.get("updated")),
@@ -172,19 +177,6 @@ def wiki_all(root: Path, parse: Callable[[Path, str], tuple[dict, str, str]] | N
 
 
 # ---- slides -------------------------------------------------------------------------------------
-
-def slides_list(root: Path) -> list[dict]:
-    sdir = root / "slides"
-    decks = []
-    for d in sorted(sdir.iterdir(), reverse=True) if sdir.is_dir() else []:
-        f = d / "slides.md"
-        if not f.is_file() or not DECK.match(d.name):
-            continue
-        fm, _ = split_frontmatter(f.read_text(errors="replace"))
-        decks.append({"deck": d.name, "title": str(fm.get("title") or d.name),
-                      "date": _day(fm.get("date")) or d.name[:10]})
-    return decks
-
 
 def split_slides(text: str) -> list[str]:
     """Slidev: headmatter first, then slides separated by a line `---` (per-slide frontmatter dropped)."""
@@ -215,21 +207,25 @@ def slide_deck(root: Path, deck: str) -> dict:
     f = root / "slides" / deck / "slides.md"
     if not f.is_file():
         raise KeyError(deck)
-    text = f.read_text(errors="replace")
+    text = _read(f)
     fm, _ = split_frontmatter(text)
-    return {"deck": deck, "title": str(fm.get("title") or deck), "date": _day(fm.get("date")),
+    return {"deck": deck, "title": str(fm.get("title") or deck), "date": _day(fm.get("date")) or deck[:10],
             "slides": split_slides(text)}
 
 
 # ---- server -------------------------------------------------------------------------------------
 
-TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
-         ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+APP = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+IMAGES = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+          ".webp": "image/webp"}  # all a project may serve
+CSP = "default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'; base-uri 'none'"  # no inline script, ever
 
 
 def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
     """Routes: /api/p/<id>/... for any project of the hub; in single mode also /api/... for that one."""
     class H(BaseHTTPRequestHandler):
+        timeout = 30  # a client that stops reading or never asks gives its thread back
+
         def log_message(self, format: str, *args: object) -> None:  # quiet
             pass
 
@@ -237,18 +233,21 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
             self.send_response(code)
             self.send_header("content-type", ctype + ("; charset=utf-8" if ctype.startswith("text") else ""))
             self.send_header("cache-control", cache)
+            self.send_header("content-security-policy", CSP)
+            self.send_header("x-content-type-options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
 
         def _json(self, data: object, code: int = 200) -> None:
             self._send(code, json.dumps(data).encode(), "application/json")
 
-        def _file(self, base: Path, rel: str, cache: str = "max-age=300") -> None:
-            """A file under `base`; images and hashed assets are cacheable so slide swipes never refetch."""
+        def _file(self, root: Path, folder: str, rel: str, types: dict[str, str], cache: str = "max-age=300") -> None:
+            """A file really inside root/folder (no symlink out of it); cacheable so slide swipes never refetch."""
+            base = root.resolve() / folder
             p = (base / rel).resolve()
-            if not p.is_relative_to(base.resolve()) or not p.is_file() or p.suffix.lower() not in TYPES:
+            if not p.is_relative_to(base) or not p.is_file() or p.suffix.lower() not in types:
                 return self._json({"error": "not found"}, 404)
-            self._send(200, p.read_bytes(), TYPES[p.suffix.lower()], cache)
+            self._send(200, p.read_bytes(), types[p.suffix.lower()], cache)
 
         def _events(self, live: Live) -> None:
             """Server-Sent Events: one frame per change; a comment every 15 s keeps proxies open."""
@@ -265,9 +264,11 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                         msg = q.get(timeout=15)
                     except queue.Empty:
                         msg = ": ping\n\n"
+                    if msg is None:  # the project moved or left the index: the browser reconnects
+                        return
                     self.wfile.write(msg.encode())
                     self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
+            except OSError:  # gone, or stalled for `timeout` seconds
                 pass
             finally:
                 live.unsubscribe(q)
@@ -278,7 +279,7 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                 case ["tasks"]:
                     self._json(live.tasks())
                 case ["tasks", tid] if live.tasks_enabled:
-                    self._json(task(root, tid))
+                    self._json(comments(root, tid))
                 case ["wiki"]:
                     self._json(live.wiki)
                 case ["slides"]:
@@ -288,9 +289,9 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                 case ["events"]:
                     self._events(live)
                 case ["files", "slides", deck, *f] if DECK.match(deck):
-                    self._file(root / "slides" / deck, "/".join(f))
+                    self._file(root, f"slides/{deck}", "/".join(f), IMAGES)
                 case ["files", "wiki", *f]:
-                    self._file(root / "wiki", "/".join(f))
+                    self._file(root, "wiki", "/".join(f), IMAGES)
                 case _:
                     self._json({"error": "not found"}, 404)
 
@@ -299,9 +300,9 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
             try:
                 match parts:
                     case []:
-                        self._file(STATIC, "index.html", "no-store")
+                        self._file(STATIC, "", "index.html", APP, "no-store")
                     case ["static", *rest]:
-                        self._file(STATIC, "/".join(rest), "max-age=31536000, immutable")
+                        self._file(STATIC, "", "/".join(rest), APP, "max-age=31536000, immutable")
                     case ["api", "project"]:
                         self._json({"mode": "single" if single else "global",
                                     "name": hub.listing()[0]["name"] if single else "cl9"})

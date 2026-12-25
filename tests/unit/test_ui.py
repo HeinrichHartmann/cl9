@@ -4,6 +4,7 @@ import stat
 from pathlib import Path
 
 from cl9 import ui
+from cl9.ui.live import Live
 
 
 def test_split_slides_drops_headmatter_and_slide_frontmatter():
@@ -14,13 +15,13 @@ def test_split_slides_drops_headmatter_and_slide_frontmatter():
     assert len(slides) == 2
 
 
-def test_slides_list_and_deck(tmp_path: Path):
+def test_deck(tmp_path: Path):
     d = tmp_path / "slides" / "2026-12-24-demo"
     d.mkdir(parents=True)
     (d / "slides.md").write_text("---\ntitle: Demo deck\ndate: 2026-12-24\n---\n# A\n---\n# B\n")
-    assert ui.slides_list(tmp_path) == [{"deck": "2026-12-24-demo", "title": "Demo deck", "date": "2026-12-24"}]
     assert ui.slide_deck(tmp_path, "2026-12-24-demo")["slides"] == ["# A", "# B"]
-    assert ui.slides_list(tmp_path / "nope") == []
+    assert Live(tmp_path).slides == [{"deck": "2026-12-24-demo", "title": "Demo deck", "date": "2026-12-24"}]
+    assert Live(tmp_path / "nope").slides == []
 
 
 def test_wiki_links_and_backlinks(tmp_path: Path):
@@ -56,3 +57,32 @@ def test_tasks_uses_cl9_bd_and_flags_ready(tmp_path: Path, monkeypatch):
     assert r["state"] == "ok" and [i["ready"] for i in r["issues"]] == [True, False]
     monkeypatch.setenv("CL9_BD", os.fspath(tmp_path / "missing"))
     assert ui.tasks(tmp_path)["state"] == "no-bd"
+
+
+def test_one_bad_file_does_not_hide_the_others(tmp_path: Path):
+    w = tmp_path / "wiki"
+    (w / "folder.md").mkdir(parents=True)
+    (w / "good.md").write_text("# Good\n[[my page]]\n")
+    (w / "my page.md").write_text("---\nupdated: 2026-02-30\n---\n# Spaces\n")
+    (w / ".#good.md").symlink_to("nobody@nowhere.1")  # an Emacs lock
+    (w / "dangling.md").symlink_to("nowhere.md")
+    (tmp_path.parent / "outside.md").write_text("# Outside\n")
+    (w / "outside.md").symlink_to(tmp_path.parent / "outside.md")
+    (w / "secret.md").write_text("# Secret\n")
+    (w / "secret.md").chmod(0)
+    deck = tmp_path / "slides" / "2026-12-24-d"
+    deck.mkdir(parents=True)
+    (deck / "slides.md").write_text("---\ndate: 2026-13-45\n---\n# A\n")
+    lv = Live(tmp_path)
+    pages = {p["slug"]: p for p in lv.wiki}
+    assert set(pages) == {"good", "my page", "secret"}
+    assert "(#/wiki/my%20page)" in pages["good"]["markdown"] and pages["my page"]["title"] == "Spaces"
+    if os.geteuid() != 0:
+        assert "Could not read" in pages["secret"]["markdown"]
+    assert lv.decks["2026-12-24-d"]["slides"] == ["# A"]
+
+
+def test_binds_loopback_by_default(tmp_path: Path):
+    srv = ui.serve(tmp_path, "x")
+    assert srv.server_address[0] == "127.0.0.1"
+    srv.server_close()

@@ -67,14 +67,21 @@ def test_slides_event_carries_changed_deck(tmp_path: Path):
     assert ev[0]["decks"][0]["title"] == "Demo"
 
 
-def test_tasks_event_on_last_touched(tmp_path: Path, monkeypatch):
+def _write_db(root: Path, state: str) -> None:
+    m = root / ".beads" / "embeddeddolt" / "x" / ".dolt" / "noms" / "manifest"
+    m.parent.mkdir(parents=True, exist_ok=True)
+    m.write_text(state)
+
+
+def test_tasks_event_when_the_database_changes(tmp_path: Path, monkeypatch):
     _fake_bd(tmp_path, monkeypatch, [{"id": "x-1", "status": "open"}])
-    (tmp_path / ".beads").mkdir()
+    _write_db(tmp_path, "1")
     lv = live.Live(tmp_path)
     assert lv.tasks()["issues"][0]["id"] == "x-1"
+    _bump(tmp_path / ".beads/embeddeddolt/x/.dolt/noms/manifest", 5000)  # a read moves its mtime only
     assert lv.poll() == []
     (tmp_path / "issues.json").write_text(json.dumps([{"id": "x-1", "status": "closed"}]))
-    (tmp_path / ".beads" / "last-touched").write_text("x")
+    _write_db(tmp_path, "2")
     ev = lv.poll()
     assert ev[0]["type"] == "tasks" and ev[0]["data"]["issues"][0]["status"] == "closed"
 
@@ -88,3 +95,28 @@ def test_sse_frame_and_publish(tmp_path: Path):
     assert json.loads(frame.split("data: ", 1)[1]) == {"type": "wiki", "pages": []}
     lv.unsubscribe(q)
     assert lv.clients == []
+
+
+def test_failed_bd_call_keeps_the_list_and_is_retried(tmp_path: Path, monkeypatch):
+    _fake_bd(tmp_path, monkeypatch, [{"id": "x-1", "status": "open"}])
+    _write_db(tmp_path, "1")
+    lv = live.Live(tmp_path)
+    assert lv.tasks()["state"] == "ok"
+    (tmp_path / "issues.json").write_text("database is locked")
+    _write_db(tmp_path, "2")
+    assert lv.poll() == [] and lv.tasks()["issues"][0]["status"] == "open"
+    (tmp_path / "issues.json").write_text(json.dumps([{"id": "x-1", "status": "closed"}]))
+    assert lv.poll() == []  # not again at once
+    lv._retry = 0
+    assert lv.poll()[0]["data"]["issues"][0]["status"] == "closed"
+
+
+def test_first_bd_call_fails_then_recovers(tmp_path: Path, monkeypatch):
+    _fake_bd(tmp_path, monkeypatch, [])
+    (tmp_path / "issues.json").write_text("not json")
+    lv = live.Live(tmp_path)
+    assert lv.poll() == [] and lv._tasks is None  # nobody asked for tasks: no bd
+    assert lv.tasks()["state"] == "no-db"
+    (tmp_path / "issues.json").write_text("[]")
+    lv._retry = 0
+    assert lv.poll()[0]["data"]["state"] == "ok"

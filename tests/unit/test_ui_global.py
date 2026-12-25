@@ -77,17 +77,26 @@ def test_listing_follows_the_index_and_the_master(fleet):
     hub.stop()
 
 
-def test_failed_bd_call_is_retried(fleet, monkeypatch):
+def test_opened_project_follows_its_index_entry(fleet):
     tmp_path, _ = fleet
-    good = os.environ["CL9_BD"]
-    bad = tmp_path / "bad-bd"
-    bad.write_text("#!/bin/sh\necho not json\n")
-    bad.chmod(0o755)
-    monkeypatch.setenv("CL9_BD", str(bad))
-    lv = live.Live(tmp_path / "alpha")
-    assert lv.tasks()["state"] == "no-db"
-    monkeypatch.setenv("CL9_BD", good)
-    assert lv.tasks()["state"] == "ok"
+    hub = live.Hub(live.index_projects)
+    old = hub.get("2")
+    assert hub.get("2") is old and old.tasks()["state"] == "none"
+    q = old.subscribe()
+    manifest = tmp_path / "beta" / ".cl9" / "project.toml"
+    manifest.write_text(manifest.read_text().replace('"none"', '"beads"'))
+    assert hub.get("2").tasks()["state"] == "ok"
+    assert old.stopped.is_set() and q.get_nowait() is None  # its browsers reconnect
+    (tmp_path / "beta").rename(tmp_path / "moved")
+    idx = index.load()
+    idx.projects[1].path = str(tmp_path / "moved")
+    idx.save()
+    assert hub.get("2").root == tmp_path / "moved" and hub.get("2").wiki
+    idx.projects[1].removed = "2026-12-25"
+    idx.save()
+    with pytest.raises(KeyError):
+        hub.get("2")
+    assert hub.loaded() == []
 
 
 def test_global_server_routes(fleet):
@@ -118,12 +127,17 @@ def test_files_only_from_the_wiki_and_the_deck_folder(fleet):
     (deck / "slides.md").write_text("# A\n")
     (deck / "ok.png").write_bytes(b"ok")
     (deck / "link.png").symlink_to(root / "secret.png")
+    (deck / "page.html").write_text("<script>1</script>")
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside" / "x.png").write_bytes(b"x")
+    (root / "slides" / "linked").symlink_to(tmp_path / "outside")
     srv = ui.serve_global("127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}/p/1/files/slides/2026-12-25-d/"
     try:
-        assert urllib.request.urlopen(base + "ok.png", timeout=5).read() == b"ok"
-        for bad in ("../../secret.png", "..%2F..%2Fsecret.png", "link.png", "slides.md", f"%2F{str(root)[1:]}/secret.png"):
+        r = urllib.request.urlopen(base + "ok.png", timeout=5)
+        assert r.read() == b"ok" and "default-src 'self'" in r.headers["content-security-policy"]
+        for bad in ("../../secret.png", "..%2F..%2Fsecret.png", "link.png", "slides.md", "page.html", "../linked/x.png", f"%2F{str(root)[1:]}/secret.png"):
             with pytest.raises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(base + bad, timeout=5)
             assert e.value.code == 404, bad

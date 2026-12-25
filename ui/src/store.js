@@ -1,6 +1,6 @@
 // One reactive store for the whole app: the project's tasks, wiki and slides, kept current by the
 // server's Server-Sent Events (/api/events). Views render synchronously from here, so swipes never
-// wait on the network; only task extras (deps, comments) come from `bd show`, cached and prefetched.
+// wait on the network; only task comments are fetched per task, cached and prefetched.
 import { reactive, ref } from 'vue'
 
 const raw = async (p) => {
@@ -21,7 +21,7 @@ export const store = reactive({
   wiki: null,             // [{ slug, rel, title, markdown, backlinks, ... }]
   slides: null,           // [{ deck, title, date }]
   decks: {},              // deck -> { slides: [...] }
-  detail: {},             // task id -> bd show payload
+  comments: {},           // task id -> [comment], or { error }
   live: false,            // event stream connected
   lastEvent: null,        // { type, at } for the "updated" flash
 })
@@ -54,6 +54,9 @@ let pending = {}
 let gen = 0   // bumps on project switch; late answers for the previous project are dropped
 export function load(kind) {
   if (store[kind] || pending[kind]) return pending[kind]
+  return fetchKind(kind)
+}
+function fetchKind(kind) {
   const g = gen
   return (pending[kind] = api(kind).then((d) => { if (g === gen) store[kind] = d }).catch((e) => {
     if (kind === 'tasks' && g === gen) store.tasks = { state: 'error', hint: String(e.message || e), issues: [] }
@@ -62,21 +65,33 @@ export function load(kind) {
 export function loadDeck(deck) {
   if (store.decks[deck] || pending['deck:' + deck]) return
   const g = gen
-  pending['deck:' + deck] = api('slides/' + encodeURIComponent(deck)).then((d) => { if (g === gen) store.decks[deck] = d }).catch(() => {})
+  pending['deck:' + deck] = api('slides/' + encodeURIComponent(deck))
+    .catch(() => ({ deck, title: deck, slides: ['This deck could not be loaded.'] }))
+    .then((d) => { if (g === gen) { store.decks[deck] = d; delete pending['deck:' + deck] } })
+}
+// After every (re)connect: events may have been missed (phone asleep, server restarted), so refetch what is shown.
+function refresh() {
+  for (const kind of ['tasks', 'wiki', 'slides']) if (store[kind] || pending[kind]) fetchKind(kind)
+  store.comments = {}
+  for (const deck of Object.keys(store.decks)) {
+    const g = gen
+    api('slides/' + encodeURIComponent(deck)).then((d) => { if (g === gen) store.decks[deck] = d }).catch(() => { if (g === gen) delete store.decks[deck] })
+  }
 }
 
 const inflight = {}
-let chain = Promise.resolve()   // one bd show at a time: the server serializes bd anyway
-export function loadDetail(id) {
-  if (store.detail[id] || inflight[id]) return inflight[id]
+let chain = Promise.resolve()   // one bd call at a time: the server serializes bd anyway
+export function loadComments(id) {
+  if (store.comments[id] || inflight[id]) return inflight[id]
   const g = gen
-  const p = chain.then(() => api('tasks/' + encodeURIComponent(id))).then((d) => { if (g === gen) store.detail[id] = d }).catch(() => {}).finally(() => { delete inflight[id] })
+  const p = chain.then(() => api('tasks/' + encodeURIComponent(id))).catch((e) => ({ error: String(e.message || e) })).then((d) => { if (g === gen) store.comments[id] = d }).finally(() => { delete inflight[id] })
   chain = p
   return (inflight[id] = p)
 }
+export const commentCount = (id) => (store.tasks?.issues || []).find((x) => x.id === id)?.comment_count || 0
 export function prefetch(list, cur) {   // next, next+1, prev
   const i = list.indexOf(cur)
-  for (const id of [list[i + 1], list[i + 2], list[i - 1]]) if (id) loadDetail(id)
+  for (const id of [list[i + 1], list[i + 2], list[i - 1]]) if (id && commentCount(id)) loadComments(id)
 }
 
 // ---- live updates -----------------------------------------------------------------------------
@@ -85,12 +100,12 @@ function subscribe() {
   if (es) es.close()
   store.live = false
   es = new EventSource('/api/' + prefix() + 'events')
-  es.onopen = () => { store.live = true }
+  es.onopen = () => { store.live = true; refresh() }
   es.onerror = () => { store.live = false }   // EventSource reconnects by itself
   const flash = (type) => { store.lastEvent = { type, at: Date.now() } }
   es.addEventListener('tasks', (e) => {
     store.tasks = JSON.parse(e.data).data
-    store.detail = {}   // details may be stale; the open card refetches its extras
+    store.comments = {}   // may be stale; the open card refetches its own
     flash('tasks')
   })
   es.addEventListener('wiki', (e) => { store.wiki = JSON.parse(e.data).pages; flash('wiki') })
@@ -106,7 +121,7 @@ function subscribe() {
 function switchProject(pid) {
   gen++
   pending = {}
-  Object.assign(store, { tasks: null, wiki: null, slides: null, decks: {}, detail: {} })
+  Object.assign(store, { tasks: null, wiki: null, slides: null, decks: {}, comments: {} })
   ui.q.tasks = ''; ui.q.wiki = ''
   const p = store.projects.find((x) => String(x.id) === pid)
   store.project = p ? p.name : pid
