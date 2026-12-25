@@ -29,6 +29,11 @@ def bd() -> str:
     return os.environ.get("CL9_BD") or "bd"
 
 
+def gh() -> str:
+    """The GitHub CLI (CL9_GH, default gh)."""
+    return os.environ.get("CL9_GH") or "gh"
+
+
 def cl9_bin() -> list[str]:
     """The cl9 command to call back into: CL9_BIN, else the running build (`sys.executable -m cl9`)."""
     exe = os.environ.get("CL9_BIN")

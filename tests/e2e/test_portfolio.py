@@ -46,7 +46,7 @@ def test_old_project_is_upgraded_by_doctor_fix(sandbox):
     assert "migrations pending" in out and "not registered" in out and "old cl9 section" in out
     sandbox.cl9("doctor", p, "--fix", "--yes")
     m = tomllib.loads((p / ".cl9/project.toml").read_text())
-    assert m["standard"] == 2 and m["uuid"] and m["id"] == 1
+    assert m["standard"] == 3 and m["uuid"] and m["id"] == 1
     assert "old" in sandbox.cl9("global", "ls").stdout
     brief = (p / "AGENTS.md").read_text()
     assert "BEGIN CL9" not in brief and ".cl9/AGENTS.md" in brief

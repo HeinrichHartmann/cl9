@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Fake gh for the e2e harness (selected via CL9_GH); no test reaches GitHub. Repos live in $FAKE_GH_DIR:
+<name>.json (what GitHub knows) and <name>.git (bare). Only what cl9 uses."""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+DIR = Path(os.environ["FAKE_GH_DIR"])
+DIR.mkdir(exist_ok=True)
+a = sys.argv[1:]
+with (DIR / "calls").open("a") as f:
+    f.write(" ".join(a) + "\n")
+
+
+def die(msg):
+    sys.exit(f"gh: {msg}")
+
+
+def repo(slug):
+    p = DIR / f"{slug.split('/')[1]}.json"
+    return p if p.exists() else die("Not Found (HTTP 404)")
+
+
+if a[:2] == ["repo", "create"]:
+    name, vis, src = a[2], a[3][2:], a[a.index("--source") + 1]
+    if (DIR / f"{name}.json").exists():
+        die("GraphQL: Name already exists on this account (createRepository)")
+    subprocess.run(["git", "init", "-q", "--bare", DIR / f"{name}.git"], check=True)
+    (DIR / f"{name}.json").write_text(json.dumps({"full_name": f"me/{name}", "visibility": vis, "has_pages": False}))
+    git = ["git", "-C", src]
+    subprocess.run([*git, "remote", "add", "origin", f"git@github.com:me/{name}.git"], check=True)
+    subprocess.run([*git, "config", f"url.{DIR}/.insteadOf", "git@github.com:me/"], check=True)
+    if "--push" in a:
+        subprocess.run([*git, "push", "-q", "-u", "origin", "HEAD"], check=True)
+elif a[:2] == ["repo", "edit"]:
+    p = repo(a[2])
+    p.write_text(json.dumps({**json.loads(p.read_text()), "visibility": a[a.index("--visibility") + 1]}))
+elif a[0] == "api" and a[1] == "-X":
+    p = repo(a[3].removeprefix("repos/").removesuffix("/pages"))
+    p.write_text(json.dumps({**json.loads(p.read_text()), "has_pages": a[2] == "POST"}))
+elif a[0] == "api":
+    print(repo(a[1].removeprefix("repos/")).read_text())
+else:
+    die(f"fake-gh: unsupported: {a}")

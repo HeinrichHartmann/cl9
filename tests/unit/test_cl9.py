@@ -36,6 +36,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_TMUX", "cl9-unit-never-started")  # no unit test may reach the default tmux or a real hc
     monkeypatch.setenv("CL9_TMUX_CONF", "/dev/null")
     monkeypatch.setenv("CL9_HC", "/nonexistent/hc")
+    monkeypatch.setenv("CL9_GH", "/nonexistent/gh")
     monkeypatch.setattr(beads, "init", lambda root: (root / ".beads").mkdir())
     monkeypatch.setattr(beads, "available", lambda: True)
 
@@ -165,10 +166,10 @@ def test_fix_undoes_beads_hooks(repo):
 def test_execute_works_without_git(tmp_path):  # the engine only; the CLI refuses --yes without git
     d = tmp_path / "plain"
     d.mkdir()
-    init(d)
+    init(d, storage="none")
     m = Manifest.load(d)
     execute(d, steps.plan(d, m, steps.FIX_STEPS))
-    assert "warn" in sev(doctor.run(d), "git")
+    assert not sev(doctor.run(d), "git") and not (d / ".git").exists()
 
 
 def make(tmp_path, name, **kw):
@@ -271,7 +272,7 @@ def test_manifest_problems_and_standard(repo):
     good = p.read_text()
     p.write_text(good.replace('type = "research"', 'type = "nope"'))
     assert "error" in sev(doctor.run(repo), "manifest")
-    p.write_text(good.replace("standard = 2", "standard = 0"))
+    p.write_text(good.replace(f"standard = {STANDARD}", "standard = 0"))
     assert any("migrations pending" in x.message for x in doctor.run(repo))
 
 
@@ -373,7 +374,7 @@ def test_bd_init_skipped_when_its_integration_files_are_dirty(repo):
 def test_bd_init_note_says_it_creates_a_git_repo(tmp_path):
     d = tmp_path / "plain"
     d.mkdir()
-    _, acts = plan(d, name="demo", type="research")
+    _, acts = plan(d, name="demo", type="research", storage="none")
     assert any(a.path == ".beads/" and a.kind == "run" and "creates a git repo" in a.note for a in acts)
 
 
@@ -454,7 +455,7 @@ provider = "beads"
 """
 
 
-def test_migration_0002_standard_1_to_2(tmp_path):
+def test_migrations_from_standard_1(tmp_path):
     boss = make(tmp_path, "boss")
     old = tmp_path / "old"
     old.mkdir()
@@ -467,11 +468,11 @@ def test_migration_0002_standard_1_to_2(tmp_path):
     assert "plan only" in r.output and (old / ".cl9/project.toml").read_text() == STANDARD1
     fix(old)
     m = Manifest.load(old)
-    assert (m.standard, m.id, m.parent_uuid) == (2, 2, Manifest.load(boss).uuid) and m.uuid
+    assert (m.standard, m.id, m.parent_uuid) == (3, 2, Manifest.load(boss).uuid) and m.uuid
     assert index.load().by_uuid(m.uuid).path == str(old.resolve())
     text = (old / ".cl9/project.toml").read_text()
     assert text.replace(f'uuid = "{m.uuid}"\nid = 2\n', "").replace(f'\nparent_uuid = "{m.parent_uuid}"', "") \
-        == STANDARD1.replace("standard = 1", "standard = 2")
+        == STANDARD1.replace("standard = 1", "standard = 3") + '\n[storage]\nprovider = "none"\n'
     assert (old / "wiki/x.md").read_text() == "mine\n"
     before = (old / ".cl9/project.toml").read_text(), index.file().read_text()
     fix(old)  # second run: no migration, no second registration
@@ -1135,7 +1136,7 @@ def test_nested_git_repo_is_not_dirt(repo):
     subprocess.run(["git", "init", "-q", str(nested)], check=True)
     (nested / "f.txt").write_text("x\n")
     assert GitState.read(repo).dirty == 0
-    assert not any("uncommitted" in f.message for f in doctor.check_git(repo, GitState.read(repo)))
+    assert not any("uncommitted" in f.message for f in doctor.check_git(repo, Manifest.load(repo), GitState.read(repo)))
     (repo / "stray.txt").write_text("x\n")  # ordinary untracked file still counts
     assert GitState.read(repo).dirty == 1
 

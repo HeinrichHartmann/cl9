@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from . import beads, index, projects, section, status, templates
+from . import beads, github, index, projects, section, status, templates
 from .actions import Action
 from .gitstate import GitState, git
 from .manifest import LOCAL_DIR, MANIFEST, Manifest
@@ -234,7 +234,7 @@ def beads_store(root: Path, m: Manifest) -> list[Action]:
             dirty = dirty or ["staged files"]
         if dirty:
             return [Action("skip", ".beads/", f"uncommitted changes ({', '.join(dirty)}): bd init would commit them; commit first")]
-    else:
+    elif m.storage == "none":
         note += "; creates a git repo"
     return [Action("run", ".beads/", note, lambda: beads.init(root))]
 
@@ -264,9 +264,59 @@ def beads_hooks(root: Path, m: Manifest) -> list[Action]:
     return out
 
 
-INIT_STEPS: list[Step] = [local_dir, gitignore, status_hook, brief_files, cl9_brief, pointer, wiki, beads_store]
-FIX_STEPS: list[Step] = [identity, local_dir, gitignore, status_hook, drop_sessions, brief_move, brief_files, legacy_section, cl9_brief, pointer,
-                         wiki, beads_store, beads_hooks]
+def git_repo(root: Path, m: Manifest) -> list[Action]:
+    if m.storage not in ("git", "github") or git(root, "rev-parse", "--git-dir"):
+        return []
+
+    def apply() -> None:
+        if git(root, "init", "-q") is None:
+            raise RuntimeError(f"git init failed in {root}")
+
+    return [Action("run", ".git/", "git init", apply)]
+
+
+def github_repo(root: Path, m: Manifest) -> list[Action]:
+    """Put the project on GitHub and make visibility and Pages what the manifest declares (ADR 0013).
+    Nothing undeclared is changed, and a repo with content is never pushed to."""
+    if m.storage != "github":
+        return []
+    skip = lambda why: [Action("skip", "GitHub", why)]
+    top = git(root, "rev-parse", "--show-toplevel")
+    if top and Path(top).resolve() != root.resolve():
+        return skip(f"this folder is part of the repository {top}")
+    if not github.available():
+        return skip("`gh` not on PATH: install the GitHub CLI")
+    url = github.origin(root)
+    if not url:
+        vis = m.visibility or "private"
+        out = [Action("run", "GitHub", f"create {vis} repo {root.name} as origin and push", lambda: github.create(root, vis))]
+        if m.pages:
+            out.append(Action("run", "GitHub", "enable Pages", lambda: github.set_pages(github.slug(github.origin(root)), True)))
+        return out
+    name = github.slug(url)
+    if not name:
+        return skip(f"origin is {url}, not GitHub: change it by hand")
+    try:
+        repo = github.read(name)
+    except github.GhError as e:
+        return skip(str(e))
+    if repo is None:
+        return skip(f"{name} does not exist or this login cannot see it: check origin")
+    out = []
+    if m.visibility and repo.visibility != m.visibility:
+        out.append(Action("run", "GitHub", f"{repo.slug}: visibility {repo.visibility} -> {m.visibility}",
+                          lambda: github.set_visibility(repo.slug, m.visibility)))
+    if m.pages is not None and repo.pages != m.pages:
+        out.append(Action("run", "GitHub", f"{repo.slug}: {'enable' if m.pages else 'disable'} Pages",
+                          lambda: github.set_pages(repo.slug, bool(m.pages))))
+    if git(root, "rev-parse", "--verify", "-q", "HEAD") and not git(root, "rev-parse", "--abbrev-ref", "@{u}") and github.is_empty(root):
+        out.append(Action("run", "GitHub", f"{repo.slug} is empty: push the current branch", lambda: github.push(root)))
+    return out
+
+
+INIT_STEPS: list[Step] = [git_repo, local_dir, gitignore, status_hook, brief_files, cl9_brief, pointer, wiki, beads_store, github_repo]
+FIX_STEPS: list[Step] = [identity, git_repo, local_dir, gitignore, status_hook, drop_sessions, brief_move, brief_files, legacy_section, cl9_brief, pointer,
+                         wiki, beads_store, beads_hooks, github_repo]
 
 
 def plan(root: Path, m: Manifest, steps: list[Step]) -> list[Action]:
