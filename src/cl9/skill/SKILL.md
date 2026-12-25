@@ -23,6 +23,7 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 - Tasks: beads (`bd create`, `bd ready`, `bd close`). Not TODO files.
 - Lasting knowledge: `wiki/`. Pages are `<topic>.md` or `<topic>.d/<id>/<id>.md` with a YAML header
   (`type`, `id`, `title`, `updated`, `sources`), see `wiki/schemas/page.schema.json`. Commit wiki changes.
+- Website: with `pages = true` under `[storage]`, `site/` is published to GitHub Pages as committed (public, also for a private repo). Build locally, commit the result; `.github/workflows/cl9-pages.yml` belongs to cl9 (`cl9 doctor --fix`).
 - Scratch: `.cl9/local/` (gitignored, disposable).
 - The brief (`AGENTS.md`) stays short: Purpose, Reports to, Where things live, How to work here, Rules.
 

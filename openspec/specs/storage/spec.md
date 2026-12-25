@@ -41,8 +41,7 @@ SHALL be pushed to; cl9 MUST NOT push to one that has content.
 ### Requirement: Visibility and Pages are declared in the manifest
 `[storage] visibility` (`private` or `public`) and `pages` (true or false) SHALL be applied by
 `cl9 doctor --fix --yes`; `cl9 doctor` SHALL report a difference. `cl9 init --storage github` records
-`private` and `false`. A setting that is not declared MUST be left as it is on GitHub. Pages SHALL be
-set up for deployment by the project's own GitHub Actions workflow.
+`private` and `false`. A setting that is not declared MUST be left as it is on GitHub.
 
 #### Scenario: Made public
 - **WHEN** the manifest is changed to `visibility = "public"` and `cl9 doctor --fix --yes` runs
@@ -51,6 +50,36 @@ set up for deployment by the project's own GitHub Actions workflow.
 #### Scenario: Nothing declared
 - **WHEN** a public repository's project declares no visibility and `cl9 doctor --fix --yes` runs
 - **THEN** the repository stays public
+
+### Requirement: Pages are a managed website
+For a `github` project with `pages = true`, `cl9 doctor --fix --yes` SHALL create `site/index.html` when
+missing, keep the workflow `.github/workflows/cl9-pages.yml` identical to the packaged one, and set Pages
+to deploy from it. The workflow publishes `site/` as committed on each push to the default branch. cl9
+MUST NOT change existing files in `site/`, commit, or push.
+
+#### Scenario: From declared to live
+- **WHEN** `pages = true` is declared, `cl9 doctor --fix --yes` runs, and the created files are committed, pushed and deployed
+- **THEN** `cl9 doctor` reports nothing to do for the website and, with `-v`, its URL
+
+#### Scenario: Turned off
+- **WHEN** `pages` is changed to false and `cl9 doctor --fix --yes` runs
+- **THEN** the workflow is gone, Pages are off and `site/` is unchanged
+
+#### Scenario: New cl9 with a new workflow
+- **WHEN** the project's `cl9-pages.yml` differs from the packaged one
+- **THEN** `cl9 doctor` reports it as outdated and `--fix` replaces it
+
+#### Scenario: The project deploys Pages itself
+- **WHEN** another workflow in the project deploys Pages and `pages = true` is declared
+- **THEN** cl9 reports it and creates neither a site nor a workflow
+
+### Requirement: A clean doctor means the site is live
+For a managed website `cl9 doctor` SHALL report a missing or outdated workflow, uncommitted site files, a
+site that was never deployed, and a last deploy that did not succeed.
+
+#### Scenario: Failed deploy
+- **WHEN** the last run of the workflow on the default branch failed
+- **THEN** `cl9 doctor` warns with a link to the run
 
 ### Requirement: Existing projects keep what they have
 The migration to standard 3 SHALL record the provider as found: `github` when `origin` is on GitHub,

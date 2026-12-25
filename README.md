@@ -16,6 +16,7 @@ v1 (the session manager) lives on the `v1` branch.
 | Day-one brief for the master agent | `AGENTS.md`, with `CLAUDE.md` → `AGENTS.md` |
 | Tasks | beads (`.beads/`, `bd` on PATH) |
 | Knowledge | `wiki/index.md`, `wiki/schemas/page.schema.json`, markdown pages with front matter |
+| Website | with `[storage] pages = true`: `site/`, published to GitHub Pages by `.github/workflows/cl9-pages.yml` (managed by `cl9 doctor --fix`) |
 | Git | observed: upstream sync, uncommitted changes, wiki committed |
 
 ## Commands

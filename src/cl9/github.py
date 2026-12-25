@@ -24,6 +24,7 @@ class Repo:
     slug: str
     visibility: str  # private | public | internal
     pages: bool
+    branch: str  # the default branch
 
 
 def available() -> bool:
@@ -59,13 +60,19 @@ def read(name: str) -> Repo | None:
         if "HTTP 404" in str(e):
             return None
         raise
-    return Repo(d["full_name"], d["visibility"], bool(d["has_pages"]))
+    return Repo(d["full_name"], d["visibility"], bool(d["has_pages"]), d["default_branch"])
 
 
 def create(root: Path, visibility: str) -> None:
     """Create the repository, named like the folder, as `origin`; push the current branch if it has commits."""
     push = ["--push"] if git(root, "rev-parse", "--verify", "-q", "HEAD") else []
     _gh("repo", "create", root.name, f"--{visibility}", "--source", str(root), "--remote", "origin", *push)
+
+
+def foreign_top(root: Path) -> str:
+    """The enclosing repository when the project is only a folder in it, else empty."""
+    top = git(root, "rev-parse", "--show-toplevel")
+    return top if top and Path(top).resolve() != root.resolve() else ""
 
 
 def is_empty(root: Path) -> bool:
@@ -82,6 +89,31 @@ def set_visibility(name: str, visibility: str) -> None:
     _gh("repo", "edit", name, "--visibility", visibility, "--accept-visibility-change-consequences")
 
 
-def set_pages(name: str, on: bool) -> None:
-    """Pages are built by the project's own GitHub Actions workflow."""
-    _gh("api", "-X", "POST" if on else "DELETE", f"repos/{name}/pages", *(["-f", "build_type=workflow"] if on else []))
+def pages(name: str) -> tuple[bool, str]:
+    """For a repository with Pages: are they deployed by a workflow (else from a branch), and the site's URL."""
+    d = json.loads(_gh("api", f"repos/{name}/pages"))
+    return d.get("build_type") == "workflow", d.get("html_url") or ""
+
+
+def last_run(repo: Repo, workflow: str) -> tuple[str, str] | None:
+    """Result and URL of the workflow's last run on the default branch: `success`, `failure`, ..., or `running`.
+    None when it never ran or is not on GitHub."""
+    try:
+        runs = json.loads(_gh("api", f"repos/{repo.slug}/actions/workflows/{workflow}/runs?per_page=1&branch={repo.branch}"))
+    except GhError as e:
+        if "HTTP 404" in str(e):
+            return None
+        raise
+    if not runs["workflow_runs"]:
+        return None
+    r = runs["workflow_runs"][0]
+    return r["conclusion"] or "running", r["html_url"]
+
+
+def enable_pages(name: str, exists: bool = False) -> None:
+    """Pages deployed by a workflow; `exists`: they are on already, but served from a branch."""
+    _gh("api", "-X", "PUT" if exists else "POST", f"repos/{name}/pages", "-f", "build_type=workflow")
+
+
+def disable_pages(name: str) -> None:
+    _gh("api", "-X", "DELETE", f"repos/{name}/pages")

@@ -1,0 +1,28 @@
+# Managed by cl9 (`pages = true` in .cl9/project.toml); do not edit, `cl9 doctor --fix` restores it.
+# Publishes site/ as it is committed: build locally, commit the result.
+name: cl9-pages
+on:
+  push:
+    paths: [site/**, .github/workflows/cl9-pages.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5

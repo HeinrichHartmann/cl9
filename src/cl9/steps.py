@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from . import beads, github, index, projects, section, status, templates
+from . import beads, github, index, pages, projects, section, status, templates
 from .actions import Action
 from .gitstate import GitState, git
 from .manifest import LOCAL_DIR, MANIFEST, Manifest
@@ -275,14 +275,22 @@ def git_repo(root: Path, m: Manifest) -> list[Action]:
     return [Action("run", ".git/", "git init", apply)]
 
 
+def website(root: Path, m: Manifest) -> list[Action]:
+    """The files of the managed website. Before `github_repo`: Pages are only switched on with a site to publish."""
+    if m.storage != "github" or github.foreign_top(root):
+        return []
+    if m.pages and (own := pages.other_workflow(root)):
+        return [Action("skip", str(pages.WORKFLOW), f"{own} already deploys Pages: {pages.OWN_FIX}")]
+    return pages.actions(root, m)
+
+
 def github_repo(root: Path, m: Manifest) -> list[Action]:
     """Put the project on GitHub and make visibility and Pages what the manifest declares (ADR 0013).
     Nothing undeclared is changed, and a repo with content is never pushed to."""
     if m.storage != "github":
         return []
     skip = lambda why: [Action("skip", "GitHub", why)]
-    top = git(root, "rev-parse", "--show-toplevel")
-    if top and Path(top).resolve() != root.resolve():
+    if top := github.foreign_top(root):
         return skip(f"this folder is part of the repository {top}")
     if not github.available():
         return skip("`gh` not on PATH: install the GitHub CLI")
@@ -291,13 +299,14 @@ def github_repo(root: Path, m: Manifest) -> list[Action]:
         vis = m.visibility or "private"
         out = [Action("run", "GitHub", f"create {vis} repo {root.name} as origin and push", lambda: github.create(root, vis))]
         if m.pages:
-            out.append(Action("run", "GitHub", "enable Pages", lambda: github.set_pages(github.slug(github.origin(root)), True)))
+            out.append(Action("run", "GitHub", "enable Pages", lambda: github.enable_pages(github.slug(github.origin(root)))))
         return out
     name = github.slug(url)
     if not name:
         return skip(f"origin is {url}, not GitHub: change it by hand")
     try:
         repo = github.read(name)
+        from_branch = bool(repo and repo.pages and m.pages and not github.pages(name)[0])
     except github.GhError as e:
         return skip(str(e))
     if repo is None:
@@ -306,17 +315,20 @@ def github_repo(root: Path, m: Manifest) -> list[Action]:
     if m.visibility and repo.visibility != m.visibility:
         out.append(Action("run", "GitHub", f"{repo.slug}: visibility {repo.visibility} -> {m.visibility}",
                           lambda: github.set_visibility(repo.slug, m.visibility)))
-    if m.pages is not None and repo.pages != m.pages:
-        out.append(Action("run", "GitHub", f"{repo.slug}: {'enable' if m.pages else 'disable'} Pages",
-                          lambda: github.set_pages(repo.slug, bool(m.pages))))
+    own = pages.other_workflow(root) if m.pages else ""
+    if m.pages and not own and (from_branch or not repo.pages):
+        what = "Pages from a branch -> from the workflow" if from_branch else "enable Pages"
+        out.append(Action("run", "GitHub", f"{repo.slug}: {what}", lambda: github.enable_pages(repo.slug, from_branch)))
+    elif m.pages is False and repo.pages:
+        out.append(Action("run", "GitHub", f"{repo.slug}: disable Pages", lambda: github.disable_pages(repo.slug)))
     if git(root, "rev-parse", "--verify", "-q", "HEAD") and not git(root, "rev-parse", "--abbrev-ref", "@{u}") and github.is_empty(root):
         out.append(Action("run", "GitHub", f"{repo.slug} is empty: push the current branch", lambda: github.push(root)))
     return out
 
 
-INIT_STEPS: list[Step] = [git_repo, local_dir, gitignore, status_hook, brief_files, cl9_brief, pointer, wiki, beads_store, github_repo]
+INIT_STEPS: list[Step] = [git_repo, local_dir, gitignore, status_hook, brief_files, cl9_brief, pointer, wiki, beads_store, website, github_repo]
 FIX_STEPS: list[Step] = [identity, git_repo, local_dir, gitignore, status_hook, drop_sessions, brief_move, brief_files, legacy_section, cl9_brief, pointer,
-                         wiki, beads_store, beads_hooks, github_repo]
+                         wiki, beads_store, beads_hooks, website, github_repo]
 
 
 def plan(root: Path, m: Manifest, steps: list[Step]) -> list[Action]:
