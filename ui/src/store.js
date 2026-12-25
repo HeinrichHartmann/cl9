@@ -71,7 +71,7 @@ export function loadDeck(deck) {
 }
 // After every (re)connect: events may have been missed (phone asleep, server restarted), so refetch what is shown.
 function refresh() {
-  for (const kind of ['tasks', 'wiki', 'slides']) if (store[kind] || pending[kind]) fetchKind(kind)
+  for (const kind of ['tasks', 'wiki', 'slides']) if (store[kind] || pending[kind] || kind === route.value.top) fetchKind(kind)
   store.comments = {}
   for (const deck of Object.keys(store.decks)) {
     const g = gen

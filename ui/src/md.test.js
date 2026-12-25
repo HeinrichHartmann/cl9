@@ -27,6 +27,7 @@ test('generated tags cannot be broken by nested syntax', () => {
     "![see https://a/src='x'/onerror=document.title='P'//](y)", '![a `b" onerror=x` c](y)', '[`x`](`"onclick=y`)', '![a](x_b_c.png) _d_', '\u00000\u0000 `a`']) {
     for (const a of attrs(md(src))) assert.match(a, /^(\s+(alt|src|href|target|rel|class|title)="[^"]*")*$/, src + ' -> ' + md(src))
   }
+  assert.equal(md('![a](b.png)', '/x" onerror="y/').includes('onerror="'), false)
   assert.equal(md('![see https://a.org](y.png)'), '<p><img alt="see https://a.org" src="y.png"></p>')
 })
 

@@ -11,7 +11,7 @@
     s = s.replace(/\u0000/g, '').replace(/`([^`]+)`/g, (_, c) => stash('<code>' + esc(c) + '</code>'))
     s = esc(s)
     s = s.replace(/!\[([^\]]*)\]\(([^)\s\u0000]+)\)/g, (_, a, src) => !safe(src) ? a
-      : stash(`<img alt="${plain(a)}" src="${/^([a-z]+:|\/)/i.test(src) ? src : (base || '') + src}">`))
+      : stash(`<img alt="${plain(a)}" src="${/^([a-z]+:|\/)/i.test(src) ? src : esc(base || '') + src}">`))
     s = s.replace(/\[([^\]]+)\]\(([^)\s\u0000]+)\)/g, (_, t, h) => h === '#missing' ? stash('<a class="missing" title="No such page">') + t + stash('</a>')
       : !safe(h) ? t : stash(`<a href="${h}"${/^https?:/i.test(h) ? ' target="_blank" rel="noopener"' : ''}>`) + t + stash('</a>'))
     s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)\u0000]+)/g, (_, pre, u) => pre + stash(`<a href="${u}" target="_blank" rel="noopener">`) + u + stash('</a>'))

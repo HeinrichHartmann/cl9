@@ -50,7 +50,8 @@ def slides_snapshot(root: Path) -> Snapshot:
     sdir = root / "slides"
     if not sdir.is_dir():
         return {}
-    return {d.name: _mtime(d / "slides.md") for d in sdir.iterdir() if (d / "slides.md").is_file() and ui.DECK.match(d.name)}
+    project = root.resolve()
+    return {d.name: _mtime(d / "slides.md") for d in sdir.iterdir() if ui.DECK.match(d.name) and ui.inside(d / "slides.md", project)}
 
 
 def diff(old: Snapshot, new: Snapshot) -> tuple[list[str], list[str]]:
@@ -125,7 +126,8 @@ class Live:
     def poll(self) -> list[dict]:
         """Check all sources once; re-read what changed; return the events to push."""
         events: list[dict] = []
-        if self._tasks and time.monotonic() >= self._retry and beads_signature(self.root) != self._beads:
+        # nobody connected: no bd; a returning browser gets the change with the next poll
+        if self.clients and self._tasks and time.monotonic() >= self._retry and beads_signature(self.root) != self._beads:
             self._load_tasks()
             if self._beads is not None:
                 events.append({"type": "tasks", "data": self._tasks})
@@ -171,6 +173,8 @@ class Live:
     def subscribe(self) -> queue.Queue[str | None]:
         q: queue.Queue[str | None] = queue.Queue()
         self.clients.append(q)
+        if self.stopped.is_set():  # closed just before: reconnect at once
+            q.put(None)
         return q
 
     def unsubscribe(self, q: queue.Queue[str | None]) -> None:
@@ -197,25 +201,29 @@ class Hub:
 
     def get(self, pid: str) -> Live:
         with self._lock:
-            p = next((p for p in self._load() if str(p["id"]) == pid), None)
-            root, tasks = (Path(p["path"]), p["tasks_provider"] != "none") if p else (None, False)
+            want = self._sync(self._load())[pid]  # KeyError -> 404
             lv = self._live.get(pid)
-            if lv and (lv.root, lv.tasks_enabled) != (root, tasks):
-                self._live.pop(pid).close()
-                lv = None
-            if root is None:
-                raise KeyError(pid)
             if lv is None:
-                lv = self._live[pid] = Live(root, tasks)
+                lv = self._live[pid] = Live(*want)
                 threading.Thread(target=lv.run, daemon=True).start()
             return lv
+
+    def _sync(self, projects: list[dict]) -> dict[str, tuple[Path, bool]]:
+        """Close opened projects whose index entry is gone or changed; return what each project should be."""
+        want = {str(p["id"]): (Path(p["path"]), p["tasks_provider"] != "none") for p in projects}
+        for pid, lv in list(self._live.items()):
+            if want.get(pid) != (lv.root, lv.tasks_enabled):
+                self._live.pop(pid).close()
+        return want
 
     def loaded(self) -> list[str]:
         return list(self._live)
 
     def listing(self) -> list[dict]:
-        out = []
-        for p in self._load():
+        out, current = [], self._load()
+        with self._lock:
+            self._sync(current)
+        for p in current:
             lv = self._live.get(str(p["id"]))
             out.append({**p, "open": lv.open_count() if lv else None, "master": master_state(Path(p["path"]))})
         return out

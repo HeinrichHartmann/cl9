@@ -73,13 +73,16 @@ def test_one_bad_file_does_not_hide_the_others(tmp_path: Path):
     deck = tmp_path / "slides" / "2026-12-24-d"
     deck.mkdir(parents=True)
     (deck / "slides.md").write_text("---\ndate: 2026-13-45\n---\n# A\n")
+    (tmp_path.parent / "elsewhere").mkdir()
+    (tmp_path.parent / "elsewhere" / "slides.md").write_text("# Outside\n")
+    (tmp_path / "slides" / "linked").symlink_to(tmp_path.parent / "elsewhere")
     lv = Live(tmp_path)
     pages = {p["slug"]: p for p in lv.wiki}
     assert set(pages) == {"good", "my page", "secret"}
     assert "(#/wiki/my%20page)" in pages["good"]["markdown"] and pages["my page"]["title"] == "Spaces"
     if os.geteuid() != 0:
         assert "Could not read" in pages["secret"]["markdown"]
-    assert lv.decks["2026-12-24-d"]["slides"] == ["# A"]
+    assert list(lv.decks) == ["2026-12-24-d"] and lv.decks["2026-12-24-d"]["slides"] == ["# A"]
 
 
 def test_binds_loopback_by_default(tmp_path: Path):

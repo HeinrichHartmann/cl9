@@ -78,6 +78,7 @@ def test_tasks_event_when_the_database_changes(tmp_path: Path, monkeypatch):
     _write_db(tmp_path, "1")
     lv = live.Live(tmp_path)
     assert lv.tasks()["issues"][0]["id"] == "x-1"
+    lv.subscribe()
     _bump(tmp_path / ".beads/embeddeddolt/x/.dolt/noms/manifest", 5000)  # a read moves its mtime only
     assert lv.poll() == []
     (tmp_path / "issues.json").write_text(json.dumps([{"id": "x-1", "status": "closed"}]))
@@ -102,12 +103,16 @@ def test_failed_bd_call_keeps_the_list_and_is_retried(tmp_path: Path, monkeypatc
     _write_db(tmp_path, "1")
     lv = live.Live(tmp_path)
     assert lv.tasks()["state"] == "ok"
+    q = lv.subscribe()
     (tmp_path / "issues.json").write_text("database is locked")
     _write_db(tmp_path, "2")
     assert lv.poll() == [] and lv.tasks()["issues"][0]["status"] == "open"
     (tmp_path / "issues.json").write_text(json.dumps([{"id": "x-1", "status": "closed"}]))
     assert lv.poll() == []  # not again at once
     lv._retry = 0
+    lv.unsubscribe(q)
+    assert lv.poll() == []  # nobody connected: no bd
+    lv.subscribe()
     assert lv.poll()[0]["data"]["issues"][0]["status"] == "closed"
 
 
@@ -115,8 +120,15 @@ def test_first_bd_call_fails_then_recovers(tmp_path: Path, monkeypatch):
     _fake_bd(tmp_path, monkeypatch, [])
     (tmp_path / "issues.json").write_text("not json")
     lv = live.Live(tmp_path)
+    lv.subscribe()
     assert lv.poll() == [] and lv._tasks is None  # nobody asked for tasks: no bd
     assert lv.tasks()["state"] == "no-db"
     (tmp_path / "issues.json").write_text("[]")
     lv._retry = 0
     assert lv.poll()[0]["data"]["state"] == "ok"
+
+
+def test_subscribing_to_a_closed_project_ends_at_once(tmp_path: Path):
+    lv = live.Live(tmp_path)
+    lv.close()
+    assert lv.subscribe().get_nowait() is None

@@ -108,6 +108,11 @@ def comments(root: Path, task_id: str) -> list:
 
 # ---- wiki ---------------------------------------------------------------------------------------
 
+def inside(p: Path, project: Path) -> bool:
+    """An existing file that is really in the project, not a link out of it."""
+    return p.is_file() and p.resolve().is_relative_to(project)
+
+
 def _wiki_files(wdir: Path) -> list[str]:
     out = []
     project = wdir.parent.resolve()
@@ -115,7 +120,7 @@ def _wiki_files(wdir: Path) -> list[str]:
         rel = p.relative_to(wdir)
         if any(part.startswith(".") for part in rel.parts) or SKIP_DIRS.intersection(rel.parts[:-1]):
             continue
-        if not p.is_file() or (p.is_symlink() and not p.resolve().is_relative_to(project)):
+        if not inside(p, project):
             continue
         out.append(rel.as_posix())
     return out
@@ -205,7 +210,7 @@ def slide_deck(root: Path, deck: str) -> dict:
     if not DECK.match(deck):
         raise KeyError(deck)
     f = root / "slides" / deck / "slides.md"
-    if not f.is_file():
+    if not inside(f, root.resolve()):
         raise KeyError(deck)
     text = _read(f)
     fm, _ = split_frontmatter(text)
@@ -218,6 +223,7 @@ def slide_deck(root: Path, deck: str) -> dict:
 APP = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 IMAGES = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
           ".webp": "image/webp"}  # all a project may serve
+CHUNK = 64 * 1024
 CSP = "default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'; base-uri 'none'"  # no inline script, ever
 
 
@@ -235,8 +241,10 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
             self.send_header("cache-control", cache)
             self.send_header("content-security-policy", CSP)
             self.send_header("x-content-type-options", "nosniff")
+            self.send_header("content-length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            for i in range(0, len(body), CHUNK):  # `timeout` is per write: slow phones may take longer for a big image
+                self.wfile.write(body[i:i + CHUNK])
 
         def _json(self, data: object, code: int = 200) -> None:
             self._send(code, json.dumps(data).encode(), "application/json")

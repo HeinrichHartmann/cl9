@@ -77,6 +77,14 @@ def test_listing_follows_the_index_and_the_master(fleet):
     hub.stop()
 
 
+def test_one_manifest_of_the_wrong_shape_leaves_the_others_alone(fleet):
+    tmp_path, _ = fleet
+    (tmp_path / "beta" / ".cl9" / "project.toml").write_text('master = "x"\n')
+    hub = live.Hub(live.index_projects)
+    assert [p["name"] for p in hub.listing()] == ["alpha", "beta"] and hub.get("1").wiki
+    hub.stop()
+
+
 def test_opened_project_follows_its_index_entry(fleet):
     tmp_path, _ = fleet
     hub = live.Hub(live.index_projects)
@@ -92,8 +100,11 @@ def test_opened_project_follows_its_index_entry(fleet):
     idx.projects[1].path = str(tmp_path / "moved")
     idx.save()
     assert hub.get("2").root == tmp_path / "moved" and hub.get("2").wiki
+    moved = hub.get("2")
     idx.projects[1].removed = "2026-12-25"
     idx.save()
+    hub.listing()
+    assert moved.stopped.is_set()  # also without a request for that project
     with pytest.raises(KeyError):
         hub.get("2")
     assert hub.loaded() == []
