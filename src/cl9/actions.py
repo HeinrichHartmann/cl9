@@ -2,9 +2,8 @@
 
 Every change is an Action that is planned first and applied later. Safety rules:
 - Creating new files is safe.
-- Git is the safety net (ADR 0008): `doctor --fix --yes` refuses on a dirty tree, so changes to tracked
-  files are undone with git. The one file outside git's reach is the manifest; it is copied to
-  `.cl9/local/backups/<ts>/` before a rewrite. No other backups.
+- Git is the safety net (ADR 0008): changes to tracked files show in `git diff` and are undone with git.
+  The one file outside git's reach is the manifest; it is copied to `.cl9/local/backups/<ts>/` before a rewrite. No other backups.
 - External commands (e.g. `bd init`) are marked so the plan shows them.
 """
 
@@ -25,6 +24,7 @@ RISK = {
     "append": "modifies",
     "rewrite": "modifies",
     "move": "moves",
+    "delete": "deletes",
     "git-config": "git config",
     "run": "runs external command",
     "skip": "",
