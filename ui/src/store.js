@@ -16,7 +16,7 @@ export const api = (p) => raw(prefix() + p)
 export const mode = ref('')   // single | global
 export const store = reactive({
   project: '',
-  projects: [],           // global mode: [{ id, name, open, tasks_provider }]
+  projects: [],           // global mode: [{ id, name, open, tasks_provider, master }]
   tasks: null,            // { state, hint, issues }
   wiki: null,             // [{ slug, rel, title, markdown, backlinks, ... }]
   slides: null,           // [{ deck, title, date }]

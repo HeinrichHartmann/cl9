@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import queue
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from cl9 import ui
@@ -71,7 +72,7 @@ class Live:
     def tasks(self) -> dict:
         if not self.tasks_enabled:
             return {"state": "none", "hint": "This project has no task provider.", "issues": []}
-        if self._tasks is None:
+        if self._tasks is None or self._tasks["state"] != "ok":  # a failed bd call is retried, not remembered
             self._tasks = ui.tasks(self.root)
         return self._tasks
 
@@ -161,10 +162,12 @@ def sse(event: dict) -> str:
 class Hub:
     """All projects one server shows (one for `cl9 ui`, the index for `cl9 global ui`).
 
-    A project's Live (file reads, bd, a watcher thread) is created only when a client first asks for it."""
+    `load` returns the current projects ({id, name, path, tasks_provider, ...}); it is called for every
+    listing, so projects added while the server runs show up. A project's Live (file reads, bd, a watcher
+    thread) is created only when a client first asks for it."""
 
-    def __init__(self, projects: list[dict]):
-        self.projects = {str(p["id"]): p for p in projects}  # id -> {id, name, path, tasks_provider, standard}
+    def __init__(self, load: Callable[[], list[dict]]):
+        self._load = load
         self._live: dict[str, Live] = {}
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -172,7 +175,7 @@ class Hub:
     def get(self, pid: str) -> Live:
         with self._lock:
             if pid not in self._live:
-                p = self.projects[pid]  # KeyError -> 404
+                p = {str(p["id"]): p for p in self._load()}[pid]  # KeyError -> 404
                 lv = Live(Path(p["path"]), p.get("tasks_provider", "beads") != "none")
                 self._live[pid] = lv
                 threading.Thread(target=lv.run, args=(self._stop,), daemon=True).start()
@@ -183,8 +186,8 @@ class Hub:
 
     def listing(self) -> list[dict]:
         out = []
-        for pid, p in self.projects.items():
-            lv = self._live.get(pid)
+        for p in self._load():
+            lv = self._live.get(str(p["id"]))
             out.append({**p, "open": lv.open_count() if lv else None})
         return out
 
@@ -193,13 +196,16 @@ class Hub:
 
 
 def index_projects() -> list[dict]:
-    """Live index entries with their manifests; a broken manifest still shows (by folder name)."""
-    from cl9 import projects
+    """Live index entries with their manifests and master state; a broken manifest still shows (by folder name)."""
+    from cl9 import projects, status
 
     out = []
     for e, m in projects.registered():
-        if not Path(e.path).is_dir():
+        root = Path(e.path)
+        if not root.is_dir():
             continue
-        out.append({"id": e.id, "name": (m.name if m else "") or Path(e.path).name, "path": e.path,
-                    "tasks_provider": m.tasks_provider if m else "none", "standard": m.standard if m else 0})
+        rec = status.master_pid(root, m) if m else None
+        out.append({"id": e.id, "name": (m.name if m else "") or root.name, "path": e.path,
+                    "tasks_provider": m.tasks_provider if m else "none", 
+                    "master": rec.state if rec else "stopped" if m and m.main.session else None})
     return out

@@ -1,14 +1,16 @@
-// Tiny Markdown renderer for the spike (headings, paragraphs, lists, code, quotes, tables, links,
+// Tiny Markdown renderer (headings, paragraphs, lists, code, quotes, tables, links,
 // images, bold/italic/code). Raw HTML is escaped. Not CommonMark; good enough for wiki pages and slides.
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  // http(s), mailto, or no scheme at all (relative, #hash); anything else (javascript:, data:) is not linked.
+  const safe = (u) => /^(https?|mailto):/i.test(u) || !/^[^/?#]*:/.test(u)
   function inline(s, base) {
     const codes = []
     s = s.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000' })
     s = esc(s)
-    s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a, src) => `<img alt="${a}" src="${/^([a-z]+:|\/)/i.test(src) ? src : (base || '') + src}">`)
+    s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a, src) => !safe(src) ? a : `<img alt="${a}" src="${/^([a-z]+:|\/)/i.test(src) ? src : (base || '') + src}">`)
     s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, h) => h === '#missing'
       ? `<a class="missing" title="No such page">${t}</a>`
-      : `<a href="${h}"${/^https?:/.test(h) ? ' target="_blank" rel="noopener"' : ''}>${t}</a>`)
+      : !safe(h) ? t : `<a href="${h}"${/^https?:/.test(h) ? ' target="_blank" rel="noopener"' : ''}>${t}</a>`)
     s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|\W)[*_]([^*_]+)[*_](?=\W|$)/g, '$1<em>$2</em>')
     return s.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + esc(codes[+i]) + '</code>')

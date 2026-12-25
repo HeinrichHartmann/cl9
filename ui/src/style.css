@@ -1,4 +1,4 @@
-/* cl9 ui (spike). Mobile first: one column; wider screens get board columns side by side. */
+/* cl9 ui. Mobile first: one column; wider screens get board columns side by side. */
 :root { --bg: #111318; --panel: #1a1d24; --line: #2a2e38; --fg: #e6e8ec; --dim: #8a8f98; --acc: #7aa2ff;
   --red: #ef6b6b; --amber: #e5b456; --green: #63c48a; color-scheme: dark; }
 * { box-sizing: border-box; }
@@ -86,3 +86,6 @@ main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 40px); max-width: 1
 .pick .pid { font: 12px ui-monospace, Menlo, monospace; color: var(--dim); min-width: 22px; }
 .pick .pname { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick .pn { font-size: 12px; color: var(--dim); }
+.pick .ms { font-size: 12px; color: var(--dim); }
+.pick .ms-working { color: var(--green); }
+.pick .ms-blocked { color: var(--red); }

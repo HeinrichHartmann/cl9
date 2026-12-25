@@ -434,7 +434,7 @@ def _ui_run(srv, label: str, host: str, no_open: bool) -> None:
 @main.command("ui")
 @_ui_options
 def ui_cmd(host: str, port: int, no_open: bool) -> None:
-    """Serve a read-only, mobile-first web UI over this project's tasks, wiki and slides (spike)."""
+    """Serve a read-only, mobile-first web UI over this project's tasks, wiki and slides."""
     from . import ui
 
     root, m = _require_root()
@@ -444,7 +444,7 @@ def ui_cmd(host: str, port: int, no_open: bool) -> None:
 @global_.command("ui")
 @_ui_options
 def global_ui_cmd(host: str, port: int, no_open: bool) -> None:
-    """The same UI for every project in the index, with a project selector (spike)."""
+    """The same UI for every project in the index, with a project selector."""
     from . import ui
 
     srv = ui.serve_global(host, port)

@@ -24,6 +24,7 @@ const pick = (id) => { open.value = false; location.hash = '#/p/' + encodeURICom
     <div class="picker" @click.stop>
       <a v-for="p in store.projects" :key="p.id" class="pick" :class="{ on: String(p.id) === route.pid }" @click="pick(p.id)">
         <span class="pid">{{ p.id }}</span><span class="pname">{{ p.name }}</span>
+        <span v-if="p.master" class="ms" :class="'ms-' + p.master">{{ p.master }}</span>
         <span v-if="p.tasks_provider === 'none'" class="pn">no tasks</span>
         <span v-else-if="p.open !== null" class="pn">{{ p.open }} open</span>
       </a>

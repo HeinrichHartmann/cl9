@@ -1,4 +1,4 @@
-"""`cl9 ui` (spike): a read-only, mobile-first web view over a project's tasks, wiki and slides.
+"""`cl9 ui` and `cl9 global ui` (ADR 0011): a read-only, mobile-first web view over a project's tasks, wiki and slides.
 
 Python stdlib http.server serving the built Vue app in ./static (sources in /ui, `make ui`; no Node at runtime).
 Live updates: live.py polls the sources of truth and pushes Server-Sent Events on /api/events.
@@ -73,9 +73,14 @@ def _bd_json(root: Path, args: list[str]) -> object:
                                timeout=20, env={**os.environ, "NO_COLOR": "1"})
         except FileNotFoundError:
             raise BdError("no-bd") from None
+        except subprocess.TimeoutExpired:
+            raise BdError("bd did not answer within 20 s") from None
     if r.returncode != 0:
         raise BdError((r.stderr or r.stdout).strip().split("\n")[0] or "bd failed")
-    return json.loads(r.stdout) if r.stdout.strip() else None
+    try:
+        return json.loads(r.stdout) if r.stdout.strip() else None
+    except ValueError:
+        raise BdError("bd printed something that is not JSON") from None
 
 
 def tasks(root: Path) -> dict:
@@ -141,16 +146,6 @@ def _parse(wdir: Path, rel: str) -> tuple[dict, str, str]:
     return fm, body, title
 
 
-def wiki_list(root: Path) -> list[dict]:
-    wdir = root / "wiki"
-    pages = []
-    for rel in _wiki_files(wdir) if wdir.is_dir() else []:
-        fm, _, title = _parse(wdir, rel)
-        pages.append({"slug": rel[:-3], "rel": rel, "title": title, "type": str(fm.get("type") or ""),
-                      "tags": _strs(fm.get("tags")), "updated": _day(fm.get("updated"))})
-    return pages
-
-
 def wiki_all(root: Path, parse: Callable[[Path, str], tuple[dict, str, str]] | None = None) -> list[dict]:
     """Every page with its link-resolved Markdown and backlinks, so the UI can swipe without requests.
 
@@ -174,33 +169,6 @@ def wiki_all(root: Path, parse: Callable[[Path, str], tuple[dict, str, str]] | N
              "tags": _strs(fm.get("tags")), "created": _day(fm.get("created")), "updated": _day(fm.get("updated")),
              "markdown": WIKILINK.sub(link, body), "backlinks": back[rel]}
             for rel, (fm, body, title) in parsed.items()]
-
-
-def wiki_page(root: Path, target: str) -> dict:
-    """One page; [[wikilinks]] become `#/wiki/<slug>` Markdown links (missing ones `#missing`)."""
-    wdir = root / "wiki"
-    files = _wiki_files(wdir) if wdir.is_dir() else []
-    by = _wiki_index(files)
-    rel = _resolve(by, target)
-    if not rel:
-        raise KeyError(target)
-    fm, body, title = _parse(wdir, rel)
-
-    def link(m: re.Match) -> str:
-        hit = _resolve(by, m.group(1))
-        text = (m.group(2) or m.group(1)).strip()
-        return f"[{text}](#/wiki/{hit[:-3]})" if hit else f"[{text}](#missing)"
-
-    backlinks = []
-    for other in files:
-        if other == rel:
-            continue
-        _, obody, otitle = _parse(wdir, other)
-        if any(_resolve(by, m.group(1)) == rel for m in WIKILINK.finditer(obody)):
-            backlinks.append({"slug": other[:-3], "title": otitle})
-    return {"slug": rel[:-3], "rel": rel, "title": title, "type": str(fm.get("type") or ""),
-            "tags": _strs(fm.get("tags")), "created": _day(fm.get("created")),
-            "updated": _day(fm.get("updated")), "markdown": WIKILINK.sub(link, body), "backlinks": backlinks}
 
 
 # ---- slides -------------------------------------------------------------------------------------
@@ -313,8 +281,6 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                     self._json(task(root, tid))
                 case ["wiki"]:
                     self._json(live.wiki)
-                case ["wiki", *page] if page:
-                    self._json(wiki_page(root, "/".join(page)))
                 case ["slides"]:
                     self._json(live.slides)
                 case ["slides", deck]:
@@ -337,8 +303,8 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                     case ["static", *rest]:
                         self._file(STATIC, "/".join(rest), "max-age=31536000, immutable")
                     case ["api", "project"]:
-                        p = hub.projects[single] if single else None
-                        self._json({"mode": "single" if p else "global", "id": single or "", "name": p["name"] if p else "cl9"})
+                        self._json({"mode": "single" if single else "global",
+                                    "name": hub.listing()[0]["name"] if single else "cl9"})
                     case ["api", "projects"]:
                         self._json(hub.listing())
                     case ["api", "p", pid, *rest]:
@@ -364,7 +330,7 @@ def serve(root: Path, project: str, host: str = "127.0.0.1", port: int = 0,
     """`cl9 ui`: one project. Its sources are polled (~1 s) once a client opens it."""
     from cl9.ui.live import Hub
 
-    hub = Hub([{"id": "local", "name": project, "path": str(root), "tasks_provider": tasks_provider}])
+    hub = Hub(lambda: [{"id": "local", "name": project, "path": str(root), "tasks_provider": tasks_provider}])
     return _server(hub, "local", host, port)
 
 
@@ -372,7 +338,7 @@ def serve_global(host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
     """`cl9 global ui`: every live project in the index (never a folder scan), each loaded lazily."""
     from cl9.ui.live import Hub, index_projects
 
-    return _server(Hub(index_projects()), None, host, port)
+    return _server(Hub(index_projects), None, host, port)
 
 
 def _server(hub: Hub, single: str | None, host: str, port: int) -> ThreadingHTTPServer:

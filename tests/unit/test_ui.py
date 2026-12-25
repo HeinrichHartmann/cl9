@@ -28,11 +28,11 @@ def test_wiki_links_and_backlinks(tmp_path: Path):
     (w / "topics").mkdir(parents=True)
     (w / "index.md").write_text("---\ntitle: Home\ntags: [a]\n---\nSee [[alpha|the alpha]] and [[ghost]].\n")
     (w / "topics" / "alpha.md").write_text("---\ntype: topic\n---\n# Alpha page\n")
-    pages = {p["slug"]: p for p in ui.wiki_list(tmp_path)}
+    pages = {p["slug"]: p for p in ui.wiki_all(tmp_path)}
     assert pages["topics/alpha"]["title"] == "Alpha page" and pages["index"]["tags"] == ["a"]
-    home = ui.wiki_page(tmp_path, "index")
+    home = pages["index"]
     assert "[the alpha](#/wiki/topics/alpha)" in home["markdown"] and "[ghost](#missing)" in home["markdown"]
-    assert ui.wiki_page(tmp_path, "alpha")["backlinks"] == [{"slug": "index", "title": "Home"}]
+    assert pages["topics/alpha"]["backlinks"] == [{"slug": "index", "title": "Home"}]
 
 
 def test_wiki_all_has_content_and_backlinks(tmp_path: Path):
