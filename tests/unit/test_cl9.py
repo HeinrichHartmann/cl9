@@ -554,8 +554,8 @@ def test_doctor_json(repo):
     assert r.exit_code == (1 if d["result"] == "error" else 0)
 
 
-def test_argv_wraps_in_direnv_only_with_envrc(plain, monkeypatch):
-    argv, tmp_path = plain.environment.argv, plain.path
+def test_argv_wraps_in_direnv_only_with_envrc(tmp_path, monkeypatch):
+    argv = Project(tmp_path, start_manifest("none")).environment.argv
     monkeypatch.setattr(direnv.shutil, "which", lambda name, path=None: "/bin/direnv")
     assert argv(["ls", "-l"]) == ["ls", "-l"]
     (tmp_path / ".envrc").write_text("")

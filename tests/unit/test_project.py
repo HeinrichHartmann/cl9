@@ -8,8 +8,20 @@ import pytest
 from click.testing import CliRunner
 
 from cl9.cli import main
+from cl9.manifest import Manifest
 from cl9.parts import PartError
+from cl9.project import Project
 from cl9.providers import direnv, process
+
+
+@pytest.fixture
+def plain(tmp_path, monkeypatch):
+    """The least a project can be: a plain folder, no tasks, no screen. No tool is ever started for it."""
+    monkeypatch.setenv("CL9_HOME", str(tmp_path / "cl9home"))
+    monkeypatch.setenv("CL9_SKILL_HOME", str(tmp_path / "skills"))
+    root = tmp_path / "plain"
+    root.mkdir()
+    return Project(root, Manifest(name="plain", type="project", storage="none", tasks_provider="none", screen_manager="none"))
 
 
 def test_fix_goes_through_the_parts_and_asks_the_storage_again(plain, monkeypatch):
