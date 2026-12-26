@@ -43,8 +43,8 @@ tracker, apart from the supported mutations below.
 
 ### Requirement: Init's supported mutations
 The only changes `cl9 init` SHALL make to existing files are: appending `.cl9/` to `.gitignore`, and
-adding the cl9 pointer section to `AGENTS.md` (and `CLAUDE.md` when it is a separate file). Both
-SHALL be idempotent.
+adding the cl9 pointer section to `AGENTS.md` (and `CLAUDE.md` when it is a separate file), and moving a
+`CLAUDE.md` that is the only brief to `AGENTS.md`, with a link in its place. All SHALL be idempotent.
 
 #### Scenario: Supported mutations are idempotent
 - **WHEN** `.gitignore` already ignores `.cl9/` and `AGENTS.md` already has the pointer section
@@ -57,7 +57,7 @@ SHALL be idempotent.
 ### Requirement: Providers are chosen per project, none included
 `cl9 init` SHALL accept `--tasks` (`beads`, `todoist` or `none`, default `beads`) and
 `--screen-manager` (`herdr`, `tmux` or `none`, default `herdr`) and record them in the manifest.
-When a provider is `none`, cl9 SHALL neither set it up nor report findings about it.
+When a provider is `none`, cl9 SHALL neither set it up nor report differences about it.
 
 #### Scenario: No tasks provider
 - **WHEN** `cl9 init --tasks none` runs with `bd` on PATH
@@ -86,11 +86,11 @@ still holds that uuid). `cl9 doctor --fix` SHALL register an unregistered projec
 if missing) and update the path of a moved one; a copy is only reported.
 
 #### Scenario: Manifest without registration
-- **WHEN** a folder has a manifest unknown to the index and `cl9 doctor --fix --yes` runs
+- **WHEN** a folder has a manifest unknown to the index and `cl9 doctor --fix` runs
 - **THEN** the project is registered with the next free id and keeps (or gets) a uuid
 
 #### Scenario: Folder moved
-- **WHEN** a registered project folder is moved and `cl9 doctor --fix --yes` runs in its new location
+- **WHEN** a registered project folder is moved and `cl9 doctor --fix` runs in its new location
 - **THEN** the index entry keeps its id and uuid and now has the new path; no second entry is created
 
 #### Scenario: Folder copied
@@ -115,7 +115,7 @@ otherwise the name SHALL be resolved through the index, choosing the lowest id a
 is ambiguous. `cl9 doctor --fix` SHALL fill in `parent_uuid` when the name resolves unambiguously.
 
 #### Scenario: Parent set by name
-- **WHEN** a child's manifest has `parent = "Boss"` only and `cl9 doctor --fix --yes` runs
+- **WHEN** a child's manifest has `parent = "Boss"` only and `cl9 doctor --fix` runs
 - **THEN** the manifest also has Boss's `parent_uuid`
 
 #### Scenario: Parent renamed
@@ -146,7 +146,7 @@ record its id in the manifest, and fill in `parent_uuid` where the parent name r
 from cl9 v1 are not supported.
 
 #### Scenario: Standard 1 project upgraded
-- **WHEN** a project with a standard-1 manifest (no uuid, no id) is repaired with `cl9 doctor --fix --yes`
+- **WHEN** a project with a standard-1 manifest (no uuid, no id) is repaired with `cl9 doctor --fix`
 - **THEN** its manifest is on standard 2 with a uuid and id, it is registered, and its own content is unchanged
 
 #### Scenario: Normal commands refuse an old standard

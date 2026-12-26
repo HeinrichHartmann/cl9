@@ -21,10 +21,10 @@ the master's command). Missing keys SHALL read as defaults (`""`, `[]`); no migr
 - **THEN** `cl9 doctor` reports an error naming `screen.wrap`
 
 ### Requirement: One master launch command line
-`Manifest.launch_argv(root)` SHALL return `wrap`, then `direnv exec <root>` per the
+The agent's `command()` SHALL return `wrap`, then `direnv exec <root>` per the
 project-environment rule (`<root>/.envrc` exists and `direnv` is on PATH), then the resume command
 (`CL9_CLAUDE` applied) or, when `[master] session` is empty, the bare harness executable (a fresh
-session). cl9 SHALL build the master's command line only through it. The editor pane command SHALL
+session). cl9 SHALL build the master's command line only there. The editor pane command SHALL
 run under the same rule (`direnv exec <root> sh -c <editor>`).
 
 #### Scenario: All parts

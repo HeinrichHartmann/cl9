@@ -8,8 +8,6 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import env
-
 MANIFEST = Path(".cl9") / "project.toml"
 LOCAL_DIR = Path(".cl9") / "local"
 
@@ -19,6 +17,7 @@ SCREEN_MANAGERS = ("herdr", "tmux", "none")
 TASK_PROVIDERS = ("beads", "todoist", "none")
 STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
+DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
 STANDARD = 3  # bump only together with a migration (ADR 0004)
 
 
@@ -138,29 +137,6 @@ class Manifest:
         out += [f"label `{k}` must be a string" for k, v in self.labels.items() if not isinstance(v, str)]
         return out
 
-    def resume_command(self) -> list[str]:
-        """The master session's resume command line as run (CL9_CLAUDE applied; the manifest keeps `claude`)."""
-        return env.claude_cmd(self.main.resume)
-
-    def launch_argv(self, root: Path) -> list[str]:
-        """The master's command line: wrap, then the project environment, then resume.
-
-        For a fresh session the bare harness name is the executable (CL9_CLAUDE applies to claude).
-        """
-        master = self.resume_command() if self.main.session else env.claude_cmd([self.main.harness])
-        return [*self.screen_wrap, *env.project_argv(root, master)]
-
-    def fresh_argv(self, root: Path, sid: str) -> list[str]:
-        """A fresh claude master that takes the session id `sid` (recorded in the manifest before launch)."""
-        return [*self.screen_wrap, *env.project_argv(root, env.claude_cmd(["claude", "--session-id", sid]))]
-
-    def editor_argv(self, root: Path) -> list[str]:
-        """The editor pane's command line, in the project environment; empty when there is no editor pane.
-
-        Used by `start` (not yet built).
-        """
-        return env.project_argv(root, ["sh", "-c", self.screen_editor]) if self.screen_editor else []
-
     def save(self, root: Path) -> None:
         (root / MANIFEST).write_text(self.to_toml())
 
@@ -171,7 +147,7 @@ class Manifest:
             f"# cl9 project manifest (see `cl9 doctor`)\n"
             f"standard = {self.standard}\n"
             f"uuid = {q(self.uuid)}             # identity, never changes\n"
-            f"id = {self.id}                 # slot in the index (cl9 global ls)\n"
+            f"id = {self.id}                 # slot in the index (cl9 list)\n"
             f"name = {q(self.name)}\n"
             f"type = {q(self.type)}            # {' | '.join(TYPES)}\n"
             f"parent = {q(self.parent)}             # advisory: who this project reports to\n"

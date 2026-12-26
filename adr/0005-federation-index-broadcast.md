@@ -85,9 +85,8 @@ generic command:
 cl9 <cmd> [args]                      # this project (found by walking up to .cl9/)
 cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]   # options first
 ```
-`broadcast` resolves the selection from the index (§6), then runs `cl9 <cmd> [args]` in each
-selected project, as a subprocess with the project as working directory and inside its environment
-(`direnv exec` when there is an `.envrc`), one project at a time. Output is prefixed per project;
+`broadcast` resolves the selection from the index (§6), then calls the command's function for each selected
+project, one at a time, in one process; what it starts runs in the project's folder and environment (ADR 0016). Output is prefixed per project;
 `--json` aggregates the commands' JSON output. It confirms once (target list + command, `--yes`),
 stops at the first failure unless `--keep-going`, and prints a summary (ok / failed / skipped).
 
@@ -96,7 +95,7 @@ Local commands (each meaningful alone and under broadcast):
 | Local command | Alone | Under `broadcast` |
 |---|---|---|
 | `cl9 info` | one-line summary (id, name, labels, master status) | the portfolio list (replaces `ls`) |
-| `cl9 doctor [--fix --yes]` | check / migrate and repair this project | upgrade all cl9 projects |
+| `cl9 doctor [--fix]` | check / migrate and repair this project | upgrade all cl9 projects |
 | `cl9 run -- <cmd>` | run a shell command in this project's environment | stewardship, e.g. `git pull --rebase` |
 | `cl9 start` | start the master session if it is not running (only if `status=active`) | the reboot restore |
 | `cl9 send "<text>"` | message this project's master agent | fan-out |

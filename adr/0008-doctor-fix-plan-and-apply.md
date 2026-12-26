@@ -1,7 +1,9 @@
 # ADR 0008: doctor lists, `--yes` applies
 
 **Date**: 2026-12-24
-**Status**: Accepted; built, 2026-12-24
+**Status**: Accepted; built, 2026-12-24. **Superseded in part by 0016**: there is no plan and no `--yes`. `cl9 doctor` prints what
+differs, `cl9 doctor --fix` fixes it at once, stops at the first failure and prints what is left; `init --dry-run` prints the
+differences. Still valid: no clean-tree check, the guard before `bd init`, and the backups. `cl9 global doctor` still has `--yes`.
 
 ## Context
 `init` and `doctor --fix` change files in a project. We need a simple, predictable way to do it,

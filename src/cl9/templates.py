@@ -6,12 +6,6 @@ from importlib import resources
 
 BRIEF_SECTIONS = ("Purpose", "How to work here", "Rules")  # the rest is in the cl9 section
 
-FILES = (
-    "AGENTS.md",
-    "wiki/index.md",
-    "wiki/schemas/page.schema.json",
-)
-
 
 def render(rel: str, **values: str) -> str:
     text = resources.files("cl9").joinpath("templates", rel).read_text()

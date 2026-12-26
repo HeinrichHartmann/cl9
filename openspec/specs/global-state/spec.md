@@ -50,26 +50,20 @@ command line is built for running; the manifest always stores the plain `claude`
 - **WHEN** `CL9_CLAUDE` points to another executable and a master session's resume command is built
 - **THEN** the command starts with that executable and keeps the same arguments, and the manifest still records `claude`
 
-### Requirement: The cl9 executable is configurable
-Wherever cl9 or a test helper calls cl9 again (e.g. `broadcast`, the fake's reply command), it SHALL
-use `$CL9_BIN` when set, otherwise the running build as `<python> -m cl9` (`sys.executable`), so
-the call works from any working directory and runs the same cl9. (Status hooks need no cl9 at all,
-ADR 0006.)
+### Requirement: cl9 does not start cl9
+No cl9 command SHALL start another cl9; `broadcast` calls the commands' functions, and the status hook needs no
+cl9 at all (ADR 0006). `CL9_BIN` is read only by the tests' fake Claude, for its reply command.
 
-#### Scenario: Dev build under test
-- **WHEN** `CL9_BIN` points to a cl9 build and a cl9 helper calls back into cl9
-- **THEN** that build runs, not the installed `cl9`
-
-#### Scenario: No override
-- **WHEN** `CL9_BIN` is unset and `broadcast` runs a command in another folder
-- **THEN** the child is `<python> -m cl9`, the same build as the parent
+#### Scenario: Many projects, one process
+- **WHEN** `cl9 broadcast info` runs over three projects
+- **THEN** no further cl9 process is started
 
 ### Requirement: cl9 never relies on HOME being redirected
 cl9's isolation SHALL come only from its own overrides; it MUST NOT require changing `HOME`, `PATH`
 or git configuration to run against a separate state.
 
 #### Scenario: Normal environment, separate state
-- **WHEN** a command runs with only `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE` and `CL9_BIN` set to sandbox values
+- **WHEN** a command runs with only `CL9_HOME`, `CL9_SKILL_HOME` and `CL9_CLAUDE` set to sandbox values
 - **THEN** it reads and writes only sandbox cl9 state, and uv, git and other tools behave as usual
 
 ### Requirement: The bd executable is configurable

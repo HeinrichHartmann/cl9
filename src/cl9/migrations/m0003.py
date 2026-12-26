@@ -5,30 +5,28 @@ Visibility and Pages stay unset, so cl9 leaves them on GitHub as they are until 
 from __future__ import annotations
 
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
-from .. import github
-from ..actions import Action
-from ..gitstate import git
-
 MANIFEST = Path(".cl9") / "project.toml"
+WHAT = "standard 2 -> 3: where the project is stored"
+
+
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), *args], check=False, capture_output=True, text=True).stdout.strip()
 
 
 def _found(root: Path) -> str:
-    top = git(root, "rev-parse", "--show-toplevel")
+    top = _git(root, "rev-parse", "--show-toplevel")
     if not top or Path(top).resolve() != root.resolve():  # no repo, or a folder of another project's repo
         return "none"
-    return "github" if github.slug(github.origin(root)) else "git"
+    return "github" if re.search(r"github\.com[:/][^/\s]+/[^/\s]+$", _git(root, "config", "--get", "remote.origin.url").rstrip("/")) else "git"
 
 
-def plan(root: Path) -> list[Action]:
+def run(root: Path) -> None:
     path = root / MANIFEST
-
-    def apply() -> None:
-        text = re.sub(r"^standard\s*=\s*\d+", "standard = 3", path.read_text(), count=1, flags=re.MULTILINE)
-        if "storage" not in tomllib.loads(text):
-            text = text.rstrip("\n") + f'\n\n[storage]\nprovider = "{_found(root)}"\n'
-        path.write_text(text)
-
-    return [Action("rewrite", str(MANIFEST), f"standard 2 -> 3: storage {_found(root)}", apply, [path])]
+    text = re.sub(r"^standard\s*=\s*\d+", "standard = 3", path.read_text(), count=1, flags=re.MULTILINE)
+    if "storage" not in tomllib.loads(text):
+        text = text.rstrip("\n") + f'\n\n[storage]\nprovider = "{_found(root)}"\n'
+    path.write_text(text)

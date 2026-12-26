@@ -1,34 +1,100 @@
-"""`cl9 broadcast`: run one cl9 command in each selected project, one at a time (ADR 0005 §4)."""
+"""Commands about one project, each a function `f(project, ...)` defined once and registered twice (ADR 0005 §4, 0016): under
+`cl9` for the project here, and under `cl9 broadcast` for each selected one, one at a time."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
 import shlex
-import subprocess
 import sys
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TextIO
 
 import click
 
-from . import env, msgs, projects
-from .manifest import STANDARD, Manifest
+from . import projects
+from .manifest import STANDARD, Manifest, ManifestError, find_root
+from .project import Project
 
-# command words -> flags that make it change something; commands not listed are changing
-READ_ONLY = {("info",): set(), ("doctor",): {"--fix"}, ("msg", "ls"): set(), ("msg", "show"): set()}
-JSON = {("info",), ("doctor",), ("msg", "ls"), ("msg", "show")}  # commands with --json
-
-
-def table_key(words: list[str]) -> tuple[str, ...]:
-    """The table key: the first two words when that pair is listed, else the first word."""
-    return tuple(words[:2]) if tuple(words[:2]) in READ_ONLY else tuple(words[:1])
+IDS = re.compile(r"\d+(,\d+)*")
 
 
-def read_only(words: list[str]) -> bool:
-    k = table_key(words)
-    return k in READ_ONLY and not READ_ONLY[k] & set(words[len(k):])
+class Broadcast(click.Group):
+    """A group that takes the projects' ids before the command."""
+
+    def resolve_command(self, ctx: click.Context, args: list[str]) -> tuple[str | None, click.Command | None, list[str]]:
+        ctx.params["ids"] = [int(i) for i in args.pop(0).split(",")] if IDS.fullmatch(args[0]) else []
+        if not args:
+            ctx.fail("no command given")
+        ctx.params["words"] = [*args]
+        return super().resolve_command(ctx, args)
+
+
+@click.group(cls=Broadcast)
+@click.option("-l", "--label", "selector", metavar="KEY=VALUE", help="Select projects with this label value")
+@click.option("--yes", is_flag=True, help="Do not ask before running a changing command")
+@click.option("--keep-going", is_flag=True, help="Continue after a failure (changing commands)")
+@click.option("--json", "as_json", is_flag=True, help="Print one JSON array of the commands' JSON output")
+def broadcast(**_: object) -> None:
+    """Run `cl9 CMD [ARGS]` in every selected project. Options come first, then [IDS] (comma-separated, default all)."""
+
+
+def here(path: Path | None = None) -> Project:
+    """The project this folder is in."""
+    root = find_root(path or Path.cwd())
+    if root is None:
+        raise click.ClickException("not in a cl9 project (no .cl9/project.toml above here)")
+    try:
+        return Project.load(root)
+    except ManifestError as e:
+        raise click.ClickException(str(e)) from None
+
+
+@dataclass
+class Command:
+    """What both need to know about a command."""
+    name: str
+    f: Callable[..., int | None]  # returns the exit code, or raises ClickException
+    changes: bool | str  # does it change anything? The name of an option: only with that one
+    old_standard: bool  # it also runs on a project of an older standard
+    once: Callable[[], dict[str, str]]  # more arguments, made once for all projects
+
+    def here(self, path: Path | None = None, **values: object) -> None:
+        click.get_current_context().exit(self.f(here(path), **values, **self.once()) or 0)
+
+    def everywhere(self, path: Path | None = None, **values: object) -> None:
+        if path is not None:
+            raise click.UsageError("PATH: broadcast runs in the selected projects")
+        ctx = click.get_current_context()
+        while not isinstance(ctx.command, Broadcast):
+            assert ctx.parent is not None  # registered under one
+            ctx = ctx.parent
+        changing = bool(values[self.changes]) if isinstance(self.changes, str) else self.changes
+        run_all(self, values, changing, **ctx.params)
+
+
+def command(groups: tuple[click.Group, click.Group], *names: str, changes: bool | str, old_standard: bool = False,
+            once: Callable[[], dict[str, str]] = dict, **settings: bool) -> Callable[[Callable[..., int | None]], Callable[..., int | None]]:
+    """Register a function under both groups, by its click options and docstring. `names`: the name and its aliases."""
+    def register(f: Callable[..., int | None]) -> Callable[..., int | None]:
+        params, c = [*reversed(getattr(f, "__click_params__", []))], Command(names[0], f, changes, old_standard, once)
+        for group, run in zip(groups, (c.here, c.everywhere), strict=True):
+            for name in names:
+                group.add_command(click.Command(name, params=params, callback=run, help=f.__doc__, context_settings={**settings}))
+        return f
+    return register
+
+
+def group(groups: tuple[click.Group, click.Group], name: str, help: str) -> tuple[click.Group, click.Group]:
+    one, many = click.Group(name, help=help), click.Group(name, help=help)
+    groups[0].add_command(one)
+    groups[1].add_command(many)
+    return one, many
 
 
 @dataclass
@@ -40,13 +106,6 @@ class Target:
     state: str = "pending"  # ok | failed | skipped | not run
     exit: int | None = None
     output: str = ""
-
-    def skip_reason(self, cmd: str) -> str:
-        if self.manifest is None:
-            return "manifest missing"
-        if cmd == "doctor":  # the upgrader: runs on every standard
-            return ""
-        return "needs `cl9 doctor --fix`" if self.manifest.standard < STANDARD else ""
 
 
 def select(ids: list[int], label: tuple[str, str] | None) -> list[Target]:
@@ -64,76 +123,91 @@ def select(ids: list[int], label: tuple[str, str] | None) -> list[Target]:
     return out
 
 
-def run_one(argv: list[str], root: str, merge: bool, extra_env: dict[str, str]) -> subprocess.Popen[str]:
-    """The child cl9: project as cwd, stdin /dev/null; stderr merged into stdout unless `merge` is false."""
-    return subprocess.Popen(argv, cwd=root, env={**os.environ, **extra_env}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT if merge else None, text=True)
+class Prefixed(io.TextIOBase):
+    """Passes on what is written, with a prefix before each line, as soon as the line is complete."""
+
+    def __init__(self, out: TextIO, prefix: str):
+        self.out, self.prefix, self.rest = out, prefix, ""
+
+    def write(self, s: str) -> int:
+        *lines, self.rest = (self.rest + s).split("\n")
+        self.out.write("".join(f"{self.prefix}{ln}\n" for ln in lines))
+        self.out.flush()
+        return len(s)
+
+    def finish(self) -> None:
+        if self.rest:
+            self.write("\n")
 
 
-@click.command(context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False,
-                                 "help_option_names": ["-h", "--help"]})
-@click.option("-l", "--label", "selector", metavar="KEY=VALUE", help="Select projects with this label value")
-@click.option("--yes", is_flag=True, help="Do not ask before running a changing command")
-@click.option("--keep-going", is_flag=True, help="Continue after a failure (changing commands)")
-@click.option("--json", "as_json", is_flag=True, help="Print one JSON array of the commands' JSON output")
-@click.argument("words", nargs=-1, type=click.UNPROCESSED)
-def broadcast(selector: str | None, yes: bool, keep_going: bool, as_json: bool, words: tuple[str, ...]) -> None:
-    """Run `cl9 CMD [ARGS]` in every selected project. Options come first, then [IDS] (comma-separated, default all)."""
-    rest = list(words)
-    ids = [int(i) for i in rest.pop(0).split(",")] if rest and re.fullmatch(r"\d+(,\d+)*", rest[0]) else []
-    if not rest:
-        raise click.UsageError("no command given")
-    cmd, args = rest[0], rest[1:]
-    if cmd == "broadcast":
-        raise click.ClickException("broadcast cannot run broadcast")
-    if as_json and table_key(rest) not in JSON:
-        raise click.ClickException(f"`{cmd}` has no --json")
-    label = None
-    if selector:
-        key, sep, value = selector.partition("=")
-        if not sep:
-            raise click.UsageError("-l expects key=value")
-        label = (key, value)
-    ro = read_only(rest)
-    if as_json and not ro and not yes:
+@contextlib.contextmanager
+def streams(out: TextIO | io.TextIOBase, err: TextIO | io.TextIOBase) -> Iterator[None]:
+    """Print there, and read nothing."""
+    stdin = sys.stdin
+    with open(os.devnull) as sys.stdin, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            yield
+        finally:
+            sys.stdin = stdin
+
+
+def run_one(c: Command, t: Target, values: dict[str, object], as_json: bool) -> None:
+    assert t.manifest is not None  # else it was skipped
+    buffer, lines = io.StringIO(), Prefixed(sys.stdout, f"{t.id} {t.name}| ")
+    with streams(buffer, sys.stderr) if as_json else streams(lines, lines):
+        try:
+            t.exit = c.f(Project(Path(t.path), t.manifest), **values) or 0
+        except click.ClickException as e:
+            click.echo(f"Error: {e.format_message()}", err=True)
+            t.exit = e.exit_code
+        except Exception as e:  # noqa: BLE001 - this project's failure, not the end of the broadcast
+            click.echo(f"Error: {type(e).__name__}: {e}", err=True)
+            t.exit = 1
+        lines.finish()
+    t.state, t.output = "ok" if t.exit == 0 else "failed", buffer.getvalue()
+
+
+def run_all(c: Command, values: dict[str, object], changing: bool, *, ids: list[int], words: list[str], selector: str | None, yes: bool,
+            keep_going: bool, as_json: bool) -> None:
+    """Run a command in the selected projects, in the order of their ids."""
+    if as_json and "as_json" not in values:
+        raise click.ClickException(f"`{c.name}` has no --json")
+    key, sep, value = (selector or "").partition("=")
+    if selector and not sep:
+        raise click.UsageError("-l expects key=value")
+    if as_json and changing and not yes:
         raise click.ClickException("--json with a changing command requires --yes")
-    targets = select(ids, label)
+    targets = select(ids, (key, value) if selector else None)
     say = lambda s="": click.echo(s, err=as_json)
-    child_env = {"CL9_MSG_ID": msgs.new_id()} if cmd == "send" else {}  # one id for all targets
-    say(f"cl9 {shlex.join([cmd, *args])}  on {len(targets)} projects:")
-    if child_env:
-        say(f"msg id: {child_env['CL9_MSG_ID']}")
+    say(f"cl9 {shlex.join(words)}  on {len(targets)} projects:")
+    more = c.once()
+    values = {**values, **more, **({"as_json": True} if as_json else {})}
+    for k, v in more.items():
+        say(f"{k.replace('_', ' ')}: {v}")
     for t in targets:
         say(f"  {t.id:<4} {t.name}")
-    if not ro and not yes:
+    if changing and not yes:
         if not sys.stdin.isatty():
             raise click.ClickException("changing command: confirm on a terminal or pass --yes; nothing ran")
         click.confirm("run?", abort=True)
     stopped = False
     for t in targets:
-        if reason := t.skip_reason(cmd):
+        reason = "manifest missing" if t.manifest is None else \
+            "needs `cl9 doctor --fix`" if t.manifest.standard < STANDARD and not c.old_standard else ""
+        if reason:
             t.state = "skipped"
             say(f"{t.id} {t.name}| skipped: {reason}")
         elif stopped:
             t.state = "not run"
         else:
-            argv = env.project_argv(Path(t.path), [*env.cl9_bin(), cmd, *args, *(['--json'] if as_json else [])])
-            proc = run_one(argv, t.path, not as_json, child_env)
-            lines = []
-            assert proc.stdout is not None  # stdout=PIPE
-            for line in proc.stdout:
-                lines.append(line)
-                if not as_json:
-                    click.echo(f"{t.id} {t.name}| {line}", nl=False)
-            t.exit, t.output = proc.wait(), "".join(lines)
-            t.state = "ok" if t.exit == 0 else "failed"
-            stopped = t.state == "failed" and not ro and not keep_going
+            run_one(c, t, values, as_json)
+            stopped = t.state == "failed" and changing and not keep_going
     count = {s: sum(t.state == s for t in targets) for s in ("ok", "failed", "skipped", "not run")}
     if as_json:
         click.echo(json.dumps([{"id": t.id, "name": t.name, "path": t.path, "exit": t.exit, "result": _parse(t.output)}
                                for t in targets], indent=2))
     say("summary: " + ", ".join(f"{n} {s}" for s, n in count.items()))
-    sys.exit(1 if count["failed"] else 0)
+    click.get_current_context().exit(1 if count["failed"] else 0)
 
 
 def _parse(text: str):

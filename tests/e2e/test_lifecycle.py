@@ -26,7 +26,7 @@ def test_lifecycle(sandbox):
     # repair and upgrade, two passes: parents list children registered after them
     for _ in range(2):
         for p in portfolio:
-            sandbox.cl9("doctor", p, "--fix", "--yes")
+            sandbox.cl9("doctor", p, "--fix")
 
     index = tomllib.loads((sandbox.cl9_home / "index.toml").read_text())["project"]
     assert [e["id"] for e in index] == [1, 2, 3, 4, 5]

@@ -24,7 +24,9 @@ v1 (the session manager) lives on the `v1` branch.
 ```bash
 cl9 init [PATH] -t <type> [--parent P] [--tasks beads|todoist|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
-cl9 doctor [PATH] [-v] [--strict] [--fix [--yes]]              # compliance check (alias: cl9 lint); --fix registers, migrates, repairs
+cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates, registers, repairs
+cl9 list [--all] [--json]                                      # all projects: id, name, what the agent is doing, folder
+cl9 task|wiki|presentation list [--json]                       # this project's tasks (--all: closed too), wiki pages, presentations
 cl9 info [--json]                                              # this project: id, name, type, labels, standard, path, master state
 cl9 activate | deactivate                                      # set label status=active|inactive in this project
 cl9 start                                                      # start the master session in the screen manager (active projects only; never sends input)
@@ -35,7 +37,6 @@ cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every indexed project, project selector on the logo
-cl9 global ls                                                  # the index as stored, removed entries marked (live view: cl9 broadcast info)
 cl9 global doctor [--fix --yes]                                 # index health; --fix tombstones stale entries (index backed up)
 ```
 
@@ -51,6 +52,10 @@ make test    # pytest
 make lint    # ruff
 make install # uv tool install
 ```
+
+A project is made of parts (storage, environment, wiki, tasks, presentations, screen, agent), each run by a provider:
+[`adr/0016-project-and-providers.md`](adr/0016-project-and-providers.md). The rules for a new provider are in
+`src/cl9/parts.py`; `tests/unit/test_architecture.py` checks them.
 
 ## UI
 
@@ -71,7 +76,7 @@ make e2e-real  # the one test against the real bd (slow, marked real_bd; not in 
 End-to-end tests run the working tree's `cl9` as a subprocess against throw-away projects, with real
 git, a fake Claude (`tests/e2e/bin/fake-claude`), a fake bd (`tests/e2e/bin/fake-bd`) and a private
 tmux server. They are isolated only through `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE`, `CL9_BD`,
-`CL9_BIN`, `CL9_TMUX` (the private tmux socket), `CL9_TMUX_CONF` (`/dev/null`: tmux `-f`) and `CL9_HC` (a stub that fails) (never `HOME`), and are skipped when `tmux` is missing. `make e2e-real` builds the
+`CL9_BIN` (the cl9 the fake Claude replies with), `CL9_TMUX` (the private tmux socket), `CL9_TMUX_CONF` (`/dev/null`: tmux `-f`) and `CL9_HC` (a stub that fails) (never `HOME`), and are skipped when `tmux` is missing. `make e2e-real` builds the
 playground with the real `bd` (skipped without it). To extend the harness, use the `sandbox` fixture
 (`sandbox.project(...)`, `playground(sandbox)`, `old_project(sandbox)`, `sandbox.cl9(...)`, the `tmux`
 fixture) and add a stage to `tests/e2e/test_lifecycle.py`. Philosophy:

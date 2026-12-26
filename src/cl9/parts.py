@@ -1,0 +1,217 @@
+"""The parts of a project as interfaces (ADR 0016). `Project` creates one provider for each; callers use the parts and
+never ask which provider they have.
+
+This file is the contract, and it is exact: a public method more is a decision, made in the ADR and in
+`tests/unit/test_architecture.py` first. For whoever adds a provider (it lives in `providers/`, is chosen in `project.py`):
+
+- Only the provider knows its tool, and only `providers/process.py` starts processes.
+- `diff` tells, `fix` does. `diff` changes nothing: no file, no repository, nothing at GitHub or Todoist.
+- "None" is a provider too: it has nothing, differs in nothing and fixes nothing.
+- Unknown is not missing: a provider that cannot look (offline, not logged in) says so in `diff`, and `fix` leaves it alone.
+- Other parts are reached through `self.project`, never through their provider.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .project import Project
+
+
+@dataclass(frozen=True)
+class Difference:
+    """One thing that is not as the spec says. Only words: nothing in here can be carried out."""
+    severity: str  # error | warn | info
+    text: str
+
+
+class PartError(RuntimeError):
+    """A provider cannot read or do something; the message says what, for the user."""
+
+
+class Part(ABC):
+    def __init__(self, project: Project):
+        self.project = project
+
+    @abstractmethod
+    def diff(self) -> list[Difference]:
+        """Look, compare with the spec, and tell what differs. Changes nothing."""
+
+    @abstractmethod
+    def fix(self) -> None:
+        """Create the target state. Looks for itself, does only what is missing, prints what it does and raises
+        PartError when it fails. What it cannot or must not do stays in the `diff`."""
+
+    @abstractmethod
+    def help(self) -> str:
+        """How agents work with it, for the generated .cl9/AGENTS.md; empty when there is nothing to say."""
+
+
+# ---- where the project is and runs --------------------------------------------------------------
+
+class Storage(Part):
+    """Keeps the project's files. Guarantees that `project.path` is a real local folder, a plain `Path` that other
+    programs can open; a remote store would mount or sync it."""
+
+    @abstractmethod
+    def changes(self, *paths: str, prepared: bool = False) -> list[str] | None:
+        """New and changed files that are not saved in the history, below these paths or all; `prepared`: only those set
+        aside for the next save. None: there is no history, so there is no answer, which is not the same as clean."""
+
+
+class Environment(Part):
+    """The variables and tools the project's commands run with."""
+
+    @abstractmethod
+    def vars(self) -> Mapping[str, str]:
+        """The project's environment; loaded once, when first asked."""
+
+    @abstractmethod
+    def argv(self, command: Sequence[str]) -> list[str]:
+        """A command line that runs `command` in this environment, for somebody else to start (the screen)."""
+
+    @abstractmethod
+    def run(self, command: Sequence[str]) -> int:
+        """Run the user's command in the project's folder and environment; its exit code."""
+
+
+class ScreenError(PartError):
+    def __init__(self, text: str, reached: bool = False):
+        super().__init__(text)
+        self.reached = reached  # what was sent may have arrived all the same
+
+
+class Screen(Part):
+    """Where the project's agent is shown."""
+
+    @abstractmethod
+    def run(self, command: Sequence[str]) -> None:
+        """Start a command line in a terminal of this project. Types nothing."""
+
+    @abstractmethod
+    def send(self, terminal: str, text: str) -> None:
+        """Type text into this terminal and submit it."""
+
+
+@dataclass(frozen=True)
+class Running:
+    """An agent that runs."""
+    session: str
+    pid: int
+    terminal: str  # herdr:<id> | tmux:<pane> | -
+    state: str  # started | working | idle | blocked
+    since: str
+
+
+class Agent(Part):
+    """The project's master agent."""
+
+    @abstractmethod
+    def status(self) -> Running | None:
+        """What it is doing; None when it does not run."""
+
+    @abstractmethod
+    def start(self) -> None:
+        """Start it on `project.screen` with its recorded conversation, or a fresh one."""
+
+    @abstractmethod
+    def command(self) -> list[str]:
+        """The whole command line that brings it back, in the project's environment."""
+
+
+# ---- what is in the project: `list` is lean, `get` is whole --------------------------------------
+# `list` may be called every second: a provider returns its last answer until something has changed, and finds that out
+# cheaply. `updated` changes with the item. `get` raises KeyError for an id this project does not have.
+
+@dataclass(frozen=True)
+class TaskRow:
+    id: str
+    title: str
+    status: str  # open | in_progress | blocked | closed
+    priority: int
+    labels: list[str]
+    updated: str
+
+
+@dataclass(frozen=True)
+class Task(TaskRow):
+    description: str = ""
+    created: str = ""
+    closed: str = ""
+    depends_on: list[str] = field(default_factory=list)
+    more: dict = field(default_factory=dict)  # what else the tool says, under the names the web UI knows from beads
+
+
+@dataclass(frozen=True)
+class Comment:
+    author: str
+    created: str
+    text: str
+    id: str = ""
+
+
+class Tasks(Part):
+    @abstractmethod
+    def list(self) -> list[TaskRow]:
+        """The open tasks and those closed lately."""
+
+    @abstractmethod
+    def get(self, id: str) -> Task: ...
+
+    @abstractmethod
+    def comments(self, id: str) -> Sequence[Comment]:
+        """KeyError as for `get`, also when the tool knows the task from another project."""
+
+
+@dataclass(frozen=True)
+class PageRow:
+    id: str  # the path below wiki/, without .md
+    title: str
+    type: str
+    tags: list[str]
+    updated: str
+
+
+@dataclass(frozen=True)
+class Page(PageRow):
+    markdown: str = ""
+    backlinks: list[str] = field(default_factory=list)  # ids of the pages that link here
+    created: str = ""  # these two as the author wrote them into the header
+    dated: str = ""
+
+
+class Wiki(Part):
+    @abstractmethod
+    def list(self) -> list[PageRow]: ...
+
+    @abstractmethod
+    def get(self, id: str) -> Page: ...
+
+
+@dataclass(frozen=True)
+class PresentationRow:
+    id: str  # the folder below slides/
+    title: str
+    date: str
+    count: int  # of slides
+    updated: str
+
+
+@dataclass(frozen=True)
+class Presentation(PresentationRow):
+    slides: list[str] = field(default_factory=list)  # Markdown, one each
+    folder: Path = Path()  # for its images
+
+
+class Presentations(Part):
+    @abstractmethod
+    def list(self) -> list[PresentationRow]:
+        """Newest first."""
+
+    @abstractmethod
+    def get(self, id: str) -> Presentation: ...

@@ -47,15 +47,15 @@ the plan is empty, `--yes` SHALL write nothing and make no backup.
 ### Requirement: A returning folder is a new registration
 Index lookups by uuid or path (`by_uuid`, `by_path`, and so `identity_state` and local `doctor`)
 SHALL skip tombstoned entries; identity is still matched by uuid only. A folder whose entry is
-tombstoned counts as unregistered, and `doctor --fix --yes` in it registers it with a new id.
+tombstoned counts as unregistered, and `doctor --fix` in it registers it with a new id.
 
 #### Scenario: Folder comes back
-- **WHEN** project 2 is tombstoned, its folder reappears and `cl9 doctor --fix --yes` runs in it
+- **WHEN** project 2 is tombstoned, its folder reappears and `cl9 doctor --fix` runs in it
 - **THEN** it is registered with a new id above every existing one, and entry 2 stays tombstoned
 
 ### Requirement: Tombstoned entries are not projects
 Tombstoned entries SHALL be ignored by `broadcast` selection, by parent/child resolution and by
-`doctor`'s name-clash check. `cl9 global ls` SHALL still list them, marked `removed`. Selecting a
+`doctor`'s name-clash check. `cl9 list` SHALL show them only with `--all`, marked `removed`. Selecting a
 tombstoned id explicitly SHALL fail like an unknown id.
 
 #### Scenario: Broadcast skips removed
@@ -67,5 +67,5 @@ tombstoned id explicitly SHALL fail like an unknown id.
 - **THEN** it fails with the unknown-id message and runs nothing
 
 #### Scenario: Listed as removed
-- **WHEN** `cl9 global ls` runs with a tombstoned entry
+- **WHEN** `cl9 list --all` runs with a tombstoned entry
 - **THEN** that entry is shown with its id, path and `removed`

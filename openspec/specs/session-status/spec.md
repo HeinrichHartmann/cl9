@@ -15,27 +15,27 @@ differs, an entry is missing or points elsewhere, or the gitignore line is missi
 
 #### Scenario: Existing settings kept
 - **WHEN** `settings.local.json` already has a permission rule and another hook
-- **THEN** after `doctor --fix --yes` both are still there next to cl9's entries
+- **THEN** after `doctor --fix` both are still there next to cl9's entries
 
 #### Scenario: Moved project
-- **WHEN** a project with registered hooks is moved and `doctor --fix --yes` runs
+- **WHEN** a project with registered hooks is moved and `doctor --fix` runs
 - **THEN** each event has exactly one cl9 entry, pointing at the new root
 
 #### Scenario: Outdated script
 - **WHEN** `.cl9/hooks/status.sh` differs from the packaged copy
-- **THEN** `doctor` warns and `doctor --fix --yes` replaces it
+- **THEN** `doctor` warns and `doctor --fix` replaces it
 
 ### Requirement: Settings entry format
 Each cl9 entry SHALL have exactly this shape, written 2-space indented with one key per line (the
 fake Claude parses it):
 `{"hooks": {"<Event>": [{"hooks": [{"type": "command", "command": "sh \"<root>/.cl9/hooks/status.sh\""}]}]}}`.
 cl9's entries are recognised by a command ending in `.cl9/hooks/status.sh"`; an entry with a wrong
-root is replaced, never duplicated. A malformed settings file is never overwritten: `doctor --fix
---yes` fails that repair and stops, `init` refuses.
+root is replaced, never duplicated. A malformed settings file is never overwritten: `doctor --fix`
+and `init` fail at that step and leave the file as it is.
 
 #### Scenario: Malformed settings
 - **WHEN** `.claude/settings.local.json` is not valid JSON
-- **THEN** `doctor --fix --yes` reports it and stops without changing the file
+- **THEN** `doctor --fix` reports it and stops without changing the file
 
 ### Requirement: info shows the master state
 `cl9 info` SHALL append `master <state>`: the state from `.cl9/master.pid` when the master is

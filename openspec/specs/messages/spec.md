@@ -51,8 +51,7 @@ to the terminal named in `master.pid`.
 ### Requirement: Message ids
 The msg id SHALL be `$CL9_MSG_ID` when set, else `<yyyymmdd-hhmm>-<4 hex>` in UTC. Every id (env
 or argument) SHALL match `[A-Za-z0-9._-]+` before any file is touched. `cl9 broadcast send` SHALL
-set one shared `CL9_MSG_ID` in the children's environment (it survives the `direnv exec` wrap) and
-print it. A guarded refusal is that target's failure; like every changing command it stops the run
+make one id, use it for all targets and print it. A guarded refusal is that target's failure; like every changing command it stops the run
 unless `--keep-going`.
 
 #### Scenario: Shared id
@@ -94,8 +93,7 @@ and accept `--json` after their arguments (`ls`: array of `{msg, date, replied, 
 
 ### Requirement: broadcast knows msg subcommands
 `broadcast` SHALL treat `msg ls` and `msg show` as read-only and JSON-capable, and `send` as
-changing. The tables key on tuples (`("msg", "ls")`, `("msg", "show")`, `("info",)` …), matching
-the first two words before the first; `msg reply` is in neither.
+changing. `msg reply` is changing and has no JSON.
 
 #### Scenario: Only the sandbox's screen manager
 - **WHEN** `send` runs in e2e

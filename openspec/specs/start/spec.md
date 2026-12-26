@@ -9,7 +9,7 @@ Starting master sessions in the screen manager: `cl9 start` (active projects onl
 ### Requirement: start only acts on active projects
 `cl9 start` SHALL exit 0 without starting anything, printing the reason, when the project's
 `status` label is not `active`, and when the running check reports the master running (printing its
-terminal). Otherwise it SHALL start `Manifest.launch_argv(root)` through the adapter of
+terminal). Otherwise it SHALL start the agent's command line (`screen-config`) through the adapter of
 `[screen] manager` and print what it started. It is a changing command under `broadcast`.
 
 #### Scenario: Inactive project
@@ -25,7 +25,8 @@ terminal). Otherwise it SHALL start `Manifest.launch_argv(root)` through the ada
 - **THEN** exactly the two active projects get a running master session, and a second run starts nothing
 
 ### Requirement: Screen-manager adapters
-Each adapter SHALL implement `start(m, root)` and `send(terminal, text)`. A missing, unknown or
+Each adapter SHALL be a `Screen` (ADR 0016): `run(command)` starts a command line in a terminal of the project, and
+`send(terminal, text)` types into one. A missing, unknown or
 `none` manager SHALL fail `start` with "no screen manager configured".
 
 #### Scenario: No manager

@@ -2,31 +2,34 @@ import json
 import os
 import re
 import shutil
-import stat
 import subprocess
-import sys
 
 import click
 import pytest
 from click.testing import CliRunner
 
-from cl9 import beads, broadcast, doctor, env, index, projects, section, status, steps
-from cl9.actions import execute
+from cl9 import broadcast, env, index, projects, section
 from cl9.cli import main
-from cl9.init import AlreadyInitialised, plan
 from cl9.manifest import STANDARD, Main, Manifest, find_root
+from cl9.parts import ScreenError
+from cl9.project import Project
+from cl9.providers import beads, claude, direnv, herdr, process, tmux
 
 
-def sev(findings, check):
-    return {f.severity for f in findings if f.check == check}
+def sev(root, part):
+    return {d.severity for d in Project.load(root).diff(part)}
 
 
-def init(root, **kw):
-    kw.setdefault("name", "demo")
-    kw.setdefault("type", "research")
-    m, acts = plan(root, **kw)
-    execute(root, acts)
-    return m, acts
+def texts(root, *parts):
+    return "\n".join(d.text for d in Project.load(root).diff(*parts))
+
+
+def init(root, *args, **kw):
+    """`cl9 init` in this process, by its options. The manifest and what it printed."""
+    kw = {"name": "demo", "type": "research", **kw}
+    r = CliRunner().invoke(main, ["init", str(root), *args, *(x for k, v in kw.items() for x in (f"--{k.replace('_', '-')}", v))])
+    assert r.exit_code == 0, r.output
+    return Manifest.load(root), r.output
 
 
 @pytest.fixture(autouse=True)
@@ -38,8 +41,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_HC", "/nonexistent/hc")
     monkeypatch.setenv("CL9_GH", "/nonexistent/gh")
     monkeypatch.setenv("CL9_TD", "/nonexistent/td")
-    monkeypatch.setattr(beads, "init", lambda root: (root / ".beads").mkdir())
-    monkeypatch.setattr(beads, "available", lambda: True)
+    monkeypatch.setattr(beads, "init", lambda root, vars: (root / ".beads").mkdir())
+    monkeypatch.setattr(beads, "available", lambda vars: True)
 
 
 @pytest.fixture
@@ -51,10 +54,9 @@ def repo(tmp_path):
 
 
 def test_init_creates_standard(repo):
-    m, acts = init(repo)
-    created = {a.path for a in acts if a.kind in ("create", "link", "run")}
-    assert created >= {".cl9/project.toml", ".cl9/AGENTS.md", "AGENTS.md", "CLAUDE.md", "wiki/index.md",
-                       "wiki/schemas/page.schema.json", ".beads/"}
+    init(repo)
+    assert all((repo / f).exists() for f in (".cl9/project.toml", ".cl9/AGENTS.md", "AGENTS.md", "CLAUDE.md", "wiki/index.md",
+                                             "wiki/schemas/page.schema.json", ".beads"))
     assert os.readlink(repo / "CLAUDE.md") == "AGENTS.md"
     assert ".cl9/" in (repo / ".gitignore").read_text().splitlines()
     m = Manifest.load(repo)
@@ -62,8 +64,8 @@ def test_init_creates_standard(repo):
     brief = (repo / "AGENTS.md").read_text()
     assert brief.count(".cl9/AGENTS.md") == 1 and "Reports to" not in brief
     assert "Reports to" in (repo / ".cl9/AGENTS.md").read_text()
-    assert "warn" not in sev(doctor.run(repo), "section")
-    assert "error" not in sev(doctor.run(repo), "git")
+    assert ".cl9/AGENTS.md" not in texts(repo)
+    assert "error" not in sev(repo, "storage")
 
 
 def test_init_keeps_existing_and_refuses_twice(repo):
@@ -81,8 +83,6 @@ def test_init_keeps_existing_and_refuses_twice(repo):
     assert (repo / ".beads/config.yaml").read_text() == "keep\n" and len(list((repo / ".beads").iterdir())) == 1
     assert index.load().by_path(repo).id == 1
     before = {p: p.read_bytes() for p in repo.rglob("*") if p.is_file() and ".git/" not in str(p)}
-    with pytest.raises(AlreadyInitialised):
-        plan(repo, name="demo", type="research")
     r = CliRunner().invoke(main, ["init", str(repo), "-t", "research"])
     assert r.exit_code != 0 and "doctor --fix" in r.output
     assert before == {p: p.read_bytes() for p in repo.rglob("*") if p.is_file() and ".git/" not in str(p)}
@@ -94,12 +94,11 @@ def test_init_session_resume(repo):
     assert Manifest.load(repo).main.resume == ["claude", "--resume", "abc", "--model", "Sonnet"]
 
 
-def test_init_with_only_claude_md_does_not_create_agents(repo):
+def test_init_makes_an_existing_claude_md_the_brief(repo):
     (repo / "CLAUDE.md").write_text("old brief\n")
     init(repo)
-    assert not (repo / "AGENTS.md").exists()
-    text = (repo / "CLAUDE.md").read_text()
-    assert text.startswith("old brief") and section.has_pointer(text)
+    text = (repo / "AGENTS.md").read_text()
+    assert text.startswith("old brief") and section.has_pointer(text) and os.readlink(repo / "CLAUDE.md") == "AGENTS.md"
 
 
 def test_dry_run_writes_nothing(repo):
@@ -109,13 +108,14 @@ def test_dry_run_writes_nothing(repo):
 
 
 def test_fix_moves_claude_md_no_file_backup(repo):
-    (repo / "CLAUDE.md").write_text("old brief\n")
     init(repo)
-    m = Manifest.load(repo)
-    bdir = execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
+    (repo / "CLAUDE.md").unlink()
+    (repo / "AGENTS.md").unlink()
+    (repo / "CLAUDE.md").write_text("old brief\n")
+    Project.load(repo).fix()
     assert os.readlink(repo / "CLAUDE.md") == "AGENTS.md"
     assert (repo / "AGENTS.md").read_text().startswith("old brief")
-    assert bdir is None  # only the manifest is ever backed up
+    assert not (repo / ".cl9/local/backups").exists()  # only the manifest is ever backed up
 
 
 def test_pointer_in_both_briefs(repo):
@@ -132,45 +132,25 @@ def test_fix_removes_legacy_section_and_regenerates(repo):
     legacy = "<!-- BEGIN CL9 v:2.0.0a1 hash:abc123 -->\n## cl9 project\nReports to: X\n<!-- END CL9 -->\n"
     p.write_text(p.read_text() + "\n" + legacy)
     (repo / ".cl9/AGENTS.md").write_text("stale\n")
-    assert "warn" in sev(doctor.run(repo), "section")
-    m = Manifest.load(repo)
-    execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
+    assert "old cl9 section" in texts(repo) and ".cl9/AGENTS.md outdated" in texts(repo)
+    Project.load(repo).fix()
     assert "BEGIN CL9" not in p.read_text() and section.has_pointer(p.read_text())
     assert "Reports to" in (repo / ".cl9/AGENTS.md").read_text()
-    assert "warn" not in sev(doctor.run(repo), "section")
+    assert "old cl9 section" not in texts(repo) and ".cl9/AGENTS.md" not in texts(repo)
 
 
 def test_unignored_cl9_is_an_error(repo):
     init(repo)
     (repo / ".gitignore").write_text("")
-    assert "error" in sev(doctor.run(repo), "git")
+    assert "error" in sev(repo, "storage")
 
 
-def test_fix_undoes_beads_hooks(repo):
-    init(repo)
-    hooks = repo / ".beads" / "hooks"
-    hooks.mkdir(parents=True)
-    (hooks / "pre-commit").write_text("#!/bin/sh\n# beads\n")
-    (hooks / "pre-commit.backup").write_text("#!/bin/sh\necho mine\n")
-    subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", ".beads/hooks"], check=True)
-    assert "warn" in sev(doctor.run(repo), "tasks")
-    m = Manifest.load(repo)
-    bdir = execute(repo, steps.plan(repo, m, steps.FIX_STEPS))
-    r = subprocess.run(["git", "-C", str(repo), "config", "--get", "core.hooksPath"], capture_output=True, check=False)
-    assert r.returncode == 1
-    restored = repo / ".git" / "hooks" / "pre-commit"
-    assert "mine" in restored.read_text() and restored.stat().st_mode & stat.S_IXUSR
-    assert (hooks / "pre-commit").exists()  # beads files untouched
-    assert bdir is None
-
-
-def test_execute_works_without_git(tmp_path):  # the engine only; the CLI refuses --yes without git
+def test_fix_works_without_git(tmp_path):
     d = tmp_path / "plain"
     d.mkdir()
     init(d, storage="none")
-    m = Manifest.load(d)
-    execute(d, steps.plan(d, m, steps.FIX_STEPS))
-    assert not sev(doctor.run(d), "git") and not (d / ".git").exists()
+    Project.load(d).fix()
+    assert not sev(d, "storage") and not (d / ".git").exists()
 
 
 def make(tmp_path, name, **kw):
@@ -190,7 +170,7 @@ def commit_all(d):
 
 
 def fix(d, *args):
-    r = CliRunner().invoke(main, ["doctor", str(d), "--fix", "--yes", *args])
+    r = CliRunner().invoke(main, ["doctor", str(d), "--fix", *args])
     assert "failed" not in r.output, r.output
     return r
 
@@ -200,13 +180,13 @@ def test_children_come_from_the_index(tmp_path):
     parent_files = {p: p.read_bytes() for p in boss.rglob("*") if p.is_file()}
     kid = make(tmp_path / "other", "kid", parent="boss")
     assert parent_files == {p: p.read_bytes() for p in boss.rglob("*") if p.is_file()}  # child's init: parent unchanged
-    assert any("outdated" in f.message for f in doctor.run(boss))
+    assert "outdated" in texts(boss)
     fix(boss)
     assert "**kid**" in (boss / ".cl9/AGENTS.md").read_text()
     assert "Reports to: **boss**" in (kid / ".cl9/AGENTS.md").read_text()
     fix(kid)
     assert Manifest.load(kid).parent_uuid == Manifest.load(boss).uuid
-    assert not any("outdated" in f.message for f in doctor.run(boss))
+    assert "outdated" not in texts(boss)
 
 
 def test_unregistered_folder_is_invisible(tmp_path):
@@ -217,7 +197,7 @@ def test_unregistered_folder_is_invisible(tmp_path):
     idx.save()
     assert projects.children_of(Manifest.load(boss)) == []
     assert [e.id for e, _ in projects.registered()] == [1]
-    assert any(f.check == "index" and "not registered" in f.message for f in doctor.run(kid))
+    assert "not registered" in texts(kid, "project")
     fix(kid)
     assert [c.name for c in projects.children_of(Manifest.load(boss))] == ["kid"]
 
@@ -231,13 +211,13 @@ def test_doctor_moved_copied_symlinked(tmp_path):
     assert [(e.id, e.path) for e in index.load().projects] == [(1, str(a.resolve()))]
     copy = tmp_path / "copy"
     shutil.copytree(a, copy)
-    assert any("duplicate identity" in f.message for f in doctor.run(copy))
+    assert "duplicate identity" in texts(copy)
     fix(copy)
     assert index.load().by_uuid(uuid).path == str(a.resolve()) and len(index.load().projects) == 1
     shutil.rmtree(copy)
     moved = tmp_path / "moved"
     a.rename(moved)
-    assert any("moved" in f.message for f in doctor.run(moved))
+    assert "moved" in texts(moved)
     fix(moved)
     e = index.load().by_uuid(uuid)
     assert (e.id, e.path) == (1, str(moved.resolve())) and len(index.load().projects) == 1
@@ -247,8 +227,8 @@ def test_duplicate_and_ambiguous_names_and_renamed_parent(tmp_path):
     p1 = make(tmp_path / "x", "twin")
     p2 = make(tmp_path / "y", "twin")
     kid = make(tmp_path, "kid", parent="twin")
-    assert any("also used" in f.message for f in doctor.run(p1)) and any("also used" in f.message for f in doctor.run(p2))
-    assert any("ambiguous" in f.message for f in doctor.run(kid))
+    assert "also used" in texts(p1) and "also used" in texts(p2)
+    assert "ambiguous" in texts(kid)
     pe, n = projects.parent_entry(Manifest.load(kid), projects.registered())
     assert n == 2 and pe.id == 1  # lowest id
     solo = make(tmp_path, "solo")
@@ -264,7 +244,7 @@ def test_duplicate_and_ambiguous_names_and_renamed_parent(tmp_path):
 def test_wiki_header_validation(repo):
     init(repo)
     (repo / "wiki" / "x.md").write_text("no header\n")
-    assert "warn" in sev(doctor.run(repo), "wiki")
+    assert "warn" in sev(repo, "wiki")
 
 
 def test_manifest_problems_and_standard(repo):
@@ -272,9 +252,9 @@ def test_manifest_problems_and_standard(repo):
     p = repo / ".cl9" / "project.toml"
     good = p.read_text()
     p.write_text(good.replace('type = "research"', 'type = "nope"'))
-    assert "error" in sev(doctor.run(repo), "manifest")
+    assert "error" in sev(repo, "project")
     p.write_text(good.replace(f"standard = {STANDARD}", "standard = 0"))
-    assert any("migrations pending" in x.message for x in doctor.run(repo))
+    assert "migrations pending" in texts(repo)
 
 
 def test_find_root_walks_up(repo):
@@ -283,12 +263,12 @@ def test_find_root_walks_up(repo):
     assert find_root(repo / "a" / "b") == repo.resolve()
 
 
-def test_cli_fix_plan_then_yes(repo):
+def test_cli_doctor_tells_then_fix_does(repo):
     init(repo)
     (repo / "CLAUDE.md").unlink()
+    r = CliRunner().invoke(main, ["doctor", str(repo)])
+    assert "CLAUDE.md missing" in r.output and not (repo / "CLAUDE.md").is_symlink()
     r = CliRunner().invoke(main, ["doctor", str(repo), "--fix"])
-    assert "plan only" in r.output and not (repo / "CLAUDE.md").is_symlink()
-    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
     assert (repo / "CLAUDE.md").is_symlink(), r.output
 
 
@@ -304,7 +284,7 @@ def test_fix_yes_on_dirty_tree_keeps_uncommitted_changes(repo):
     (repo / ".gitignore").write_text("build/\nWIP/\n")
     (repo / "junk.txt").write_text("x")  # untracked
     (repo / ".cl9/AGENTS.md").write_text("stale\n")  # outdated: needs repair
-    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix"])
     assert r.exit_code == 0 and "failed" not in r.output, r.output
     assert "Reports to" in (repo / ".cl9/AGENTS.md").read_text()
     assert (repo / "notes.md").read_text() == "my uncommitted edit\n"
@@ -315,8 +295,8 @@ def test_fix_yes_on_dirty_tree_keeps_uncommitted_changes(repo):
     assert ignore.startswith("build/\nWIP/\n") and ".cl9/" in ignore
     now = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=False, capture_output=True, text=True).stdout
     assert now == head  # nothing committed
-    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix", "--yes"])
-    assert "nothing to fix" in r.output, r.output
+    r = CliRunner().invoke(main, ["doctor", str(repo), "--fix"])
+    assert r.output == CliRunner().invoke(main, ["doctor", str(repo)]).output  # nothing done, only what is left
 
 
 def test_fix_yes_outside_git(tmp_path):
@@ -324,7 +304,7 @@ def test_fix_yes_outside_git(tmp_path):
     d.mkdir()
     init(d)
     (d / "CLAUDE.md").unlink()
-    r = CliRunner().invoke(main, ["doctor", str(d), "--fix", "--yes"])
+    r = CliRunner().invoke(main, ["doctor", str(d), "--fix"])
     assert r.exit_code == 0 and "failed" not in r.output, r.output
     assert (d / "CLAUDE.md").is_symlink()
 
@@ -336,8 +316,9 @@ def test_manifest_is_backed_up_before_rewrite(repo):
     m.id = 99  # mismatched with the index: the plan rewrites the manifest
     m.save(repo)
     before = mf.read_text()
-    bdir = execute(repo, steps.plan(repo, Manifest.load(repo), steps.FIX_STEPS))
-    assert bdir is not None and (bdir / ".cl9/project.toml").read_text() == before
+    Project.load(repo).fix()
+    (bdir,) = [d for d in (repo / ".cl9/local/backups").iterdir() if "id = 99 " in (d / ".cl9/project.toml").read_text()]
+    assert (bdir / ".cl9/project.toml").read_text() == before
     assert mf.read_text() != before
 
 
@@ -357,17 +338,18 @@ def test_skill_install_openspec_layout(tmp_path):
 def test_bd_init_skipped_when_index_has_staged_changes(repo):
     (repo / "x.txt").write_text("x")
     subprocess.run(["git", "-C", str(repo), "add", "x.txt"], check=True)
-    _, acts = plan(repo, name="demo", type="research")
-    assert any(a.path == ".beads/" and a.kind == "skip" and "staged files" in a.note for a in acts)
+    assert "staged files" in CliRunner().invoke(main, ["init", str(repo), "-t", "research", "--dry-run"]).output
+    init(repo)
+    assert not (repo / ".beads").exists() and "bd init would commit them" in texts(repo, "tasks")
 
 
 def test_bd_init_skipped_when_its_integration_files_are_dirty(repo):
     (repo / "AGENTS.md").write_text("committed\n")
     commit_all(repo)
     (repo / "AGENTS.md").write_text("committed\nWIP\n")  # unstaged
-    _, acts = plan(repo, name="demo", type="research")
-    skip = [a for a in acts if a.path == ".beads/"]
-    assert len(skip) == 1 and skip[0].kind == "skip" and "uncommitted changes (AGENTS.md)" in skip[0].note, skip
+    assert "uncommitted changes (AGENTS.md)" in CliRunner().invoke(main, ["init", str(repo), "-t", "research", "--dry-run"]).output
+    init(repo)
+    assert not (repo / ".beads").exists() and "bd init would commit them" in texts(repo, "tasks")
     assert (repo / "AGENTS.md").read_text().startswith("committed\nWIP\n")
     assert subprocess.run(["git", "-C", str(repo), "diff", "--quiet", "--", "AGENTS.md"], check=False).returncode == 1  # still uncommitted
 
@@ -375,25 +357,21 @@ def test_bd_init_skipped_when_its_integration_files_are_dirty(repo):
 def test_bd_init_note_says_it_creates_a_git_repo(tmp_path):
     d = tmp_path / "plain"
     d.mkdir()
-    _, acts = plan(d, name="demo", type="research", storage="none")
-    assert any(a.path == ".beads/" and a.kind == "run" and "creates a git repo" in a.note for a in acts)
+    assert "creates a git repo" in init(d, storage="none")[1]
 
 
 def test_env_defaults_and_overrides(monkeypatch, tmp_path):
     from cl9 import env
-    for v in ("CL9_HOME", "CL9_SKILL_HOME", "CL9_CLAUDE", "CL9_BIN"):
+    for v in ("CL9_HOME", "CL9_SKILL_HOME", "CL9_CLAUDE"):
         monkeypatch.delenv(v, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     assert env.home() == tmp_path / ".cl9" and env.skill_home() == tmp_path
     assert env.claude_cmd(["claude", "--resume", "x"]) == ["claude", "--resume", "x"]
-    assert env.cl9_bin() == [sys.executable, "-m", "cl9"]
     monkeypatch.setenv("CL9_HOME", str(tmp_path / "h"))
     monkeypatch.setenv("CL9_SKILL_HOME", str(tmp_path / "s"))
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
-    monkeypatch.setenv("CL9_BIN", "/x/cl9")
     assert env.home() == tmp_path / "h" and env.skill_home() == tmp_path / "s"
     assert env.claude_cmd(["claude", "--resume", "x"]) == ["/x/fake", "--resume", "x"]
-    assert env.cl9_bin() == ["/x/cl9"]
 
 
 def test_skill_install_follows_skill_home(tmp_path, monkeypatch):
@@ -464,9 +442,8 @@ def test_migrations_from_standard_1(tmp_path):
     (old / ".cl9/project.toml").write_text(STANDARD1)
     (old / "wiki").mkdir()
     (old / "wiki/x.md").write_text("mine\n")
-    assert any("migrations pending" in f.message for f in doctor.run(old))
-    r = CliRunner().invoke(main, ["doctor", str(old), "--fix"])
-    assert "plan only" in r.output and (old / ".cl9/project.toml").read_text() == STANDARD1
+    assert "migrations pending" in texts(old)
+    assert (old / ".cl9/project.toml").read_text() == STANDARD1
     fix(old)
     m = Manifest.load(old)
     assert (m.standard, m.id, m.parent_uuid) == (3, 2, Manifest.load(boss).uuid) and m.uuid
@@ -493,9 +470,9 @@ def test_providers_none_round_trip(repo, monkeypatch):
     m = Manifest.load(repo)
     assert (m.tasks_provider, m.screen_manager) == ("none", "tmux")
     assert not (repo / ".beads").exists()
-    assert "tasks" not in {f.check for f in doctor.run(repo)}
+    assert not sev(repo, "tasks")
     assert 'provider = "none"' in (repo / ".cl9/project.toml").read_text()
-    assert not steps.plan(repo, m, [steps.beads_store, steps.beads_hooks])
+    Project(repo, m).tasks.fix()  # bd does not run here either
 
 
 def test_index_save_without_registered_roundtrips(isolated):
@@ -518,25 +495,23 @@ def test_migration_keeps_existing_uuid_without_duplicate_keys(tmp_path, isolated
     from cl9.migrations import m0002
     (tmp_path / ".cl9").mkdir()
     (tmp_path / ".cl9/project.toml").write_text('name = "old"\ntype = "project"\nstandard = 1\nuuid = "keep-me"\nid = 99\n')
-    for a in m0002.plan(tmp_path):
-        a.apply()
+    m0002.run(tmp_path)
     data = tomllib.loads((tmp_path / ".cl9/project.toml").read_text())
     assert data["uuid"] == "keep-me" and data["standard"] == 2 and data["id"] == index.load().by_uuid("keep-me").id
 
 
-def test_resume_command_uses_cl9_claude(monkeypatch):
+def test_resume_command_uses_cl9_claude(tmp_path, monkeypatch):
     m = Manifest(name="p", type="project")
-    m.main.resume = ["claude", "--resume", "abc"]
+    m.main.session, m.main.resume = "abc", ["claude", "--resume", "abc"]
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake-claude")
-    assert m.resume_command() == ["/x/fake-claude", "--resume", "abc"]
+    assert Project(tmp_path, m).agent.command() == ["/x/fake-claude", "--resume", "abc"]
     assert 'resume = ["claude"' in m.to_toml()
 
 
 def test_init_runs_cl9_bd(repo, monkeypatch):
     monkeypatch.setenv("CL9_BD", "/x/fake-bd")
     assert beads.init_cmd()[0] == "/x/fake-bd"
-    _, acts = plan(repo, name="p", type="project")
-    assert any(a.kind == "run" and a.note.startswith("/x/fake-bd init") for a in acts)
+    assert "run /x/fake-bd init" in init(repo)[1]
 
 
 def set_labels(d, text):
@@ -575,57 +550,78 @@ def test_doctor_json(repo):
     r = CliRunner().invoke(main, ["doctor", str(repo), "--json"])
     d = json.loads(r.output)
     assert d["result"] in ("ok", "info", "warn", "error")
-    assert all(set(f) == {"severity", "check", "message", "fix"} for f in d["findings"])
+    assert all(set(f) == {"part", "severity", "text"} for f in d["findings"])
     assert r.exit_code == (1 if d["result"] == "error" else 0)
 
 
-def test_project_argv_wraps_in_direnv_only_with_envrc(tmp_path, monkeypatch):
-    monkeypatch.setattr(env.shutil, "which", lambda name: "/bin/direnv")
-    assert env.project_argv(tmp_path, ["ls", "-l"]) == ["ls", "-l"]
+def test_argv_wraps_in_direnv_only_with_envrc(tmp_path, monkeypatch):
+    argv = Project(tmp_path, start_manifest("none")).environment.argv
+    monkeypatch.setattr(direnv.shutil, "which", lambda name, path=None: "/bin/direnv")
+    assert argv(["ls", "-l"]) == ["ls", "-l"]
     (tmp_path / ".envrc").write_text("")
-    assert env.project_argv(tmp_path, ["ls", "-l"]) == ["direnv", "exec", str(tmp_path), "ls", "-l"]
-    monkeypatch.setattr(env.shutil, "which", lambda name: None)
-    assert env.project_argv(tmp_path, ["ls"]) == ["ls"]
+    assert argv(["ls", "-l"]) == ["direnv", "exec", str(tmp_path), "ls", "-l"]
+    monkeypatch.setattr(direnv.shutil, "which", lambda name, path=None: None)
+    assert argv(["ls"]) == ["ls"]
 
 
-def test_run_exit_code_and_cwd(repo, monkeypatch, capfd):
+def test_run_exit_code_and_cwd(repo, monkeypatch):
     init(repo)
     (repo / "sub").mkdir()
     monkeypatch.chdir(repo / "sub")
     r = CliRunner().invoke(main, ["run", "--", "sh", "-c", "exit 3"])
     assert r.exit_code == 3
     r = CliRunner().invoke(main, ["run", "--", "pwd"])
-    assert r.exit_code == 0 and capfd.readouterr().out.strip() == str(repo.resolve())
+    assert r.exit_code == 0 and r.output.strip() == str(repo.resolve())
 
 
 def test_broadcast_passes_arguments_unchanged(tmp_path, monkeypatch):
     make(tmp_path, "a")
-    calls = []
-
-    class Done:
-        stdout = iter(["hi\n"])
-        wait = lambda self: 0
-
-    monkeypatch.setattr(broadcast, "run_one", lambda argv, root, merge, extra_env: calls.append(argv) or Done())
-    r = CliRunner().invoke(main, ["broadcast", "--yes", "run", "--", "sh", "-c", "echo hi"])
-    assert r.exit_code == 0 and "1 a| hi" in r.output
-    assert calls == [[*env.cl9_bin(), "run", "--", "sh", "-c", "echo hi"]]
+    calls, attach = [], process.attach
+    monkeypatch.setattr(direnv, "attach", lambda argv, cwd, env: calls.append(argv) or attach(argv, cwd, env))
+    r = CliRunner().invoke(main, ["broadcast", "--yes", "run", "--", "sh", "-c", "echo hi; echo there >&2"])
+    assert r.exit_code == 0 and "1 a| hi\n1 a| there\n" in r.output
+    assert calls == [["sh", "-c", "echo hi; echo there >&2"]]
 
 
-def test_command_tree_matches_broadcast_tables():
-    def walk(cmd, path=()):
-        for c in getattr(cmd, "commands", {}).values():
-            yield (*path, c.name), c
-            yield from walk(c, (*path, c.name))
+def commands(group, path=()):
+    for name, c in group.commands.items():
+        yield from commands(c, (*path, name)) if isinstance(c, click.Group) else [((*path, name), c)]
 
-    tree = {p: c for p, c in walk(main)}
-    assert broadcast.READ_ONLY.keys() <= tree.keys() and broadcast.JSON <= tree.keys()
-    for name, c in tree.items():
-        if name == ("broadcast",):  # its own --json aggregates; it is not a broadcastable command
-            continue
-        has_json = any("--json" in o.opts for o in c.params if isinstance(o, click.Option))
-        assert has_json == (name in broadcast.JSON), name
-        assert c.help, name
+
+def test_which_commands_ask_and_which_have_json(tmp_path, isolated):
+    """Tried on a project of an older standard, so that nothing happens but the question."""
+    old = make(tmp_path, "old")
+    f = old / ".cl9/project.toml"
+    f.write_text(f.read_text().replace("standard = 3", "standard = 2"))
+    asks, has_json = set(), set()
+    for path, c in commands(main.commands["broadcast"]):
+        assert c.help, path
+        args = [*path, *("x" for p in c.params if isinstance(p, click.Argument) and p.required)]
+        if "changing command: confirm" in CliRunner().invoke(main, ["broadcast", *args]).output:
+            asks.add(" ".join(path))
+        if "has no --json" not in CliRunner().invoke(main, ["broadcast", "--json", "--yes", *args]).output:
+            has_json.add(" ".join(path))
+    assert asks == {"run", "send", "start", "activate", "deactivate", "msg reply"}
+    assert has_json == {"info", "doctor", "lint", "msg ls", "msg show", "task list", "wiki list", "presentation list"}
+    assert "changing command: confirm" in CliRunner().invoke(main, ["broadcast", "doctor", "--fix"]).output
+    assert "standard = 2" in f.read_text()
+
+
+def test_one_project_failing_is_not_the_end_of_a_broadcast(tmp_path, monkeypatch):
+    a, _ = make(tmp_path, "a"), make(tmp_path, "b")
+    command = claude.ClaudeCode.command
+    monkeypatch.setattr(claude.ClaudeCode, "command", lambda self: 1 / 0 if self.project.path == a else command(self))
+    r = CliRunner().invoke(main, ["broadcast", "--json", "info"])
+    assert r.exit_code == 1 and "Error: ZeroDivisionError" in r.stderr and "1 ok, 1 failed" in r.stderr
+    assert [(e["exit"], bool(e["result"])) for e in json.loads(r.stdout)] == [(1, False), (0, True)]
+
+
+def test_broadcast_refuses_what_it_cannot_do_everywhere(tmp_path):
+    a = make(tmp_path, "a")
+    for args in (["doctor", str(a)], ["1"], ["info", "--nope"], ["nope"], ["msg", "show"]):
+        r = CliRunner().invoke(main, ["broadcast", *args])
+        assert r.exit_code == 2 and "projects:" not in r.output, args
+    assert "Show this project" in CliRunner().invoke(main, ["broadcast", "info", "--help"]).output
 
 
 def test_activate_deactivate_keep_other_labels(repo, monkeypatch):
@@ -685,7 +681,7 @@ def test_old_manifest_without_editor_and_wrap(repo):
     m = Manifest.load(repo)
     assert (m.screen_editor, m.screen_wrap) == ("", [])
     assert not m.problems()
-    assert not [f for f in doctor.run(repo) if "screen" in f.message]
+    assert "screen" not in texts(repo)
     m.save(repo)
     assert Manifest.load(repo).labels == {"team": "x"}
 
@@ -697,30 +693,32 @@ def test_wrong_wrap_type_is_reported_and_never_splatted(repo):
     m = Manifest.load(repo)
     assert m.screen_wrap == []
     assert any("screen.wrap" in x for x in m.problems())
-    assert any("screen.wrap" in x.message for x in doctor.run(repo))
-    assert "c" not in m.launch_argv(repo)
+    assert "screen.wrap" in texts(repo)
+    assert "c" not in Project(repo, m).agent.command()
 
 
 def test_launch_argv_scenarios(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_CLAUDE", "/x/claude")
-    monkeypatch.setattr(env.shutil, "which", lambda name: "/bin/direnv")
+    monkeypatch.setattr(direnv.shutil, "which", lambda name, path=None: "/bin/direnv")
     m = Manifest(name="d", type="research", main=Main(session="abc", resume=["claude", "--resume", "abc", "--model", "S"]),
                  screen_wrap=["caffeinate", "-i"])
-    assert m.launch_argv(tmp_path) == ["caffeinate", "-i", "/x/claude", "--resume", "abc", "--model", "S"]
+    p = Project(tmp_path, m)
+    assert p.agent.command() == ["caffeinate", "-i", "/x/claude", "--resume", "abc", "--model", "S"]
     (tmp_path / ".envrc").write_text("")
-    assert m.launch_argv(tmp_path) == ["caffeinate", "-i", "direnv", "exec", str(tmp_path),
+    assert p.agent.command() == ["caffeinate", "-i", "direnv", "exec", str(tmp_path),
                                        "/x/claude", "--resume", "abc", "--model", "S"]
     m.main.session, m.screen_wrap = "", []
-    assert m.launch_argv(tmp_path) == ["direnv", "exec", str(tmp_path), "/x/claude"]
-    monkeypatch.setattr(env.shutil, "which", lambda name: None)
-    assert m.launch_argv(tmp_path) == ["/x/claude"]
+    assert p.agent.command() == ["direnv", "exec", str(tmp_path), "/x/claude"]
+    monkeypatch.setattr(direnv.shutil, "which", lambda name, path=None: None)
+    assert p.agent.command() == ["/x/claude"]
     monkeypatch.delenv("CL9_CLAUDE")
-    assert m.launch_argv(tmp_path) == ["claude"]
-    assert m.editor_argv(tmp_path) == []
+    assert p.agent.command() == ["claude"]
+    assert p.spec.screen_editor == ""
     m.screen_editor = "nvim ."
-    assert m.editor_argv(tmp_path) == ["sh", "-c", "nvim ."]
-    monkeypatch.setattr(env.shutil, "which", lambda name: "/bin/direnv")
-    assert m.editor_argv(tmp_path) == ["direnv", "exec", str(tmp_path), "sh", "-c", "nvim ."]
+    editor = lambda: p.environment.argv(["sh", "-c", m.screen_editor])  # the same rule for the editor pane, once there is one
+    assert editor() == ["sh", "-c", "nvim ."]
+    monkeypatch.setattr(direnv.shutil, "which", lambda name, path=None: "/bin/direnv")
+    assert editor() == ["direnv", "exec", str(tmp_path), "sh", "-c", "nvim ."]
 
 
 def test_tombstones_in_index(tmp_path):
@@ -736,7 +734,7 @@ def test_tombstones_in_index(tmp_path):
     assert idx.by_uuid(uuid) is None and idx.by_path(a) is None
     assert [e.id for e, _ in projects.registered()] == [2]
     assert projects.parent_entry(Manifest.load(kid), projects.registered())[0] is None
-    assert projects.identity_state(a.resolve(), Manifest.load(a), idx)[0] == "unregistered"
+    assert projects.identity_state(Project.load(a.resolve()), idx)[0] == "unregistered"
     fix(a)  # the returning folder gets a new id; entry 1 stays tombstoned
     idx = index.load()
     assert idx.by_uuid(uuid).id == 3 and idx.projects[0].removed and idx.next_id == 4
@@ -761,7 +759,7 @@ def test_global_doctor(tmp_path):
     assert [e.id for e in index.load().projects if e.removed] == [1, 2]
     r = CliRunner().invoke(main, ["global", "doctor", "--fix", "--yes"])
     assert r.exit_code == 0 and len(list((env.home() / "backups").iterdir())) == 1
-    assert "removed" in CliRunner().invoke(main, ["global", "ls"]).output
+    assert "removed" in CliRunner().invoke(main, ["list", "--all"]).output
     with pytest.raises(click.ClickException, match="unknown project id: 1"):
         broadcast.select([1], None)
     assert [t.id for t in broadcast.select([], None)] == [3, 4]
@@ -798,7 +796,7 @@ def test_hook_writes_master_pid_for_the_master_only(repo):
         assert run_hook(repo, event).returncode == 0
         rec = read_pid(repo)
         assert list(rec) == ["session", "pid", "started", "terminal", "state", "since"]
-        assert rec["started"] == status.started_of(os.getpid())
+        assert rec["started"] == claude.started_of(os.getpid())
         assert rec["session"] == "s1" and rec["state"] == state and rec["terminal"] == "-"
         assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", rec["since"])
         assert rec["pid"] == str(os.getpid())  # $PPID: the process that spawned the hook
@@ -822,7 +820,7 @@ def test_hook_terminal_and_since(repo):
     assert read_pid(repo)["terminal"] == "tmux:%3"  # the pane wins over an inherited Herdr id
     hook(repo, "SessionStart", HC_TERMINAL_ID="t9")
     assert read_pid(repo)["terminal"] == "herdr:t9"
-    pid_file(repo).write_text(f"session=s1\npid={os.getpid()}\nstarted={status.started_of(os.getpid())}\n"
+    pid_file(repo).write_text(f"session=s1\npid={os.getpid()}\nstarted={claude.started_of(os.getpid())}\n"
                               "terminal=-\nstate=idle\nsince=2000-01-01T00:00:00Z\n")
     hook(repo, "Stop")
     assert read_pid(repo)["since"] == "2000-01-01T00:00:00Z"  # same pid, same state: since stays
@@ -838,7 +836,7 @@ def test_hook_second_live_master_leaves_the_file_and_warns(repo):
     init(repo, session="s1")
     sleeper = subprocess.Popen(["sleep", "30"])
     try:
-        write_rec(repo, sleeper.pid, status.started_of(sleeper.pid))
+        write_rec(repo, sleeper.pid, claude.started_of(sleeper.pid))
         before = pid_file(repo).read_text()
         r = hook(repo, "SessionStart")
         assert pid_file(repo).read_text() == before
@@ -856,7 +854,7 @@ def test_hook_second_live_master_leaves_the_file_and_warns(repo):
         hook(repo, "Stop")
         assert pid_file(repo).read_text() == before
         # an ended record does not hold it, even with a live pid and matching start time
-        write_rec(repo, sleeper.pid, status.started_of(sleeper.pid), state="ended")
+        write_rec(repo, sleeper.pid, claude.started_of(sleeper.pid), state="ended")
         hook(repo, "SessionStart")
         assert read_pid(repo)["pid"] == str(os.getpid()) and read_pid(repo)["state"] == "started"
     finally:
@@ -882,7 +880,7 @@ def test_hook_manifest_line_match_tolerates_whitespace(repo):
 
 def test_hook_notification_blocks_only_for_questions(repo):
     init(repo, session="s1")
-    pid_file(repo).write_text(f"session=s1\npid={os.getpid()}\nstarted={status.started_of(os.getpid())}\n"
+    pid_file(repo).write_text(f"session=s1\npid={os.getpid()}\nstarted={claude.started_of(os.getpid())}\n"
                               "terminal=-\nstate=idle\nsince=2000-01-01T00:00:00Z\n")
     before = pid_file(repo).read_text()
     for nt in ("idle_prompt", "auth_success", "agent_needs_input", None):  # no type: nothing changes either
@@ -914,26 +912,26 @@ def test_running_check(repo):
     m, _ = init(repo, session="s1")
     sleeper = subprocess.Popen(["sleep", "30"])
     try:
-        assert status.master_pid(repo, m) is None  # no file
-        started = status.started_of(sleeper.pid)
+        assert Project(repo, m).agent.status() is None  # no file
+        started = claude.started_of(sleeper.pid)
         assert started
         write_rec(repo, sleeper.pid, started)
-        rec = status.master_pid(repo, m)
-        assert rec and (rec.pid, rec.terminal, rec.state, rec.started) == (sleeper.pid, "tmux:%1", "idle", started)
+        rec = Project(repo, m).agent.status()
+        assert rec and (rec.pid, rec.terminal, rec.state) == (sleeper.pid, "tmux:%1", "idle")
         write_rec(repo, sleeper.pid, "Thu Jan  1 00:00:00 2000")
-        assert status.master_pid(repo, m) is None  # alive, other start time: pid reuse, even by the same program
+        assert Project(repo, m).agent.status() is None  # alive, other start time: pid reuse, even by the same program
         write_rec(repo, sleeper.pid, started, state="ended")
-        assert status.master_pid(repo, m) is None  # session left inside a live process
+        assert Project(repo, m).agent.status() is None  # session left inside a live process
         write_rec(repo, sleeper.pid, started, session="other")
-        assert status.master_pid(repo, m) is None  # the file names another session
+        assert Project(repo, m).agent.status() is None  # the file names another session
         write_rec(repo, sleeper.pid, started)
         sleeper.kill()
         sleeper.wait()
-        assert status.master_pid(repo, m) is None  # dead
+        assert Project(repo, m).agent.status() is None  # dead
     finally:
         sleeper.kill()
     pid_file(repo).write_text("garbage")
-    assert status.read_master_pid(repo) is None
+    assert claude.read_master_pid(repo) is None
 
 
 def test_running_check_unreadable_start_time_counts_as_running(repo, monkeypatch):
@@ -941,11 +939,11 @@ def test_running_check_unreadable_start_time_counts_as_running(repo, monkeypatch
     sleeper = subprocess.Popen(["sleep", "30"])
     try:
         write_rec(repo, sleeper.pid, "Thu Jan  1 00:00:00 2000")
-        monkeypatch.setattr(status, "started_of", lambda pid: "")
-        assert status.master_pid(repo, m) is not None
+        monkeypatch.setattr(claude, "started_of", lambda pid: "")
+        assert Project(repo, m).agent.status() is not None
         with monkeypatch.context() as mp:
-            mp.setattr(status.os, "kill", lambda pid, sig: (_ for _ in ()).throw(PermissionError()))
-            assert status.master_pid(repo, m) is not None  # EPERM: alive
+            mp.setattr(claude.os, "kill", lambda pid, sig: (_ for _ in ()).throw(PermissionError()))
+            assert Project(repo, m).agent.status() is not None  # EPERM: alive
     finally:
         sleeper.kill()
         sleeper.wait()
@@ -975,8 +973,8 @@ def test_info_master_state(repo, monkeypatch):
 def test_status_command_refuses_unsafe_root(tmp_path):
     bad = tmp_path / "a$b"
     bad.mkdir()
-    with pytest.raises(status.SettingsError):
-        status.command(bad)
+    with pytest.raises(claude.SettingsError):
+        claude.command(bad)
 
 
 def start_manifest(manager):
@@ -984,61 +982,62 @@ def start_manifest(manager):
                     main=Main(session="S", resume=["claude", "--resume", "S"]))
 
 
-def test_screen_adapter_selection():
-    from cl9 import screen
-    assert isinstance(screen.adapter(start_manifest("tmux")), screen.Tmux)
-    assert isinstance(screen.adapter(start_manifest("herdr")), screen.Herdr)
-    assert screen.adapter(start_manifest("none")) is None
-    assert screen.adapter(start_manifest("bogus")) is None
+def test_screen_adapter_selection(tmp_path):
+    screen = lambda manager: Project(tmp_path, start_manifest(manager)).screen
+    assert isinstance(screen("tmux"), tmux.Tmux)
+    assert isinstance(screen("herdr"), herdr.Herdr)
+    for manager in ("none", "bogus"):
+        with pytest.raises(ScreenError, match="no screen manager configured"):
+            screen(manager).run(["x"])
 
 
 def test_tmux_argv(tmp_path, monkeypatch):
-    from cl9 import screen
-    m = start_manifest("tmux")
+    p = Project(tmp_path, start_manifest("tmux"))
     monkeypatch.setenv("CL9_TMUX", "sock")
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
-    t = screen.Tmux()
-    assert t.start_argv(m, tmp_path) == ["tmux", "-f", "/dev/null", "-L", "sock", "new-session", "-d", "-s", "cl9-7", "-c", str(tmp_path),
+    t = tmux.Tmux(p)
+    assert t._run_argv(p.agent.command()) == ["tmux", "-f", "/dev/null", "-L", "sock", "new-session", "-d", "-s", "cl9-7", "-c", str(tmp_path),
                                          "--", "/x/fake", "--resume", "S"]
     assert not hasattr(t, "running")
     pre = ["tmux", "-f", "/dev/null", "-L", "sock"]
-    assert t.send_argvs("%3") == [
+    assert t._send_argvs("%3") == [
         [*pre, "load-buffer", "-b", f"cl9-send-{os.getpid()}", "-"], [*pre, "paste-buffer", "-b", f"cl9-send-{os.getpid()}", "-p", "-d", "-t", "%3"],
         [*pre, "send-keys", "-t", "%3", "Enter"]]
-    assert t.send_argvs("%4")[0][-2] == f"cl9-send-{os.getpid()}"  # per sending process, whatever the pane
+    assert t._send_argvs("%4")[0][-2] == f"cl9-send-{os.getpid()}"  # per sending process, whatever the pane
     monkeypatch.delenv("CL9_TMUX")
-    assert screen.Tmux.argv("ls") == ["tmux", "-f", "/dev/null", "ls"]  # unset: the default server
+    assert tmux.Tmux._argv("ls") == ["tmux", "-f", "/dev/null", "ls"]  # unset: the default server
     monkeypatch.delenv("CL9_TMUX_CONF")
-    assert screen.Tmux.argv("ls") == ["tmux", "ls"]
+    assert tmux.Tmux._argv("ls") == ["tmux", "ls"]
 
 
 def test_herdr_argv(tmp_path, monkeypatch):
-    from cl9 import screen
     m = start_manifest("herdr")
+    p = Project(tmp_path, m)
+    launch = p.agent.command
     monkeypatch.setenv("CL9_HC", "/x/hc")
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
-    h = screen.Herdr()
-    assert h.start_argv(m, tmp_path) == ["/x/hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name",
+    h = herdr.Herdr(p)
+    assert h._run_argv(launch()) == ["/x/hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name",
                                          "cl9-7", "--cwd", str(tmp_path), "--label", "cl9.project=U-1", "--label",
                                          "herdr.space=p", "--label", "herdr.tab=p-master", "--",
                                          "/x/fake", "--resume", "S"]
-    assert h.start_argv(m, tmp_path, ["/x/fake", "--session-id", "N"])[-3:] == ["/x/fake", "--session-id", "N"]
+    assert h._run_argv(["/x/fake", "--session-id", "N"])[-3:] == ["/x/fake", "--session-id", "N"]
     m.screen_space = "work"
-    assert h.start_argv(m, tmp_path)[12:16] == ["--label", "herdr.space=work", "--label", "herdr.tab=work-master"]
+    assert h._run_argv(launch())[12:16] == ["--label", "herdr.space=work", "--label", "herdr.tab=work-master"]
     m.screen_space, m.name = "", "HeinrichHartmann.com"
-    assert h.start_argv(m, tmp_path)[12:16] == ["--label", "herdr.space=heinrichhartmann-com", "--label",
+    assert h._run_argv(launch())[12:16] == ["--label", "herdr.space=heinrichhartmann-com", "--label",
                                                 "herdr.tab=heinrichhartmann-com-master"]
     assert not hasattr(h, "running")
-    assert h.send_argv("t9", "a\nb") == ["/x/hc", "send", "t9", "a\nb"]
+    assert h._send_argv("t9", "a\nb") == ["/x/hc", "send", "t9", "a\nb"]
 
 
-def test_terminal_adapter_selection():
-    from cl9 import screen
-    t, ident = screen.for_terminal("tmux:%3")
-    assert isinstance(t, screen.Tmux) and ident == "%3"
-    h, ident = screen.for_terminal("herdr:t9")
-    assert isinstance(h, screen.Herdr) and ident == "t9"
-    assert screen.for_terminal("-") is None and screen.for_terminal("zellij:1") is None and screen.for_terminal("tmux:") is None
+def test_terminal_adapter_selection(tmp_path):
+    p = Project(tmp_path, start_manifest("none"))
+    t, ident = p.screen_at("tmux:%3")
+    assert isinstance(t, tmux.Tmux) and ident == "%3"
+    h, ident = p.screen_at("herdr:t9")
+    assert isinstance(h, herdr.Herdr) and ident == "t9"
+    assert p.screen_at("-") is None and p.screen_at("zellij:1") is None and p.screen_at("tmux:") is None
 
 
 def test_msg_ids_and_header_roundtrip(tmp_path, monkeypatch):
@@ -1058,13 +1057,6 @@ def test_msg_ids_and_header_roundtrip(tmp_path, monkeypatch):
     assert msgs.read(tmp_path / "none") is None
 
 
-def test_broadcast_tables_by_tuple():
-    assert broadcast.table_key(["msg", "ls"]) == ("msg", "ls") and broadcast.table_key(["msg", "reply", "x"]) == ("msg",)
-    assert broadcast.read_only(["info"]) and broadcast.read_only(["msg", "show", "x"])
-    assert not broadcast.read_only(["doctor", "--fix"]) and not broadcast.read_only(["msg", "reply", "x"])
-    assert not broadcast.read_only(["send", "hi"])
-
-
 class FakeScreen:
     def __init__(self):
         self.sent, self.fail = [], None
@@ -1076,13 +1068,12 @@ class FakeScreen:
 
 
 def test_send_guard_clause_and_files(repo, monkeypatch):
-    from cl9 import screen
     init(repo, name="demo", type="research", session="S", screen_manager="tmux")
     monkeypatch.chdir(repo)
     monkeypatch.setenv("CL9_MSG_ID", "m1")
     fake = FakeScreen()
     live = subprocess.Popen(["sleep", "30"])
-    monkeypatch.setattr(screen, "for_terminal", lambda t: (fake, "%1") if t.startswith("tmux:") else None)
+    monkeypatch.setattr(Project, "screen_at", lambda self, t: (fake, "%1") if t.startswith("tmux:") else None)
 
     def record(state, terminal="tmux:%1"):
         pid_file(repo).write_text(f"session=S\npid={live.pid}\nterminal={terminal}\nstate={state}\nsince=x\n")
@@ -1109,9 +1100,9 @@ def test_send_guard_clause_and_files(repo, monkeypatch):
         r = run("send", "--force", "again")
         assert r.exit_code != 0 and "already sent" in r.output and len(fake.sent) == n
         monkeypatch.setenv("CL9_MSG_ID", "m2")
-        fake.fail = screen.ScreenError("step 1", reached=False)
+        fake.fail = ScreenError("step 1", reached=False)
         assert run("send", "--force", "x").exit_code != 0 and not (repo / ".cl9/msgs/m2.sent").exists()
-        fake.fail = screen.ScreenError("step 3", reached=True)
+        fake.fail = ScreenError("step 3", reached=True)
         r = run("send", "--force", "x")
         assert r.exit_code != 0 and "delivery uncertain" in r.output and (repo / ".cl9/msgs/m2.sent").exists()
         assert run("msg", "reply", "nope").exit_code != 0 and run("msg", "reply", "../x").exit_code != 0
@@ -1126,7 +1117,6 @@ def test_send_guard_clause_and_files(repo, monkeypatch):
 
 
 def test_nested_git_repo_is_not_dirt(repo):
-    from cl9.gitstate import GitState
     init(repo)
     commit_all(repo)
     (repo / "vendor").mkdir()
@@ -1136,14 +1126,13 @@ def test_nested_git_repo_is_not_dirt(repo):
     nested.mkdir()
     subprocess.run(["git", "init", "-q", str(nested)], check=True)
     (nested / "f.txt").write_text("x\n")
-    assert GitState.read(repo).dirty == 0
-    assert not any("uncommitted" in f.message for f in doctor.check_git(repo, Manifest.load(repo), GitState.read(repo)))
+    assert Project.load(repo).storage.changes() == []
+    assert "uncommitted" not in texts(repo, "storage")
     (repo / "stray.txt").write_text("x\n")  # ordinary untracked file still counts
-    assert GitState.read(repo).dirty == 1
+    assert Project.load(repo).storage.changes() == ["stray.txt"]
 
 
 def test_nested_git_dir_file_and_odd_names(repo):
-    from cl9.gitstate import GitState
     init(repo)
     commit_all(repo)
     (repo / "vendor").mkdir()
@@ -1156,7 +1145,7 @@ def test_nested_git_dir_file_and_odd_names(repo):
     wt = repo / "wt"
     subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "--detach", str(wt)], check=True)
     assert (wt / ".git").is_file()
-    assert GitState.dirt(repo) == []
+    assert Project.load(repo).storage.changes() == []
     (repo / "a.txt").write_text("x\n")
     (repo / "b.txt").write_text("x\n")
-    assert len(GitState.dirt(repo)) == 2
+    assert Project.load(repo).storage.changes() == ["a.txt", "b.txt"]
