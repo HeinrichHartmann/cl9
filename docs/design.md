@@ -53,7 +53,7 @@ not install per-harness settings, hooks or rules.
 ## 4. Tasks (ADR 0002)
 
 ### 4.1 Decision
-Tasks use **beads exclusively** for now (`manifest: tasks.provider = "beads"`). No TODO files, no
+Tasks use **beads** by default (`tasks.provider = "beads"`), or a Todoist project (ADR 0014); this section is about beads. No TODO files, no
 second tracker. Other providers stay possible through the manifest field, not built.
 
 ### 4.2 Responsibilities

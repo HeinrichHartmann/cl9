@@ -3,6 +3,7 @@
 Sources of truth and what a change re-reads:
 - tasks: content of the Dolt manifest under `.beads/embeddeddolt/` (changes on every bd write, never on a
   read; `last-touched` does neither) -> one `bd list` (+ `bd ready`)
+  or, in Todoist: asked every TODOIST_POLL seconds while a browser is connected
 - wiki:  mtimes of `wiki/**/*.md` -> only changed pages are re-parsed; index/backlinks rebuilt in memory
 - slides: mtimes of `slides/*/slides.md` -> only changed decks are re-read
 Nothing is persisted.
@@ -18,11 +19,12 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from cl9 import projects, status, ui
+from cl9 import projects, status, todoist, ui
 from cl9.manifest import Manifest, ManifestError
 
 Snapshot = dict[str, float]
-BD_RETRY = 10.0  # seconds until a failed bd call is tried again
+BD_RETRY = 10.0  # seconds until a failed bd or td call is tried again
+TODOIST_POLL = 20.0
 
 
 def _mtime(p: Path) -> float:
@@ -62,9 +64,10 @@ def diff(old: Snapshot, new: Snapshot) -> tuple[list[str], list[str]]:
 
 
 class Live:
-    def __init__(self, root: Path, tasks_enabled: bool = True):
+    def __init__(self, root: Path, provider: str = "beads", tasks_project: str = ""):
         self.root = root
-        self.tasks_enabled = tasks_enabled  # False for tasks provider `none`: no bd calls at all
+        self.provider = provider  # of the tasks; `none`: no bd or td calls at all
+        self.tasks_project = tasks_project  # Todoist project id
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.clients: list[queue.Queue[str | None]] = []  # None: closed
@@ -82,15 +85,26 @@ class Live:
 
     # -- data ----------------------------------------------------------------------------------
     def tasks(self) -> dict:
-        if not self.tasks_enabled:
+        if self.provider == "none":
             return {"state": "none", "hint": "This project has no task provider.", "issues": []}
         with self.lock:
             return self._tasks or self._load_tasks()
 
+    def comments(self, tid: str) -> list:
+        if self.provider == "beads":
+            return ui.comments(self.root, tid)
+        if all(i["id"] != tid for i in self.tasks()["issues"]):  # td would answer for any task of the account
+            raise KeyError(tid)
+        return todoist.comments(tid)
+
+    def _signature(self) -> bytes:
+        """Changes when the tasks should be read again."""
+        return str(time.monotonic() // TODOIST_POLL).encode() if self.provider == "todoist" else beads_signature(self.root)
+
     def _load_tasks(self) -> dict:
-        """Run bd. On failure keep the last good list and let the watcher try again later."""
-        sig = beads_signature(self.root)  # before reading, so a write in between is seen by the next poll
-        t = ui.tasks(self.root)
+        """Run bd or td. On failure keep the last good list and let the watcher try again later."""
+        sig = self._signature()  # before reading, so a write in between is seen by the next poll
+        t = ui.todoist_tasks(self.tasks_project) if self.provider == "todoist" else ui.tasks(self.root)
         ok = t["state"] == "ok"
         self._beads, self._retry = (sig, 0.0) if ok else (None, time.monotonic() + BD_RETRY)
         if ok or self._tasks is None:
@@ -127,9 +141,10 @@ class Live:
         """Check all sources once; re-read what changed; return the events to push."""
         events: list[dict] = []
         # nobody connected: no bd; a returning browser gets the change with the next poll
-        if self.clients and self._tasks and time.monotonic() >= self._retry and beads_signature(self.root) != self._beads:
+        if self.clients and self._tasks and time.monotonic() >= self._retry and self._signature() != self._beads:
+            old = self._tasks
             self._load_tasks()
-            if self._beads is not None:
+            if self._beads is not None and (self.provider == "beads" or self._tasks != old):
                 events.append({"type": "tasks", "data": self._tasks})
         snap = wiki_snapshot(self.root)
         changed, removed = diff(self._wiki_snap, snap)
@@ -190,7 +205,7 @@ def sse(event: dict) -> str:
 class Hub:
     """All projects one server shows (one for `cl9 ui`, the index for `cl9 global ui`).
 
-    `load` returns the current projects ({id, name, path, tasks_provider}); it is asked on every request, so
+    `load` returns the current projects ({id, name, path, tasks_provider, tasks_project}); it is asked on every request, so
     added, moved and removed projects are followed. A project's Live (file reads, bd, a watcher thread) is
     created only when a client first asks for it."""
 
@@ -208,11 +223,11 @@ class Hub:
                 threading.Thread(target=lv.run, daemon=True).start()
             return lv
 
-    def _sync(self, projects: list[dict]) -> dict[str, tuple[Path, bool]]:
+    def _sync(self, projects: list[dict]) -> dict[str, tuple[Path, str, str]]:
         """Close opened projects whose index entry is gone or changed; return what each project should be."""
-        want = {str(p["id"]): (Path(p["path"]), p["tasks_provider"] != "none") for p in projects}
+        want = {str(p["id"]): (Path(p["path"]), p["tasks_provider"], p.get("tasks_project", "")) for p in projects}
         for pid, lv in list(self._live.items()):
-            if want.get(pid) != (lv.root, lv.tasks_enabled):
+            if want.get(pid) != (lv.root, lv.provider, lv.tasks_project):
                 self._live.pop(pid).close()
         return want
 
@@ -246,5 +261,5 @@ def master_state(root: Path) -> str | None:
 def index_projects() -> list[dict]:
     """Live index entries with their manifests; a broken manifest still shows (by folder name)."""
     return [{"id": e.id, "name": (m.name if m else "") or Path(e.path).name, "path": e.path,
-             "tasks_provider": m.tasks_provider if m else "none"}
+             "tasks_provider": m.tasks_provider if m else "none", "tasks_project": m.tasks_project if m else ""}
             for e, m in projects.registered() if Path(e.path).is_dir()]

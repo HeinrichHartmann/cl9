@@ -20,7 +20,7 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 4. Read `wiki/index.md`.
 
 ## Where things go
-- Tasks: beads (`bd create`, `bd ready`, `bd close`). Not TODO files.
+- Tasks: beads (`bd create`, `bd ready`, `bd close`) or a Todoist project (`td`), as `.cl9/AGENTS.md` says. Not TODO files.
 - Lasting knowledge: `wiki/`. Pages are `<topic>.md` or `<topic>.d/<id>/<id>.md` with a YAML header
   (`type`, `id`, `title`, `updated`, `sources`), see `wiki/schemas/page.schema.json`. Commit wiki changes.
 - Website: with `pages = true` under `[storage]`, `site/` is published to GitHub Pages as committed (public, also for a private repo). Build locally, commit the result; `.github/workflows/cl9-pages.yml` belongs to cl9 (`cl9 doctor --fix`).
@@ -34,7 +34,7 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 - Siblings and unrelated projects: do not touch.
 
 ## Commands
-- `cl9 init PATH -t TYPE [--parent P] [--storage git|github|none]`: create what is missing and register the project (`github`: also a private GitHub repo as origin; visibility and Pages are set under `[storage]` in the manifest and applied by `cl9 doctor --fix`); refuses on an existing cl9 project (use `cl9 doctor --fix`). Use `--dry-run` first.
+- `cl9 init PATH -t TYPE [--parent P] [--tasks beads|todoist|none] [--storage git|github|none]`: create what is missing and register the project (`github`: also a private GitHub repo as origin; visibility and Pages are set under `[storage]` in the manifest and applied by `cl9 doctor --fix`); refuses on an existing cl9 project (use `cl9 doctor --fix`). Use `--dry-run` first.
 - `cl9 doctor [PATH] [--fix [--yes]]` (alias `lint`): compliance report; `-v` shows passing checks; `--fix` registers, migrates and repairs.
 - `cl9 info [--json]`: this project (id, name, type, labels, standard, path, master state (`master idle|working|blocked|stopped|-`, from `.cl9/master.pid` written by the status hook); `--json` adds `master` {session, state, since, pid, terminal} and `screen`: manager, space, editor, wrap and the master's `launch` argv). `[screen]` in the manifest replaces spaces.toml.
 - `cl9 run -- CMD`: run CMD in this project's folder and environment.
@@ -46,5 +46,5 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 - `cl9 global doctor [--fix --yes]`: index health; `--fix --yes` tombstones entries whose folder or manifest is gone (index backed up first).
 
 ## Before you finish
-Run `cl9 doctor` again, close or update beads tasks, and commit wiki changes. Do not push, post or send
+Run `cl9 doctor` again, close or update tasks, and commit wiki changes. Do not push, post or send
 anything without the owner's go.

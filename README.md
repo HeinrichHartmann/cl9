@@ -14,7 +14,7 @@ v1 (the session manager) lives on the `v1` branch.
 |---|---|
 | Manifest: name, type, advisory parent, master session, screen manager, tools, tasks | `.cl9/project.toml` (local state in `.cl9/local/`, gitignored) |
 | Day-one brief for the master agent | `AGENTS.md`, with `CLAUDE.md` → `AGENTS.md` |
-| Tasks | beads (`.beads/`, `bd` on PATH) |
+| Tasks | beads (`.beads/`, `bd` on PATH), or a Todoist project (`td` on PATH and logged in) |
 | Knowledge | `wiki/index.md`, `wiki/schemas/page.schema.json`, markdown pages with front matter |
 | Website | with `[storage] pages = true`: `site/`, published to GitHub Pages by `.github/workflows/cl9-pages.yml` (managed by `cl9 doctor --fix`) |
 | Git | observed: upstream sync, uncommitted changes, wiki committed |
@@ -22,7 +22,7 @@ v1 (the session manager) lives on the `v1` branch.
 ## Commands
 
 ```bash
-cl9 init [PATH] -t <type> [--parent P] [--tasks-provider beads|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
+cl9 init [PATH] -t <type> [--parent P] [--tasks beads|todoist|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix [--yes]]              # compliance check (alias: cl9 lint); --fix registers, migrates, repairs
 cl9 info [--json]                                              # this project: id, name, type, labels, standard, path, master state

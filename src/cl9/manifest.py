@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 import tomllib
 from dataclasses import dataclass, field
@@ -15,7 +16,7 @@ LOCAL_DIR = Path(".cl9") / "local"
 TYPES = ("development", "project", "domain", "operations", "research", "publishing")
 HARNESSES = ("claude", "opencode")
 SCREEN_MANAGERS = ("herdr", "tmux", "none")
-TASK_PROVIDERS = ("beads", "none")
+TASK_PROVIDERS = ("beads", "todoist", "none")
 STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
 STANDARD = 3  # bump only together with a migration (ADR 0004)
@@ -49,6 +50,7 @@ class Manifest:
     screen_wrap_bad: bool = False  # `screen.wrap` was not an array of strings; reported by `problems`
     tools: list[str] = field(default_factory=list)
     tasks_provider: str = "beads"
+    tasks_project: str = ""  # id of the Todoist project; empty until cl9 created it
     storage: str = "git"
     visibility: str = ""  # GitHub; empty: not declared, left as it is
     pages: bool | None = None  # GitHub Pages; None: not declared, left as it is
@@ -95,6 +97,7 @@ class Manifest:
             screen_wrap_bad=not wrap_ok,
             tools=list(data.get("tools", {}).get("cli", [])),
             tasks_provider=data.get("tasks", {}).get("provider", "beads"),
+            tasks_project=data.get("tasks", {}).get("project", ""),
             storage=data.get("storage", {}).get("provider", ""),
             visibility=data.get("storage", {}).get("visibility", ""),
             pages=data.get("storage", {}).get("pages"),
@@ -122,6 +125,8 @@ class Manifest:
             out.append("`screen.wrap` must be an array of strings")
         if self.tasks_provider not in TASK_PROVIDERS:
             out.append(f"`tasks.provider` must be one of {', '.join(TASK_PROVIDERS)}")
+        if not re.fullmatch(r"[A-Za-z0-9]*", str(self.tasks_project)):
+            out.append("`tasks.project` must be a Todoist project id (the last part of its URL, after the last dash)")
         if self.standard >= 3 and self.storage not in STORAGE_PROVIDERS:
             out.append(f"`storage.provider` must be one of {', '.join(STORAGE_PROVIDERS)}")
         if self.visibility not in ("", *VISIBILITIES):
@@ -184,7 +189,8 @@ class Manifest:
             f"\n[tools]\n"
             f"cli = {arr(self.tools)}              # must be on PATH inside the harness/sandbox\n"
             f"\n[tasks]\n"
-            f"provider = {q(self.tasks_provider)}\n"
+            f"provider = {q(self.tasks_provider)}         # {' | '.join(TASK_PROVIDERS)}\n"
+            + (f"project = {q(self.tasks_project)}      # id of the Todoist project\n" if self.tasks_project else "") +
             f"\n[storage]\n"
             f"provider = {q(self.storage)}         # {' | '.join(STORAGE_PROVIDERS)}\n"
             + (f"visibility = {q(self.visibility)}      # {' | '.join(VISIBILITIES)}; applied by `cl9 doctor --fix`\n" if self.visibility else "")

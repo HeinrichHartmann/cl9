@@ -43,7 +43,7 @@ const sections = computed(() => [['Description', i.value.description], ['Design'
       <h4>{{ name }}</h4>
       <a v-for="d in xs" :key="d.id" class="dep" :class="'st-' + d.status" :href="hp('tasks/') + encodeURIComponent(d.id)">{{ d.id }} · {{ d.title }}</a>
     </template>
-    <template v-if="needsComments">
+    <template v-if="needsComments && !(i.comments_unknown && !comments?.error && !comments?.length)">
       <h4>Comments</h4>
       <div v-if="!comments" class="loading">loading comments…</div>
       <div v-else-if="comments.error" class="loading">Could not load the comments: {{ comments.error }}</div>
