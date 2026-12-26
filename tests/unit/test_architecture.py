@@ -31,6 +31,10 @@ PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "pr
 TOOLS = {"bd", "gh", "td", "hc", "tmux_server", "tmux_conf", "claude_cmd"}  # cl9.env: how to call each tool
 
 
+# Who else may start a process, because running a command is what it is for.
+RUNNERS = {"cli.py": "`cl9 run -- CMD` runs the user's command", "broadcast.py": "runs cl9 itself in each project"}
+
+
 # ---- reading the source -------------------------------------------------------------------------
 
 def name_of(p: Path) -> str:
@@ -108,6 +112,16 @@ def tool_uses(tree: ast.Module) -> list[int]:
            and isinstance(n.value, ast.Name) and n.value.id == "env"]
     out += [n.lineno for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[-1] == "env"
             and {a.name for a in n.names} & TOOLS]
+    return sorted(out)
+
+
+def process_starts(tree: ast.Module) -> list[int]:
+    """Lines that can start a process: any use of `subprocess`, and the functions of `os` that do."""
+    out = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import) and any(a.name.split(".")[0] in ("subprocess", "pty") for a in n.names) or isinstance(n, ast.ImportFrom) and not n.level and (n.module or "").split(".")[0] in ("subprocess", "pty") or isinstance(n, ast.Attribute) and names([n.value]) & {"os", "asyncio"} \
+                and n.attr.startswith(("exec", "spawn", "posix_spawn", "popen", "system", "fork", "create_subprocess")):
+            out.append(n.lineno)
     return sorted(out)
 
 
@@ -196,6 +210,12 @@ def test_tools_are_called_only_by_their_provider():
     assert not report(found), f"knows a tool:\n{report(found)}"
 
 
+def test_only_providers_start_processes():
+    """git too: it is the storage provider's tool. Everyone else asks a part of the project."""
+    found = {f: process_starts(t) for f, t in sources().items() if not is_provider(f) and f not in RUNNERS}
+    assert not report(found), f"starts a process:\n{report(found)}"
+
+
 def test_providers_are_reached_only_through_project():
     provider_files()
     found = {f: sorted(i for i in imports(f, t) if i.split(".")[0] == "providers")
@@ -242,6 +262,12 @@ def test_provider_choices_are_seen(code):
                                   'run(["git", "x"]).returncode == 0'])
 def test_harmless_code_is_not(code):
     assert not provider_choices(ast.parse(code))
+
+
+def test_process_starts_are_seen():
+    for code in ("import subprocess", "from subprocess import run", "os.execvp('x', [])", "os.system('x')"):
+        assert process_starts(ast.parse(code)), code
+    assert not process_starts(ast.parse("import os\nos.environ.get('x')\nos.replace(a, b)"))
 
 
 def test_imports_are_seen():
