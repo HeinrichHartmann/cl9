@@ -92,9 +92,14 @@ A pane closed by hand is drift and comes back. To keep it closed, change the spe
 - Losing `state.toml` is repairable: uuid and id come from the index by path, the rest by adopting.
 
 ### 7. Commands
-- `cl9 suspend` / `cl9 resume`: set `master.enabled` and reconcile the master at once.
+Each changes the spec and reconciles the master at once, so spec and status never part ways:
+- `cl9 start`: the project is active and its master enabled; opens the screen in its space and resumes the
+  recorded session (or starts a fresh one). Already running: only the spec is set.
+- `cl9 suspend`: the master is not enabled; closes the screen, the conversation is kept. Refused while the
+  agent is working or blocked, and then the spec is not changed either.
 - `cl9 adopt master SESSION | tasks ID`: record an existing thing in the state.
-- `start`, `activate` and `deactivate` go away. After a reboot: `doctor --fix --yes` over all projects.
+- `activate` and `deactivate` go away: they changed the label and nothing else.
+- After a reboot: `doctor --fix --yes` over all projects. Not `start`: it would wake the suspended ones too.
 
 ## Consequences
 + One model for panes, repositories, Pages and tasks. A new resource needs a spec field, a way to read
