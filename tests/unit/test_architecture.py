@@ -192,6 +192,69 @@ def test_a_difference_is_only_words():
     assert not report(left), f"still plans:\n{report(left)}"
 
 
+def writes_in_diff(trees: dict[str, ast.Module]) -> dict[str, list[str]]:
+    """What a provider's `diff` reaches in providers/ through `self`, `super()` and plain functions, and what of it writes.
+    Commands are only text here: that those only read is tested in tests/e2e/test_mutations.py."""
+    known: dict[str, list[ast.AST]] = {}
+    for t in trees.values():
+        for n in ast.walk(t):
+            if isinstance(n, ast.FunctionDef):
+                known.setdefault(n.name, []).append(n)
+
+    def used(f: ast.AST) -> set[str]:
+        out = set()
+        for n in ast.walk(f):
+            if isinstance(n, ast.Name):
+                out.add(n.id)
+            elif isinstance(n, ast.Attribute) and ast.unparse(n.value) in ("self", "super()"):
+                out.add(n.attr)
+        return out
+
+    def writes(f: ast.AST) -> list[int]:
+        found = []
+        for n in ast.walk(f):
+            if isinstance(n, ast.Call):
+                name = n.func.attr if isinstance(n.func, ast.Attribute) else n.func.id if isinstance(n.func, ast.Name) else ""
+                mode = [a.value for a in [*n.args, *(k.value for k in n.keywords if k.arg == "mode")] if isinstance(a, ast.Constant)]
+                if name in WRITES or name == "open" and any(isinstance(m, str) and set(m) <= set("rwaxbt+") and set(m) & set("wax+") for m in mode):
+                    found.append(n.lineno)
+        return found
+
+    out: dict[str, list[str]] = {}
+    for file, t in trees.items():
+        for c in classes(t).values():
+            todo, seen = [n for n in c.body if isinstance(n, ast.FunctionDef) and n.name == "diff"], []
+            while todo:
+                f = todo.pop()
+                if f not in seen:
+                    seen.append(f)
+                    todo += [g for name in used(f) - {"diff"} for g in known.get(name, [])]
+            if lines := sorted({f"{f.name}:{ln}" for f in seen for ln in writes(f)}):
+                out[f"{file} {c.name}"] = lines
+    return out
+
+
+WRITES = {"write_text", "write_bytes", "mkdir", "makedirs", "touch", "unlink", "rmdir", "rmtree", "rename", "symlink_to", "chmod",
+          "copytree", "copyfile", "copy2", "move", "save", "fix"}
+
+
+def test_diff_changes_nothing():
+    left = writes_in_diff(provider_files())
+    assert not left, "diff writes, function:line\n" + "\n".join(f"  {k}: {', '.join(v)}" for k, v in left.items())
+
+
+@pytest.mark.parametrize(("code", "writes"), [
+    ("class P:\n def diff(self): (self.project.path / 'x').write_text('')", True),
+    ("class P:\n def diff(self): return self._look()\n def _look(self): make()\ndef make(): p.mkdir()", True),
+    ("class P:\n def diff(self): self.fix()\n def fix(self): pass", True),
+    ("class P:\n def diff(self): self.project.save()", True),
+    ("class P:\n def diff(self): open(p, 'w')", True),
+    ("class P:\n def diff(self): return open(p).read().replace('a', 'b')\n def fix(self): p.mkdir()", False),
+])
+def test_writes_in_diff_are_seen(code, writes):
+    assert bool(writes_in_diff({"p.py": ast.parse(code)})) is writes
+
+
 @pytest.mark.parametrize("part", PARTS)
 def test_each_part_is_an_interface(part):
     found = classes(tree_of("parts.py"))
