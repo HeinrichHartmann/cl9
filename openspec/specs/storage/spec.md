@@ -10,7 +10,8 @@ manifest, and what cl9 does on GitHub on the project's behalf.
 ### Requirement: Storage is chosen per project
 `cl9 init` SHALL accept `--storage` (`git`, `github` or `none`, default `git`) and record it as
 `[storage] provider`. For `git` and `github` it SHALL create a git repository when the folder is in
-none. For `none` cl9 SHALL create no repository and report nothing about a missing one.
+none. `none` is a plain folder: cl9 SHALL create no repository, report nothing about a missing one, and not
+start `git` unless a repository is around the folder.
 
 #### Scenario: Default
 - **WHEN** `cl9 init` runs in an empty folder without `--storage`
@@ -21,7 +22,7 @@ none. For `none` cl9 SHALL create no repository and report nothing about a missi
 - **THEN** there is no git repository and `cl9 doctor` does not ask for one
 
 ### Requirement: A github project is on GitHub
-For a project with provider `github` and no `origin`, `cl9 init` and `cl9 doctor --fix --yes` SHALL
+For a project with provider `github` and no `origin`, `cl9 init` and `cl9 doctor --fix` SHALL
 create a GitHub repository named like the folder, as `origin`, and push the current branch if it has
 commits. It SHALL be private unless the manifest says `public`. An `origin` whose repository is empty
 SHALL be pushed to; cl9 MUST NOT push to one that has content.
@@ -31,7 +32,7 @@ SHALL be pushed to; cl9 MUST NOT push to one that has content.
 - **THEN** a private repository exists, is `origin`, and has the project's commits
 
 #### Scenario: Declared later
-- **WHEN** a local project's provider is changed to `github` and `cl9 doctor --fix --yes` runs
+- **WHEN** a local project's provider is changed to `github` and `cl9 doctor --fix` runs
 - **THEN** the project is on GitHub as a private repository
 
 #### Scenario: Name taken
@@ -40,29 +41,29 @@ SHALL be pushed to; cl9 MUST NOT push to one that has content.
 
 ### Requirement: Visibility and Pages are declared in the manifest
 `[storage] visibility` (`private` or `public`) and `pages` (true or false) SHALL be applied by
-`cl9 doctor --fix --yes`; `cl9 doctor` SHALL report a difference. `cl9 init --storage github` records
+`cl9 doctor --fix`; `cl9 doctor` SHALL report a difference. `cl9 init --storage github` records
 `private` and `false`. A setting that is not declared MUST be left as it is on GitHub.
 
 #### Scenario: Made public
-- **WHEN** the manifest is changed to `visibility = "public"` and `cl9 doctor --fix --yes` runs
-- **THEN** the repository is public, and the plan named the change before
+- **WHEN** the manifest is changed to `visibility = "public"` and `cl9 doctor --fix` runs
+- **THEN** the repository is public, and `cl9 doctor` named the difference before
 
 #### Scenario: Nothing declared
-- **WHEN** a public repository's project declares no visibility and `cl9 doctor --fix --yes` runs
+- **WHEN** a public repository's project declares no visibility and `cl9 doctor --fix` runs
 - **THEN** the repository stays public
 
 ### Requirement: Pages are a managed website
-For a `github` project with `pages = true`, `cl9 doctor --fix --yes` SHALL create `site/index.html` when
+For a `github` project with `pages = true`, `cl9 doctor --fix` SHALL create `site/index.html` when
 missing, keep the workflow `.github/workflows/cl9-pages.yml` identical to the packaged one, and set Pages
 to deploy from it. The workflow publishes `site/` as committed on each push to the default branch. cl9
 MUST NOT change existing files in `site/`, commit, or push.
 
 #### Scenario: From declared to live
-- **WHEN** `pages = true` is declared, `cl9 doctor --fix --yes` runs, and the created files are committed, pushed and deployed
-- **THEN** `cl9 doctor` reports nothing to do for the website and, with `-v`, its URL
+- **WHEN** `pages = true` is declared, `cl9 doctor --fix` runs, and the created files are committed, pushed and deployed
+- **THEN** `cl9 doctor` reports no difference for the website
 
 #### Scenario: Turned off
-- **WHEN** `pages` is changed to false and `cl9 doctor --fix --yes` runs
+- **WHEN** `pages` is changed to false and `cl9 doctor --fix` runs
 - **THEN** the workflow is gone, Pages are off and `site/` is unchanged
 
 #### Scenario: New cl9 with a new workflow
@@ -95,5 +96,5 @@ cl9 SHALL use the `gh` CLI (`$CL9_GH` when set) with its login. When `gh` is mis
 be read, cl9 SHALL say so and change nothing there.
 
 #### Scenario: Offline
-- **WHEN** GitHub cannot be reached and `cl9 doctor --fix --yes` runs
-- **THEN** the GitHub step is skipped with the reason and the other repairs run
+- **WHEN** GitHub cannot be reached and `cl9 doctor --fix` runs
+- **THEN** nothing is changed there, the other repairs run, and the reason is in what is left

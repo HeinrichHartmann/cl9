@@ -17,9 +17,8 @@ overlapping beads sections into `AGENTS.md` (unfenced starter text plus two fenc
 - Agent guidance about tasks comes from the cl9 section in `AGENTS.md` (ADR 0003) and the
   beads skill installed globally; cl9 installs no per-harness beads settings.
 - No git hooks. cl9 does not hook into git; agents read history instead. `init` passes
-  `--skip-hooks`; `doctor --fix` uninstalls beads hooks and restores a hijacked
-  `core.hooksPath` (their only uses, JSONL export/import and commit trailers, do not apply
-  with a Dolt remote).
+  `--skip-hooks` (the only uses of beads' hooks, JSONL export/import and commit trailers, do not apply
+  with a Dolt remote). Hooks that are there already are left alone (changed by ADR 0016).
 - `doctor` checks the tracker and flags beads integration debris, suggesting
   `bd setup <recipe> --remove`; it never removes it itself.
 
@@ -30,4 +29,4 @@ overlapping beads sections into `AGENTS.md` (unfenced starter text plus two fenc
 - Projects already initialised need a one-off cleanup, proposed by `doctor`.
 
 ## Implementation status (2026-12-24)
-- **Built:** `init` runs `bd init --skip-agents --skip-hooks --non-interactive --quiet` (`$CL9_BD`, default `bd`); `--tasks beads|todoist|none`; `doctor` checks `.beads/`, `bd` available, no beads git hooks / `core.hooksPath`, no beads blocks in `AGENTS.md`; `doctor --fix` undoes the `core.hooksPath` take-over.
+- **Built:** `init` runs `bd init --skip-agents --skip-hooks --non-interactive --quiet` (`$CL9_BD`, default `bd`); `--tasks beads|todoist|none`; `doctor` checks `.beads/`, `bd` available, no beads blocks in `AGENTS.md`.

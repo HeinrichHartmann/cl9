@@ -3,13 +3,13 @@
 **Date**: 2026-12-26
 **Status**: Accepted; not built
 **Structure**: 0016 (`Project` and providers). **Changes**: 0005 §2 (active/inactive label, `activate`/`deactivate`), 0006 (where the hook reads the session),
-0014 (where the Todoist project id lives). **Builds on**: 0004 (migrations), 0008 (plan and `--yes`).
+0014 (where the Todoist project id lives). **Builds on**: 0004 (migrations), 0008 (backups, no clean-tree check).
 
 ## Context
 `project.toml` mixes two things: what the owner wants (`provider = "github"`) and what cl9 found or
 created (the master's session id, the Todoist project id). `status = "active"` is a label that only
 `start` looks at, `activate` changes no pane, and nothing ends one. "Stopped" can mean on purpose or
-broken. Yet `doctor` already works like `terraform plan` and `doctor --fix --yes` like `apply`.
+broken. Yet `doctor` already compares what should be with what is, and `doctor --fix` makes them equal.
 This ADR names that model and applies it to everything, including the master agent.
 
 ## Decision
@@ -23,8 +23,8 @@ This ADR names that model and applies it to everything, including the master age
 | **drift** | Where do spec and status differ? | `cl9 doctor` | |
 
 Spec and status are the Kubernetes terms. State is the Terraform one: it records that *this* session and
-*this* Todoist project belong to the project, not how they are doing. `doctor --fix` shows the plan,
-`--yes` applies it.
+*this* Todoist project belong to the project, not how they are doing. `doctor` shows the drift
+(each part's `diff`), `doctor --fix` removes it (each part's `fix`).
 
 **The test for a value:** would the owner choose it? Then it is spec. Did cl9 get it back from creating
 or registering something? Then it is state. Can it be asked for again at any time? Then it is status and
@@ -88,7 +88,7 @@ editor. It does not create or rearrange other tabs, and never touches a space no
 - **agent**: `working`, `idle`, `blocked`, `missing`
 
 ### 5. How screen and agent are reconciled
-| Drift | `doctor --fix --yes` |
+| Drift | `doctor --fix` |
 |---|---|
 | the space should be open and is not | opens it, with the editor |
 | the agent should be there and is not | resumes the recorded session on the first tab |
@@ -126,14 +126,14 @@ Each changes the spec and reconciles at once, so spec and status never part ways
   names what runs, and the spec is not changed.
 - `cl9 adopt agent SESSION | tasks ID`: record an existing thing in the state.
 - `activate` and `deactivate` go away: they changed the label and nothing else.
-- After a reboot: `doctor --fix --yes` over all projects. Not `start`: it would wake the suspended ones too.
+- After a reboot: `doctor --fix` over all projects. Not `start`: it would wake the suspended ones too.
 
 ## Consequences
 + One model for panes, repositories, Pages and tasks. A new resource needs a spec field, a way to read
-  its status and a step.
+  its status and a `fix`.
 + "Not running" is either wanted or drift, never unclear.
 + `project.toml` holds only decisions, so it can be read and reviewed.
-- `doctor --fix --yes` over all projects now opens and closes panes.
+- `doctor --fix` over all projects now opens and closes panes.
 - "State" and "status" are close; the documentation has to use them strictly.
 - Claude Code deletes conversations after about 30 days without use. A project suspended for longer
   starts fresh, from wiki, tasks and git log: wrap up before suspending.

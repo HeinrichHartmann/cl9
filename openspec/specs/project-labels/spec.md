@@ -66,7 +66,8 @@ with `--all`.
 
 ### Requirement: doctor reports as JSON
 `cl9 doctor --json` SHALL print one JSON object: `result` (worst severity) and `findings`
-(each with `severity`, `check`, `message`, `fix`), with the same exit code as without `--json`.
+(each with `part`, `severity`, `text`), with the same exit code as without `--json`. With `--fix` it is what is
+left, and what was done goes to stderr.
 
 #### Scenario: Findings as JSON
 - **WHEN** `cl9 doctor --json` runs in a project with one warning

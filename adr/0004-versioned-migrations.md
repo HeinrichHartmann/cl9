@@ -14,8 +14,8 @@ changes without hand work, but cl9 must not overwrite what projects wrote themse
   project** (AGENTS.md outside the fence, wiki prose, task text, code, harness settings).
   Tasks and wiki structure are explicitly cl9's.
 - Each project records `standard = N` in its manifest. Numbered migrations in the package move
-  N-1 → N. **`doctor --fix` runs pending migrations first, then the usual repairs**, as one plan
-  with backups, applied with `--yes`. No separate upgrade command.
+  N-1 → N. **`doctor --fix` runs pending migrations first, then the usual repairs** (ADR 0016),
+  with a backup of the manifest. No separate upgrade command.
 - **No backward compatibility in the main code path.** Normal commands only understand the
   current standard and refuse older projects ("run `cl9 doctor --fix`"). Migrations are
   self-contained: they work on raw files (TOML as data, file moves), never on cl9's current model

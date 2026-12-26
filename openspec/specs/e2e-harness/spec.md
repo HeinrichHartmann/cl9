@@ -66,7 +66,7 @@ section in `AGENTS.md`).
 
 #### Scenario: Old project needs upgrading
 - **WHEN** the old-project fixture is created
-- **THEN** `cl9 doctor` reports pending migrations, and `cl9 doctor --fix --yes` migrates it to the current standard, registers it and removes the legacy section, without losing its own content
+- **THEN** `cl9 doctor` reports pending migrations, and `cl9 doctor --fix` migrates it to the current standard, registers it and removes the legacy section, without losing its own content
 
 ### Requirement: Fake Claude stands in for the harness
 The harness SHALL provide a fast fake Claude executable, selected through `CL9_CLAUDE`. It SHALL accept `--resume <id>`
@@ -142,7 +142,7 @@ status) instead of adding a separate harness.
 
 #### Scenario: Story against today's commands
 - **WHEN** the lifecycle test runs before any federation feature exists
-- **THEN** it creates a portfolio including the playground and the old project (upgraded by `doctor --fix`), runs `cl9 doctor` on each, applies `cl9 doctor --fix --yes` on each in two passes, all end up in the index, and the only remaining WARN or ERROR finding is the playground's invalid wiki page
+- **THEN** it creates a portfolio including the playground and the old project (upgraded by `doctor --fix`), runs `cl9 doctor` on each, applies `cl9 doctor --fix` on each in two passes, all end up in the index, and the only remaining WARN or ERROR finding is the playground's invalid wiki page
 
 ### Requirement: Fake bd stands in for beads
 The harness SHALL provide a fast fake `bd` executable (`tests/e2e/bin/fake-bd`, POSIX sh), selected

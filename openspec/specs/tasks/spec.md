@@ -8,7 +8,7 @@ Where a project's tasks live when that is not beads, and what cl9 does there. be
 ## Requirements
 
 ### Requirement: Tasks can live in a Todoist project
-With provider `todoist` and no project id recorded, `cl9 init` and `cl9 doctor --fix --yes` SHALL create a
+With provider `todoist` and no project id recorded, `cl9 init` and `cl9 doctor --fix` SHALL create a
 Todoist project with the cl9 project's name and record its id as `[tasks] project`. No beads tracker SHALL
 be created. The generated `.cl9/AGENTS.md` SHALL tell agents how to use that project.
 
@@ -17,7 +17,7 @@ be created. The generated `.cl9/AGENTS.md` SHALL tell agents how to use that pro
 - **THEN** the Todoist project exists, its id is in the manifest and in `.cl9/AGENTS.md`, and there is no `.beads/`
 
 #### Scenario: Switched later
-- **WHEN** a project's provider is changed to `todoist` and `cl9 doctor --fix --yes` runs
+- **WHEN** a project's provider is changed to `todoist` and `cl9 doctor --fix` runs
 - **THEN** it has a Todoist project, and an existing `.beads/` is unchanged
 
 ### Requirement: The owner's Todoist projects are not taken over
@@ -26,15 +26,15 @@ the id to write into the manifest to use it. cl9 MUST NOT change or delete proje
 
 #### Scenario: Name taken
 - **WHEN** the account has a project `Health` and `cl9 init --name health --tasks todoist` runs
-- **THEN** the project is initialised, the plan names the existing id, and Todoist is unchanged
+- **THEN** the project is initialised, what is left names the existing id, and Todoist is unchanged
 
 ### Requirement: Todoist through td only
 cl9 SHALL use the `td` CLI (`$CL9_TD` when set) with its login and store no token. `cl9 doctor` SHALL
 report a missing `td`, a missing project id, and a project that cannot be read.
 
 #### Scenario: Not logged in
-- **WHEN** `td` has no login and `cl9 doctor --fix --yes` runs
-- **THEN** the Todoist step is skipped with the reason and the other repairs run
+- **WHEN** `td` has no login and `cl9 doctor --fix` runs
+- **THEN** nothing is created there, the other repairs run, and the reason is in what is left
 
 ### Requirement: Todoist tasks in the UI
 The UI SHALL show the project's open tasks and those completed in the last 90 days on the same board as
