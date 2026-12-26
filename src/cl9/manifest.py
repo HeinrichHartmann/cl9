@@ -3,12 +3,9 @@
 from __future__ import annotations
 
 import re
-import shlex
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-
-from . import env
 
 MANIFEST = Path(".cl9") / "project.toml"
 LOCAL_DIR = Path(".cl9") / "local"
@@ -138,29 +135,6 @@ class Manifest:
         out += [f"label `{k}` must be a string" for k, v in self.labels.items() if not isinstance(v, str)]
         return out
 
-    def resume_command(self) -> list[str]:
-        """The master session's resume command line as run (CL9_CLAUDE applied; the manifest keeps `claude`)."""
-        return env.claude_cmd(self.main.resume)
-
-    def launch_argv(self, root: Path) -> list[str]:
-        """The master's command line: wrap, then the project environment, then resume.
-
-        For a fresh session the bare harness name is the executable (CL9_CLAUDE applies to claude).
-        """
-        master = self.resume_command() if self.main.session else env.claude_cmd([self.main.harness])
-        return [*self.screen_wrap, *env.project_argv(root, master)]
-
-    def fresh_argv(self, root: Path, sid: str) -> list[str]:
-        """A fresh claude master that takes the session id `sid` (recorded in the manifest before launch)."""
-        return [*self.screen_wrap, *env.project_argv(root, env.claude_cmd(["claude", "--session-id", sid]))]
-
-    def editor_argv(self, root: Path) -> list[str]:
-        """The editor pane's command line, in the project environment; empty when there is no editor pane.
-
-        Used by `start` (not yet built).
-        """
-        return env.project_argv(root, ["sh", "-c", self.screen_editor]) if self.screen_editor else []
-
     def save(self, root: Path) -> None:
         (root / MANIFEST).write_text(self.to_toml())
 
@@ -206,10 +180,3 @@ def find_root(start: Path) -> Path | None:
         if (d / MANIFEST).is_file():
             return d
     return None
-
-
-def default_resume(harness: str, session: str, extra: str = "") -> list[str]:
-    if not session:
-        return []
-    base = {"claude": ["claude", "--resume", session], "opencode": ["opencode", "--session", session]}[harness]
-    return base + shlex.split(extra)

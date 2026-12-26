@@ -1,234 +1,22 @@
 """`cl9 ui` and `cl9 global ui` (ADR 0011): a read-only, mobile-first web view over a project's tasks, wiki and slides.
 
 Python stdlib http.server serving the built Vue app in ./static (sources in /ui, `make ui`; no Node at runtime).
-Live updates: live.py polls the sources of truth and pushes Server-Sent Events on /api/events.
-Data logic is ported from Agent Canvas (widget/beads.mjs, widget/wiki.mjs).
+The data come from the project's parts; live.py polls them and pushes Server-Sent Events on /api/events.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import queue
-import re
-import subprocess
-import threading
-from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import unquote, urlparse
 
-import yaml
+from ..parts import PartError
+from ..project import Project
+from .live import Hub, Live, index_projects
 
-from cl9 import env, todoist
-
-if TYPE_CHECKING:
-    from cl9.ui.live import Hub, Live
-
-STATIC = Path(__file__).parent / "static"
-ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-DECK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
-WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]")
-SKIP_DIRS = {"sources.d", "schemas"}
-_bd_lock = threading.Lock()  # embedded Dolt: one bd at a time (as in Agent Canvas)
-
-
-# ---- front matter -------------------------------------------------------------------------------
-
-def split_frontmatter(text: str) -> tuple[dict, str]:
-    if not text.startswith("---"):
-        return {}, text
-    end = text.find("\n---", 3)
-    if end < 0:
-        return {}, text
-    try:
-        data = yaml.safe_load(text[3:end]) or {}
-    except (yaml.YAMLError, ValueError):  # ValueError: an impossible date
-        data = {}
-    rest = text[end + 4:]
-    return (data if isinstance(data, dict) else {}), rest.split("\n", 1)[1] if "\n" in rest else ""
-
-
-def _day(v: object) -> str:
-    return str(v)[:10] if v else ""
-
-
-def _strs(v: object) -> list[str]:
-    if isinstance(v, list):
-        return [str(x) for x in v]
-    return [str(v)] if v else []
-
-
-# ---- tasks (beads) ------------------------------------------------------------------------------
-
-class BdError(Exception):
-    pass
-
-
-def _bd_json(root: Path, args: list[str]) -> object:
-    with _bd_lock:
-        try:
-            r = subprocess.run([env.bd(), *args, "--json"], check=False, cwd=root, capture_output=True, text=True,
-                               timeout=20, env={**os.environ, "NO_COLOR": "1"})
-        except FileNotFoundError:
-            raise BdError("no-bd") from None
-        except subprocess.TimeoutExpired:
-            raise BdError("bd did not answer within 20 s") from None
-    if r.returncode != 0:
-        raise BdError((r.stderr or r.stdout).strip().split("\n")[0] or "bd failed")
-    try:
-        return json.loads(r.stdout) if r.stdout.strip() else None
-    except ValueError:
-        raise BdError("bd printed something that is not JSON") from None
-
-
-def tasks(root: Path) -> dict:
-    """All issues, newest first, each flagged `ready` (as Agent Canvas list())."""
-    try:
-        all_ = _bd_json(root, ["list", "--all", "-n", "0", "--sort", "updated"]) or []
-        ready = _bd_json(root, ["ready", "-n", "0"]) or []
-    except BdError as e:
-        msg = str(e)
-        if msg == "no-bd":
-            return {"state": "no-bd", "hint": "bd is not installed", "issues": []}
-        return {"state": "no-db", "hint": msg, "issues": []}
-    ready_ids = {i["id"] for i in ready if isinstance(i, dict)}  # type: ignore[union-attr]
-    issues = [{**i, "ready": i["id"] in ready_ids} for i in all_ if isinstance(i, dict)]  # type: ignore[union-attr]
-    return {"state": "ok", "issues": issues}
-
-
-def todoist_tasks(project: str) -> dict:
-    if not project:
-        return {"state": "no-db", "hint": "No Todoist project yet: run `cl9 doctor --fix`.", "issues": []}
-    try:
-        return {"state": "ok", "issues": todoist.issues(project)}
-    except todoist.TodoistError as e:
-        return {"state": "no-db", "hint": str(e), "issues": []}
-
-
-def comments(root: Path, task_id: str) -> list:
-    """The one thing the task list lacks. (`bd show` is not used: it writes bd's last-touched issue.)"""
-    if not ID.match(task_id):
-        raise KeyError(task_id)
-    out = _bd_json(root, ["comments", task_id])
-    return out if isinstance(out, list) else []
-
-
-# ---- wiki ---------------------------------------------------------------------------------------
-
-def inside(p: Path, project: Path) -> bool:
-    """An existing file that is really in the project, not a link out of it."""
-    return p.is_file() and p.resolve().is_relative_to(project)
-
-
-def _wiki_files(wdir: Path) -> list[str]:
-    out = []
-    project = wdir.parent.resolve()
-    for p in sorted(wdir.rglob("*.md")):
-        rel = p.relative_to(wdir)
-        if any(part.startswith(".") for part in rel.parts) or SKIP_DIRS.intersection(rel.parts[:-1]):
-            continue
-        if not inside(p, project):
-            continue
-        out.append(rel.as_posix())
-    return out
-
-
-def _wiki_index(files: list[str]) -> dict[str, str]:
-    by: dict[str, str] = {}
-    for rel in files:
-        stem = rel[:-3].lower()
-        slug = Path(rel).stem.lower()
-        by.setdefault(slug, rel)
-        by[stem] = rel
-    return by
-
-
-def _resolve(by: dict[str, str], target: str) -> str | None:
-    t = target.strip().removesuffix(".md").lower()
-    return by.get(t)
-
-
-def _read(p: Path) -> str:
-    """The file, or a note in its place: one unreadable file must not take the others down."""
-    try:
-        return p.read_text(errors="replace")
-    except OSError as e:
-        return f"Could not read this file: {e.strerror}\n"
-
-
-def _parse(wdir: Path, rel: str) -> tuple[dict, str, str]:
-    fm, body = split_frontmatter(_read(wdir / rel))
-    h1 = re.search(r"^#\s+(.+)$", body, re.MULTILINE)
-    title = str(fm.get("title") or (h1.group(1) if h1 else Path(rel).stem))
-    return fm, body, title
-
-
-def wiki_all(root: Path, parse: Callable[[Path, str], tuple[dict, str, str]] | None = None) -> list[dict]:
-    """Every page with its link-resolved Markdown and backlinks, so the UI can swipe without requests.
-
-    `parse` lets the live watcher pass a cached parser so only changed pages are re-read."""
-    wdir = root / "wiki"
-    files = _wiki_files(wdir) if wdir.is_dir() else []
-    by = _wiki_index(files)
-    parsed = {rel: (parse or _parse)(wdir, rel) for rel in files}
-    back: dict[str, list[dict]] = {rel: [] for rel in files}
-    for rel, (_, body, title) in parsed.items():
-        for hit in {_resolve(by, m.group(1)) for m in WIKILINK.finditer(body)}:
-            if hit and hit != rel:
-                back[hit].append({"slug": rel[:-3], "title": title})
-
-    def link(m: re.Match) -> str:
-        hit = _resolve(by, m.group(1))
-        text = (m.group(2) or m.group(1)).strip()
-        return f"[{text}](#/wiki/{quote(hit[:-3])})" if hit else f"[{text}](#missing)"
-
-    return [{"slug": rel[:-3], "rel": rel, "title": title, "type": str(fm.get("type") or ""),
-             "tags": _strs(fm.get("tags")), "created": _day(fm.get("created")), "updated": _day(fm.get("updated")),
-             "markdown": WIKILINK.sub(link, body), "backlinks": back[rel]}
-            for rel, (fm, body, title) in parsed.items()]
-
-
-# ---- slides -------------------------------------------------------------------------------------
-
-def split_slides(text: str) -> list[str]:
-    """Slidev: headmatter first, then slides separated by a line `---` (per-slide frontmatter dropped)."""
-    _, body = split_frontmatter(text)
-    parts, cur, fence = [], [], False
-    for line in body.split("\n"):
-        if line.startswith("```"):
-            fence = not fence
-        if line.strip() == "---" and not fence:
-            parts.append("\n".join(cur))
-            cur = []
-        else:
-            cur.append(line)
-    parts.append("\n".join(cur))
-    out = []
-    for i, p in enumerate(parts):
-        # A `---` pair with only `key: value` lines between is a per-slide frontmatter block.
-        if i > 0 and p.strip() and all(re.match(r"^\s*[\w-]+\s*:", ln) for ln in p.strip().split("\n")):
-            continue
-        if p.strip():
-            out.append(p.strip())
-    return out
-
-
-def slide_deck(root: Path, deck: str) -> dict:
-    if not DECK.match(deck):
-        raise KeyError(deck)
-    f = root / "slides" / deck / "slides.md"
-    if not inside(f, root.resolve()):
-        raise KeyError(deck)
-    text = _read(f)
-    fm, _ = split_frontmatter(text)
-    return {"deck": deck, "title": str(fm.get("title") or deck), "date": _day(fm.get("date")) or deck[:10],
-            "slides": split_slides(text)}
-
-
-# ---- server -------------------------------------------------------------------------------------
-
+STATIC = Path(__file__).resolve().parent / "static"
 APP = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 IMAGES = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
           ".webp": "image/webp"}  # all a project may serve
@@ -258,9 +46,8 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
         def _json(self, data: object, code: int = 200) -> None:
             self._send(code, json.dumps(data).encode(), "application/json")
 
-        def _file(self, root: Path, folder: str, rel: str, types: dict[str, str], cache: str = "max-age=300") -> None:
-            """A file really inside root/folder (no symlink out of it); cacheable so slide swipes never refetch."""
-            base = root.resolve() / folder
+        def _file(self, base: Path, rel: str, types: dict[str, str], cache: str = "max-age=300") -> None:
+            """A file really inside base (no symlink out of it); cacheable so slide swipes never refetch."""
             p = (base / rel).resolve()
             if not p.is_relative_to(base) or not p.is_file() or p.suffix.lower() not in types:
                 return self._json({"error": "not found"}, 404)
@@ -291,11 +78,11 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                 live.unsubscribe(q)
 
         def _project(self, live: Live, rest: list[str]) -> None:
-            root = live.root
+            project = live.project
             match rest:
                 case ["tasks"]:
                     self._json(live.tasks())
-                case ["tasks", tid] if live.provider != "none":
+                case ["tasks", tid]:
                     self._json(live.comments(tid))
                 case ["wiki"]:
                     self._json(live.wiki)
@@ -305,10 +92,10 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                     self._json(live.decks[deck])
                 case ["events"]:
                     self._events(live)
-                case ["files", "slides", deck, *f] if DECK.match(deck):
-                    self._file(root, f"slides/{deck}", "/".join(f), IMAGES)
+                case ["files", "slides", deck, *f]:
+                    self._file(project.presentations.folder(deck), "/".join(f), IMAGES)
                 case ["files", "wiki", *f]:
-                    self._file(root, "wiki", "/".join(f), IMAGES)
+                    self._file(project.wiki.folder(), "/".join(f), IMAGES)
                 case _:
                     self._json({"error": "not found"}, 404)
 
@@ -317,9 +104,9 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
             try:
                 match parts:
                     case []:
-                        self._file(STATIC, "", "index.html", APP, "no-store")
+                        self._file(STATIC, "index.html", APP, "no-store")
                     case ["static", *rest]:
-                        self._file(STATIC, "", "/".join(rest), APP, "max-age=31536000, immutable")
+                        self._file(STATIC, "/".join(rest), APP, "max-age=31536000, immutable")
                     case ["api", "project"]:
                         self._json({"mode": "single" if single else "global",
                                     "name": hub.listing()[0]["name"] if single else "cl9"})
@@ -337,26 +124,19 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                         self._json({"error": "not found"}, 404)
             except KeyError:
                 self._json({"error": "not found"}, 404)
-            except (BdError, todoist.TodoistError) as e:
+            except PartError as e:
                 self._json({"error": str(e)}, 502)
 
     return H
 
 
-def serve(root: Path, project: str, host: str = "127.0.0.1", port: int = 0,
-          tasks_provider: str = "beads", tasks_project: str = "") -> ThreadingHTTPServer:
+def serve(project: Project, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
     """`cl9 ui`: one project. Its sources are polled (~1 s) once a client opens it."""
-    from cl9.ui.live import Hub
-
-    hub = Hub(lambda: [{"id": "local", "name": project, "path": str(root), "tasks_provider": tasks_provider,
-                        "tasks_project": tasks_project}])
-    return _server(hub, "local", host, port)
+    return _server(Hub(lambda: [("local", project)]), "local", host, port)
 
 
 def serve_global(host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
     """`cl9 global ui`: every live project in the index (never a folder scan), each loaded lazily."""
-    from cl9.ui.live import Hub, index_projects
-
     return _server(Hub(index_projects), None, host, port)
 
 

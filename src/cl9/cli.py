@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import uuid
 from dataclasses import asdict
 from pathlib import Path
 
@@ -20,13 +19,10 @@ from . import (
     lists,
     migrations,
     msgs,
-    screen,
     skills,
-    status,
-    steps,
 )
 from . import init as init_mod
-from .actions import Action, execute
+from .actions import Action
 from .broadcast import broadcast
 from .manifest import (
     HARNESSES,
@@ -36,11 +32,11 @@ from .manifest import (
     STORAGE_PROVIDERS,
     TASK_PROVIDERS,
     TYPES,
-    Manifest,
     ManifestError,
-    default_resume,
     find_root,
 )
+from .parts import Findings, PartError, Plan, ScreenError
+from .project import Project
 
 COLORS = {"error": "red", "warn": "yellow", "info": "cyan", "ok": "green"}
 
@@ -51,7 +47,7 @@ def main() -> None:
     """cl9: scaffold and lint projects to a common standard."""
 
 
-def _print_plan(acts: list[Action]) -> None:
+def _print_plan(acts: Plan) -> None:
     for a in acts:
         color = {"skip": "white", "run": "magenta", "git-config": "yellow", "move": "yellow",
                  "rewrite": "yellow", "delete": "red", "append": "cyan"}.get(a.kind, "green")
@@ -59,9 +55,9 @@ def _print_plan(acts: list[Action]) -> None:
         click.echo(f"  {click.style(a.kind.ljust(10), fg=color)} {a.path}" + (f"  ({a.note})" if a.note else "") + risk)
 
 
-def _apply(root: Path, acts: list[Action]) -> None:
+def _apply(project: Project, acts: Plan) -> None:
     try:
-        bdir = execute(root, acts)
+        bdir = project.apply(acts)
     except (OSError, RuntimeError) as e:  # report and stop; earlier actions stay applied, backups kept
         click.echo(click.style(f"failed: {e}", fg="red"))
         sys.exit(1)
@@ -91,31 +87,31 @@ def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, se
         raise click.UsageError(f"{path} is not a directory")
     root = path.resolve()
     try:
-        _, acts = init_mod.plan(root, name=name or path.name, type=ptype, parent=parent, harness=harness,
-                                session=session, resume_args=resume_args, tasks=tasks,
-                                screen_manager=screen_manager, editor=editor, storage=storage)
-    except (init_mod.AlreadyInitialised, status.SettingsError) as e:
+        project, acts = init_mod.plan(root, name=name or path.name, type=ptype, parent=parent, harness=harness,
+                                      session=session, resume_args=resume_args, tasks=tasks,
+                                      screen_manager=screen_manager, editor=editor, storage=storage)
+    except (init_mod.AlreadyInitialised, PartError) as e:
         raise click.ClickException(str(e)) from None
     click.echo(str(root))
     _print_plan(acts)
     if dry_run:
         click.echo("dry run: nothing written")
         return
-    _apply(root, acts)
+    _apply(project, acts)
     click.echo("next: `cl9 doctor`")
 
 
-def _require_root() -> tuple[Path, Manifest]:
+def _project() -> Project:
     root = find_root(Path.cwd())
     if root is None:
         raise click.ClickException("not in a cl9 project (no .cl9/project.toml above here)")
     try:
-        return root, Manifest.load(root)
+        return Project.load(root)
     except ManifestError as e:
         raise click.ClickException(str(e)) from None
 
 
-def _print_findings(findings: list[doctor.Finding], verbose: bool) -> None:
+def _print_findings(findings: Findings, verbose: bool) -> None:
     for f in sorted(findings, key=lambda f: doctor.RANK[f.severity]):
         if f.severity == "ok" and not verbose:
             continue
@@ -137,20 +133,20 @@ def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool, as
         click.echo(f"{root}")
     if fix:
         try:
-            m = Manifest.load(root)
+            project = Project.load(root)
         except ManifestError as e:
             raise click.ClickException(f"{e}; run `cl9 init` first") from None
-        if m.standard < STANDARD:
-            acts = migrations.plan(root, m.standard)
+        if project.spec.standard < STANDARD:
+            acts = migrations.plan(root, project.spec.standard)
             _print_plan(acts)
             if not yes:
                 click.echo("plan only: re-run with --fix --yes to migrate; further repairs are planned after that")
                 return
-            _apply(root, acts)
-            m = Manifest.load(root)
+            _apply(project, acts)
+            project = Project.load(root)
         try:
-            acts = steps.plan(root, m, steps.FIX_STEPS)
-        except status.SettingsError as e:
+            acts = project.plan()
+        except PartError as e:
             click.echo(click.style(f"failed: {e}", fg="red"))
             sys.exit(1)
         if not acts:
@@ -160,7 +156,7 @@ def doctor_cmd(path: Path, verbose: bool, strict: bool, fix: bool, yes: bool, as
             if not yes:
                 click.echo("plan only: re-run with --fix --yes to apply")
                 return
-            _apply(root, acts)
+            _apply(project, acts)
         click.echo("")
     findings = doctor.run(root) + doctor.check_skill()
     w = doctor.worst(findings)
@@ -199,29 +195,30 @@ def skill_status() -> None:
 @click.option("--json", "as_json", is_flag=True, help="Print one JSON object")
 def info(as_json: bool) -> None:
     """Show this project: id, name, type, labels, standard, path; --json adds the screen config and launch argv."""
-    root, m = _require_root()
-    rec = status.master_pid(root, m)
+    project = _project()
+    m, rec = project.spec, project.agent.status()
     sid = m.main.session
     state = rec.state if rec else "stopped" if sid else None
     if as_json:
         click.echo(json.dumps({"id": m.id, "name": m.name, "type": m.type, "labels": m.selector_labels(),
-                               "standard": m.standard, "path": str(root),
+                               "standard": m.standard, "path": str(project.path),
                                "screen": {"manager": m.screen_manager, "space": m.screen_space,
                                           "editor": m.screen_editor, "wrap": m.screen_wrap,
-                                          "launch": m.launch_argv(root)},
+                                          "launch": project.agent.launch_argv()},
                                "master": {"session": sid or None, "state": state, "since": rec.since if rec else None,
                                           "pid": rec.pid if rec else None, "terminal": rec.terminal if rec else None}}))
         return
     labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
-    click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  master {state or '-'}  {root}")
+    click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  master {state or '-'}  {project.path}")
 
 
 def _set_status(value: str) -> None:
-    root, m = _require_root()
+    project = _project()
+    m = project.spec
     if m.standard < STANDARD:
         raise click.ClickException("needs `cl9 doctor --fix`")
     m.labels["status"] = value
-    execute(root, [Action("rewrite", str(MANIFEST), f"status={value}", lambda: m.save(root), [root / MANIFEST])])
+    project.apply([Action("rewrite", str(MANIFEST), f"status={value}", project.save, [project.path / MANIFEST])])
     click.echo(f"{m.name}: status={value}")
 
 
@@ -240,34 +237,18 @@ def deactivate() -> None:
 @main.command()
 def start() -> None:
     """Start this project's master session in its screen manager, if active and not running. Never sends input."""
-    root, m = _require_root()
+    project = _project()
+    m = project.spec
     if m.labels.get("status") != "active":
         click.echo(f"{m.name}: not active, nothing started")
         return
-    if rec := status.master_pid(root, m):
+    if rec := project.agent.status():
         click.echo(f"{m.name}: already running in {rec.terminal}")
         return
-    ad = screen.adapter(m)
-    if ad is None:
-        raise click.ClickException("no screen manager configured")
-    original = (root / MANIFEST).read_bytes()
-    fresh = not m.main.session and m.main.harness == "claude"
-    if fresh:
-        sid = str(uuid.uuid4())  # recorded once, before launch: the master comes up under this id
-        m.main.session, m.main.resume = sid, default_resume("claude", sid)
-        execute(root, [Action("rewrite", str(MANIFEST), f"[master] session {sid}", lambda: m.save(root), [root / MANIFEST])])
-        argv = m.fresh_argv(root, sid)
-    else:
-        argv = m.launch_argv(root)
-    (root / status.MASTER_PID).unlink(missing_ok=True)  # nobody runs: a leftover record must not outlive this launch
     try:
-        ad.start(m, root, argv)
-    except Exception as e:
-        if fresh:  # the launch failed: forget the id, the next start is a fresh start again
-            (root / MANIFEST).write_bytes(original)
-        if isinstance(e, screen.ScreenError):
-            raise click.ClickException(str(e)) from None
-        raise
+        project.agent.start()
+    except ScreenError as e:
+        raise click.ClickException(str(e)) from None
     click.echo(f"{m.name}: started in {m.screen_manager}")
 
 
@@ -276,32 +257,33 @@ def start() -> None:
 @click.option("--force", is_flag=True, help="Send even when the master is working or blocked")
 def send(text: str, force: bool) -> None:
     """Send TEXT to this project's master session, plus a reply instruction; prints the msg id."""
-    root, m = _require_root()
+    project = _project()
+    root = project.path
     text = text.rstrip()
     if not text:
         raise click.ClickException("empty text")
     mid = msgs.new_id()
     if msgs.sent_path(root, mid).exists():
         raise click.ClickException(f"message {mid} was already sent; nothing sent")
-    rec = status.master_pid(root, m)
+    rec = project.agent.status()
     if rec is None:
         raise click.ClickException("master not running; `cl9 start`")
-    target = screen.for_terminal(rec.terminal)
+    target = project.screen_at(rec.terminal)
     if target is None:
         raise click.ClickException("master not in a screen manager")
-    ad, terminal = target
+    screen, terminal = target
     if rec.state in ("working", "blocked") and not force:
         raise click.ClickException(f"master is {rec.state}; wait, or use --force")
     try:
         msgs.write(msgs.sent_path(root, mid), {"msg": mid, "date": msgs.now()}, text)  # before sending: the reply needs it
         try:
-            ad.send(terminal, f"{text} (reply with `cl9 msg reply {mid}`)")
-        except screen.ScreenError as e:
+            screen.send(terminal, f"{text} (reply with `cl9 msg reply {mid}`)")
+        except ScreenError as e:
             if not e.reached:
                 msgs.sent_path(root, mid).unlink(missing_ok=True)
                 raise
             raise click.ClickException(f"delivery uncertain (message {mid} kept): {e}") from None
-    except screen.ScreenError as e:
+    except ScreenError as e:
         raise click.ClickException(str(e)) from None
     click.echo(mid)
 
@@ -317,14 +299,15 @@ def msg() -> None:
 @click.option("--status", "state", type=click.Choice(msgs.STATUSES), default="done", show_default=True)
 def msg_reply(msg_id: str, file: Path | None, state: str) -> None:
     """Write the reply to message MSG_ID (text from FILE or stdin)."""
-    root, m = _require_root()
+    project = _project()
+    root = project.path
     if not msgs.sent_path(root, msg_id).exists():
         raise click.ClickException(f"no message {msg_id} was sent to this project")
     try:
         body = file.read_text() if file else sys.stdin.read()
     except OSError as e:
         raise click.ClickException(str(e)) from None
-    msgs.write(msgs.reply_path(root, msg_id), {"project": m.name, "msg": msg_id, "date": msgs.now(), "status": state}, body)
+    msgs.write(msgs.reply_path(root, msg_id), {"project": project.spec.name, "msg": msg_id, "date": msgs.now(), "status": state}, body)
     click.echo(f"replied to {msg_id} ({state})")
 
 
@@ -332,7 +315,7 @@ def msg_reply(msg_id: str, file: Path | None, state: str) -> None:
 @click.option("--json", "as_json", is_flag=True, help="Print a JSON array")
 def msg_ls(as_json: bool) -> None:
     """List the messages sent to this project: id, date, replied, reply status."""
-    root, _ = _require_root()
+    root = _project().path
     rows = msgs.listing(root)
     if as_json:
         click.echo(json.dumps(rows))
@@ -346,7 +329,7 @@ def msg_ls(as_json: bool) -> None:
 @click.option("--json", "as_json", is_flag=True, help="Print one JSON object")
 def msg_show(msg_id: str, as_json: bool) -> None:
     """Show message MSG_ID: sent, replied and the reply."""
-    root, _ = _require_root()
+    root = _project().path
     s = msgs.summary(root, msg_id)
     if as_json:
         click.echo(json.dumps(s))
@@ -361,7 +344,7 @@ def msg_show(msg_id: str, as_json: bool) -> None:
 @click.argument("argv", nargs=-1, required=True, type=click.UNPROCESSED)
 def run(argv: tuple[str, ...]) -> None:
     """Run ARGV in this project's folder and environment (use `--` before it). Exit code passes through."""
-    root, _ = _require_root()
+    root = _project().path
     try:
         sys.exit(subprocess.run(env.project_argv(root, list(argv)), cwd=root, check=False).returncode)
     except OSError as e:
@@ -369,7 +352,7 @@ def run(argv: tuple[str, ...]) -> None:
 
 
 main.add_command(broadcast)
-lists.commands(main, _require_root)
+lists.commands(main, _project)
 
 
 @main.group("global")
@@ -432,8 +415,8 @@ def ui_cmd(host: str, port: int, no_open: bool) -> None:
     """Serve a read-only, mobile-first web UI over this project's tasks, wiki and slides."""
     from . import ui
 
-    root, m = _require_root()
-    _ui_run(ui.serve(root, m.name, host, port, m.tasks_provider, m.tasks_project), m.name, host, no_open)
+    project = _project()
+    _ui_run(ui.serve(project, host, port), project.spec.name, host, no_open)
 
 
 @global_.command("ui")

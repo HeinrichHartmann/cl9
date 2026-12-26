@@ -6,9 +6,9 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-from . import templates
-from .actions import Action
-from .manifest import Manifest
+from .. import templates
+from ..actions import Action
+from ..parts import Plan
 
 SITE = Path("site")
 WORKFLOW = Path(".github") / "workflows" / "cl9-pages.yml"
@@ -27,12 +27,12 @@ def other_workflow(root: Path) -> str:
     return ""
 
 
-def problems(root: Path, m: Manifest) -> list[str]:
+def problems(root: Path, declared: bool | None) -> list[str]:
     """What differs from the declared state in the project's files; `actions` repairs all of it."""
     wf = root / WORKFLOW
-    if m.pages is False:
+    if declared is False:
         return [f"{WORKFLOW} is there, the manifest says no Pages"] if wf.exists() else []
-    if not m.pages:
+    if not declared:
         return []
     out = [] if (root / SITE / "index.html").exists() else [f"{SITE}/index.html missing"]
     if not wf.exists():
@@ -42,11 +42,11 @@ def problems(root: Path, m: Manifest) -> list[str]:
     return out
 
 
-def actions(root: Path, m: Manifest) -> list[Action]:
-    if not problems(root, m):
+def actions(root: Path, declared: bool | None, name: str) -> Plan:
+    if not problems(root, declared):
         return []
     wf, index = root / WORKFLOW, root / SITE / "index.html"
-    if m.pages is False:
+    if declared is False:
         return [Action("delete", str(WORKFLOW), "Pages are off; site/ stays", wf.unlink)]
 
     def write(p: Path, text: str) -> None:
@@ -56,7 +56,7 @@ def actions(root: Path, m: Manifest) -> list[Action]:
     out = []
     if not index.exists():
         out.append(Action("create", f"{SITE}/index.html", "first page of the public site",
-                          lambda: write(index, templates.render("site/index.html", name=html.escape(m.name)))))
+                          lambda: write(index, templates.render("site/index.html", name=html.escape(name)))))
     if not wf.exists() or wf.read_text() != packaged():
         out.append(Action("rewrite" if wf.exists() else "create", str(WORKFLOW), "publishes site/; commit and push it",
                           lambda: write(wf, packaged())))

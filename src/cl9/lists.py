@@ -1,5 +1,5 @@
 """The `list` commands: all projects, and one project's tasks, wiki pages and presentations.
-They read through `ui.live`, so the terminal and the web UI always show the same."""
+They ask the project's parts, as the web UI does, so both always show the same."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from pathlib import Path
 
 import click
 
-from . import projects, status
-from .manifest import Manifest
-from .ui.live import Live
+from . import projects
+from .parts import TasksError
+from .project import Project
 
 ORDER = ("in_progress", "blocked", "open", "closed")
 
@@ -41,8 +41,7 @@ def _home(path: str) -> str:
 def all_projects(removed: bool) -> list[dict]:
     out = []
     for e, m in projects.registered(removed):
-        root = Path(e.path)
-        rec = status.master_pid(root, m) if m else None
+        rec = Project(Path(e.path), m).agent.status() if m else None
         agent = "removed" if e.removed else rec.state if rec else None
         out.append({"id": e.id, "project": m.name if m else "-" if e.removed else "(manifest missing)", "agent": agent, "path": e.path})
     return out
@@ -54,11 +53,12 @@ def _task_status(i: dict) -> str:
     return "blocked" if waits else i["status"]
 
 
-def tasks(root: Path, m: Manifest, closed: bool) -> list[dict]:
-    t = Live(root, m.tasks_provider, m.tasks_project).tasks()
-    if t["state"] != "ok":
-        raise click.ClickException(t["hint"])
-    out = [{"id": i["id"], "status": _task_status(i), "priority": i.get("priority"), "title": i["title"]} for i in t["issues"]]
+def tasks(project: Project, closed: bool) -> list[dict]:
+    try:
+        found = project.tasks.list()
+    except TasksError as e:
+        raise click.ClickException(str(e)) from None
+    out = [{"id": i["id"], "status": _task_status(i), "priority": i.get("priority"), "title": i["title"]} for i in found]
     rank = {s: n for n, s in enumerate(ORDER)}
     return sorted((i for i in out if closed or i["status"] != "closed"),
                   key=lambda i: (rank.get(i["status"], 2), 9 if i["priority"] is None else i["priority"]))
@@ -68,7 +68,7 @@ def _json(f):
     return click.option("--json", "as_json", is_flag=True, help="Print a JSON array")(f)
 
 
-def commands(main: click.Group, require_root) -> None:
+def commands(main: click.Group, require_project) -> None:
     @main.command("list")
     @click.option("--all", "removed", is_flag=True, help="Also entries removed from the index")
     @_json
@@ -88,8 +88,7 @@ def commands(main: click.Group, require_root) -> None:
     @_json
     def task_list(closed: bool, as_json: bool) -> None:
         """List open tasks: what is in progress first, then blocked, then the rest by priority."""
-        root, m = require_root()
-        _show([{**t, "priority": t["priority"] if as_json else f"P{t['priority']}"} for t in tasks(root, m, closed)],
+        _show([{**t, "priority": t["priority"] if as_json else f"P{t['priority']}"} for t in tasks(require_project(), closed)],
               ("id", "status", "priority", "title"), as_json, "no open tasks")
 
     @main.group()
@@ -100,8 +99,7 @@ def commands(main: click.Group, require_root) -> None:
     @_json
     def wiki_list(as_json: bool) -> None:
         """List the wiki pages."""
-        root, _ = require_root()
-        _show([{"page": f"wiki/{p['rel']}", "updated": p["updated"], "title": p["title"]} for p in Live(root, "none").wiki],
+        _show([{"page": f"wiki/{p['rel']}", "updated": p["updated"], "title": p["title"]} for p in require_project().wiki.list()],
               ("page", "updated", "title"), as_json, "no pages")
 
     @main.group()
@@ -112,7 +110,5 @@ def commands(main: click.Group, require_root) -> None:
     @_json
     def presentation_list(as_json: bool) -> None:
         """List the presentations, newest first."""
-        root, _ = require_root()
-        lv = Live(root, "none")
-        _show([{"presentation": f"slides/{d['deck']}", "date": d["date"], "slides": len(lv.decks[d["deck"]]["slides"]), "title": d["title"]}
-               for d in lv.slides], ("presentation", "date", "slides", "title"), as_json, "no presentations")
+        _show([{"presentation": f"slides/{d['deck']}", "date": d["date"], "slides": len(d["slides"]), "title": d["title"]}
+               for d in require_project().presentations.list()], ("presentation", "date", "slides", "title"), as_json, "no presentations")

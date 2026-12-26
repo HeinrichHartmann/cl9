@@ -3,7 +3,14 @@ import os
 import stat
 from pathlib import Path
 
+from cl9.manifest import Manifest
+from cl9.project import Project
+from cl9.providers import wiki
 from cl9.ui import live
+
+
+def open_live(root: Path) -> live.Live:
+    return live.Live(Project(root, Manifest(name="x", type="project")))
 
 
 def _bump(p: Path, t: float) -> None:
@@ -27,7 +34,7 @@ def test_poll_quiet_then_wiki_change(tmp_path: Path):
     w = tmp_path / "wiki"
     w.mkdir()
     (w / "index.md").write_text("# Home\nSee [[other]].\n")
-    lv = live.Live(tmp_path)
+    lv = open_live(tmp_path)
     assert lv.poll() == []
     (w / "other.md").write_text("# Other\n")
     ev = lv.poll()
@@ -46,10 +53,10 @@ def test_wiki_only_changed_pages_reparsed(tmp_path: Path, monkeypatch):
     for n in ("a", "b"):
         (w / f"{n}.md").write_text(f"# {n}\n")
         _bump(w / f"{n}.md", 1000)
-    lv = live.Live(tmp_path)
+    lv = open_live(tmp_path)
     seen: list[str] = []
-    real = live.ui._parse
-    monkeypatch.setattr(live.ui, "_parse", lambda d, rel: (seen.append(rel), real(d, rel))[1])
+    real = wiki._parse
+    monkeypatch.setattr(wiki, "_parse", lambda d, rel: (seen.append(rel), real(d, rel))[1])
     (w / "b.md").write_text("# b2\n")
     _bump(w / "b.md", 2000)
     lv.poll()
@@ -57,7 +64,7 @@ def test_wiki_only_changed_pages_reparsed(tmp_path: Path, monkeypatch):
 
 
 def test_slides_event_carries_changed_deck(tmp_path: Path):
-    lv = live.Live(tmp_path)
+    lv = open_live(tmp_path)
     d = tmp_path / "slides" / "2026-12-24-demo"
     d.mkdir(parents=True)
     (d / "slides.md").write_text("---\ntitle: Demo\n---\n# A\n---\n# B\n")
@@ -76,7 +83,7 @@ def _write_db(root: Path, state: str) -> None:
 def test_tasks_event_when_the_database_changes(tmp_path: Path, monkeypatch):
     _fake_bd(tmp_path, monkeypatch, [{"id": "x-1", "status": "open"}])
     _write_db(tmp_path, "1")
-    lv = live.Live(tmp_path)
+    lv = open_live(tmp_path)
     assert lv.tasks()["issues"][0]["id"] == "x-1"
     lv.subscribe()
     _bump(tmp_path / ".beads/embeddeddolt/x/.dolt/noms/manifest", 5000)  # a read moves its mtime only
@@ -88,7 +95,7 @@ def test_tasks_event_when_the_database_changes(tmp_path: Path, monkeypatch):
 
 
 def test_sse_frame_and_publish(tmp_path: Path):
-    lv = live.Live(tmp_path)
+    lv = open_live(tmp_path)
     q = lv.subscribe()
     lv.publish([{"type": "wiki", "pages": []}])
     frame = q.get_nowait()
@@ -101,7 +108,7 @@ def test_sse_frame_and_publish(tmp_path: Path):
 def test_failed_bd_call_keeps_the_list_and_is_retried(tmp_path: Path, monkeypatch):
     _fake_bd(tmp_path, monkeypatch, [{"id": "x-1", "status": "open"}])
     _write_db(tmp_path, "1")
-    lv = live.Live(tmp_path)
+    lv = open_live(tmp_path)
     assert lv.tasks()["state"] == "ok"
     q = lv.subscribe()
     (tmp_path / "issues.json").write_text("database is locked")
@@ -119,7 +126,7 @@ def test_failed_bd_call_keeps_the_list_and_is_retried(tmp_path: Path, monkeypatc
 def test_first_bd_call_fails_then_recovers(tmp_path: Path, monkeypatch):
     _fake_bd(tmp_path, monkeypatch, [])
     (tmp_path / "issues.json").write_text("not json")
-    lv = live.Live(tmp_path)
+    lv = open_live(tmp_path)
     lv.subscribe()
     assert lv.poll() == [] and lv._tasks is None  # nobody asked for tasks: no bd
     assert lv.tasks()["state"] == "no-db"
@@ -129,6 +136,6 @@ def test_first_bd_call_fails_then_recovers(tmp_path: Path, monkeypatch):
 
 
 def test_subscribing_to_a_closed_project_ends_at_once(tmp_path: Path):
-    lv = live.Live(tmp_path)
+    lv = open_live(tmp_path)
     lv.close()
     assert lv.subscribe().get_nowait() is None

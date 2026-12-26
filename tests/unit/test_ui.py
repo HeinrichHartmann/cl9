@@ -4,12 +4,19 @@ import stat
 from pathlib import Path
 
 from cl9 import ui
+from cl9.manifest import Manifest
+from cl9.project import Project
+from cl9.providers.slides import split_slides
 from cl9.ui.live import Live
+
+
+def project(root: Path) -> Project:
+    return Project(root, Manifest(name="x", type="project"))
 
 
 def test_split_slides_drops_headmatter_and_slide_frontmatter():
     text = "---\ntitle: Demo\ndate: 2026-12-24\n---\n# One\n\n---\nlayout: center\n---\n# Two\n```\n---\n```\n"
-    slides = ui.split_slides(text)
+    slides = split_slides(text)
     assert slides[0] == "# One"
     assert slides[1].startswith("# Two") and "---" in slides[1]
     assert len(slides) == 2
@@ -19,9 +26,9 @@ def test_deck(tmp_path: Path):
     d = tmp_path / "slides" / "2026-12-24-demo"
     d.mkdir(parents=True)
     (d / "slides.md").write_text("---\ntitle: Demo deck\ndate: 2026-12-24\n---\n# A\n---\n# B\n")
-    assert ui.slide_deck(tmp_path, "2026-12-24-demo")["slides"] == ["# A", "# B"]
-    assert Live(tmp_path).slides == [{"deck": "2026-12-24-demo", "title": "Demo deck", "date": "2026-12-24"}]
-    assert Live(tmp_path / "nope").slides == []
+    assert project(tmp_path).presentations.list()[0]["slides"] == ["# A", "# B"]
+    assert Live(project(tmp_path)).slides == [{"deck": "2026-12-24-demo", "title": "Demo deck", "date": "2026-12-24"}]
+    assert Live(project(tmp_path / "nope")).slides == []
 
 
 def test_wiki_links_and_backlinks(tmp_path: Path):
@@ -29,7 +36,7 @@ def test_wiki_links_and_backlinks(tmp_path: Path):
     (w / "topics").mkdir(parents=True)
     (w / "index.md").write_text("---\ntitle: Home\ntags: [a]\n---\nSee [[alpha|the alpha]] and [[ghost]].\n")
     (w / "topics" / "alpha.md").write_text("---\ntype: topic\n---\n# Alpha page\n")
-    pages = {p["slug"]: p for p in ui.wiki_all(tmp_path)}
+    pages = {p["slug"]: p for p in project(tmp_path).wiki.list()}
     assert pages["topics/alpha"]["title"] == "Alpha page" and pages["index"]["tags"] == ["a"]
     home = pages["index"]
     assert "[the alpha](#/wiki/topics/alpha)" in home["markdown"] and "[ghost](#missing)" in home["markdown"]
@@ -41,7 +48,7 @@ def test_wiki_all_has_content_and_backlinks(tmp_path: Path):
     w.mkdir()
     (w / "index.md").write_text("---\ntitle: Home\n---\nSee [[other]].\n")
     (w / "other.md").write_text("# Other\n")
-    pages = {p["slug"]: p for p in ui.wiki_all(tmp_path)}
+    pages = {p["slug"]: p for p in project(tmp_path).wiki.list()}
     assert "(#/wiki/other)" in pages["index"]["markdown"]
     assert pages["other"]["backlinks"] == [{"slug": "index", "title": "Home"}]
 
@@ -53,10 +60,10 @@ def test_tasks_uses_cl9_bd_and_flags_ready(tmp_path: Path, monkeypatch):
                     + json.dumps(issues) + "'; fi\n")
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("CL9_BD", str(fake))
-    r = ui.tasks(tmp_path)
+    r = Live(project(tmp_path)).tasks()
     assert r["state"] == "ok" and [i["ready"] for i in r["issues"]] == [True, False]
     monkeypatch.setenv("CL9_BD", os.fspath(tmp_path / "missing"))
-    assert ui.tasks(tmp_path)["state"] == "no-bd"
+    assert Live(project(tmp_path)).tasks()["state"] == "no-bd"
 
 
 def test_one_bad_file_does_not_hide_the_others(tmp_path: Path):
@@ -76,7 +83,7 @@ def test_one_bad_file_does_not_hide_the_others(tmp_path: Path):
     (tmp_path.parent / "elsewhere").mkdir()
     (tmp_path.parent / "elsewhere" / "slides.md").write_text("# Outside\n")
     (tmp_path / "slides" / "linked").symlink_to(tmp_path.parent / "elsewhere")
-    lv = Live(tmp_path)
+    lv = Live(project(tmp_path))
     pages = {p["slug"]: p for p in lv.wiki}
     assert set(pages) == {"good", "my page", "secret"}
     assert "(#/wiki/my%20page)" in pages["good"]["markdown"] and pages["my page"]["title"] == "Spaces"
@@ -86,6 +93,6 @@ def test_one_bad_file_does_not_hide_the_others(tmp_path: Path):
 
 
 def test_binds_loopback_by_default(tmp_path: Path):
-    srv = ui.serve(tmp_path, "x")
+    srv = ui.serve(project(tmp_path))
     assert srv.server_address[0] == "127.0.0.1"
     srv.server_close()

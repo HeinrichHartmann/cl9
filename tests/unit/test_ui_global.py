@@ -40,7 +40,7 @@ def fleet(tmp_path: Path, monkeypatch):
 
 def test_index_projects_reads_index_only(fleet):
     ps = live.index_projects()
-    assert [(p["id"], p["name"], p["tasks_provider"]) for p in ps] == [(1, "alpha", "beads"), (2, "beta", "none")]
+    assert [(i, p.spec.name, p.spec.tasks_provider) for i, p in ps] == [(1, "alpha", "beads"), (2, "beta", "none")]
 
 
 def test_hub_is_lazy_and_counts_only_loaded(fleet):
@@ -99,7 +99,7 @@ def test_opened_project_follows_its_index_entry(fleet):
     idx = index.load()
     idx.projects[1].path = str(tmp_path / "moved")
     idx.save()
-    assert hub.get("2").root == tmp_path / "moved" and hub.get("2").wiki
+    assert hub.get("2").project.path == tmp_path / "moved" and hub.get("2").wiki
     moved = hub.get("2")
     idx.projects[1].removed = "2026-12-25"
     idx.save()

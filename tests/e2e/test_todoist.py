@@ -4,6 +4,8 @@ import tomllib
 
 import pytest
 
+from cl9.manifest import Manifest
+from cl9.project import Project
 from cl9.ui import live
 
 
@@ -71,7 +73,7 @@ def test_board(sandbox, tmp_path, monkeypatch):
     state(sandbox, tasks=tasks, comments={"a": [{"id": "1", "content": "hi", "postedAt": "2026-12-02T00:00:00Z"}], "z": [{"id": "2", "content": "no"}]})
     for k in ("CL9_TD", "FAKE_TD_DIR"):
         monkeypatch.setenv(k, os.fspath(sandbox.env[k]))
-    lv = live.Live(tmp_path, "todoist", "P1")
+    lv = live.Live(Project(tmp_path, Manifest(name="x", type="project", tasks_provider="todoist", tasks_project="P1")))
     got = lv.tasks()["issues"]
     assert [(i["id"], i["status"], i["priority"], i["labels"]) for i in got] == [
         ("a", "open", 1, []), ("b", "in_progress", 4, ["home"]), ("c", "blocked", 4, []), ("d", "closed", 4, [])]
@@ -80,7 +82,7 @@ def test_board(sandbox, tmp_path, monkeypatch):
         lv.comments("z")  # another project of the account
 
     lv.subscribe()
-    monkeypatch.setattr(live, "TODOIST_POLL", 1e-9)  # every poll asks again
+    monkeypatch.setattr(live, "ASK_AGAIN", 1e-9)  # every poll asks again
     assert lv.poll() == []  # nothing changed: nothing pushed
     state(sandbox, tasks=[*tasks, {**t, "id": "e", "content": "From the phone"}])
     assert [e["type"] for e in lv.poll()] == ["tasks"] and len(lv.tasks()["issues"]) == 5

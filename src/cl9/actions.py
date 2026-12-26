@@ -38,6 +38,7 @@ class Action:
     note: str = ""
     apply: Callable[[], object] | None = None
     backup: list[Path] = field(default_factory=list)  # the manifest, copied before it is rewritten
+    repair: bool = False  # changes or removes what is there: only `doctor --fix` does it, `init` leaves it as it is
 
     @property
     def risk(self) -> str:
