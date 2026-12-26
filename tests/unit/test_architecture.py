@@ -17,7 +17,7 @@ SRC = Path(__file__).parents[2] / "src" / "cl9"
 
 # interface -> (its own verbs, its providers)
 PARTS = {
-    "Storage": ({"publish"}, {"GitHub", "Git", "NoStorage"}),
+    "Storage": ({"changes", "publish"}, {"GitHub", "Git", "Fs"}),
     "Wiki": ({"list"}, {"WikiFolder"}),
     "Tasks": ({"list", "comments"}, {"Beads", "Todoist", "NoTasks"}),
     "Presentations": ({"list"}, {"SlidesFolder"}),
