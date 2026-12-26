@@ -105,11 +105,15 @@ def test_nothing_from_direnv_means_it_is_loaded_already(envrc):
     assert dict(p.environment.vars()) == dict(os.environ)
 
 
-def test_a_refused_envrc_is_told_and_cl9s_own_environment_is_used(envrc, monkeypatch, capsys):
+def test_a_refused_envrc_is_told_and_no_command_runs_without_it(envrc, monkeypatch):
     p, answer, _ = envrc
-    answer.update(code=1, out=json.dumps({"DIRENV_DIR": "x"}), err="direnv: error .envrc is blocked")
-    assert ("warn", True) in [(d.severity, ".envrc is blocked" in d.text) for d in p.diff("environment")]
+    answer.update(code=1, out=json.dumps({"DIRENV_DIR": "x"}), err="\x1b[31mdirenv: error .envrc is blocked\x1b[0m")
+    assert ("warn", True) in [(d.severity, d.text.endswith(".envrc is blocked")) for d in p.diff("environment")]
     assert dict(p.environment.vars()) == dict(os.environ)
     ran = []
     monkeypatch.setattr(direnv, "attach", lambda argv, cwd, env: ran.append((argv, cwd)) or 3)
-    assert p.environment.run(("make", "x")) == 3 and ran == [(["make", "x"], p.path)] and "is blocked" in capsys.readouterr().err
+    with pytest.raises(PartError, match="is blocked"):
+        p.environment.run(("make", "x"))
+    assert ran == []
+    answer.update(code=0, out="")
+    assert type(p)(p.path, p.spec).environment.run(("make", "x")) == 3 and ran == [(["make", "x"], p.path)]

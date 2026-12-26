@@ -1,7 +1,7 @@
 # ADR 0016: A project is made of parts, each run by a provider
 
 **Date**: 2026-12-26
-**Status**: Accepted; not built
+**Status**: Accepted; step 1 built, 2026-12-26
 **Builds on**: 0015 (spec, state, status, drift). **Changes**: 0008 (there is no plan of actions; a `diff` instead)
 
 ## Context

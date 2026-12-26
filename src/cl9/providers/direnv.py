@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
-import sys
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from ..manifest import MANIFEST
-from ..parts import Difference, Environment
+from ..parts import Difference, Environment, PartError
 from .process import attach, capture, found
 
 if TYPE_CHECKING:
@@ -44,7 +44,7 @@ class Direnv(Environment):
             if self._used():
                 r = capture(["direnv", "export", "json"], cwd=self.project.path)
                 if r.returncode != 0:
-                    self._refused = r.stderr.strip().split("\n")[-1] or "it failed"
+                    self._refused = re.sub(r"\x1b\[[\d;]*m", "", r.stderr).strip().split("\n")[-1] or "it failed"
                 for k, v in (json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else {}).items():  # silent when it is loaded already
                     if v is None:
                         self._loaded.pop(k, None)
@@ -56,9 +56,10 @@ class Direnv(Environment):
         return [*(["direnv", "exec", str(self.project.path)] if self._used() else []), *command]
 
     def run(self, command: Sequence[str]) -> int:
+        """PartError when direnv refuses the .envrc: the command never runs in another environment than it was meant for."""
         env = self.vars()
         if self._refused:
-            print(f"warning: direnv did not load .envrc: {self._refused}", file=sys.stderr)
+            raise PartError(f"direnv did not load .envrc, nothing ran: {self._refused}")
         return attach([*command], self.project.path, env)
 
     def _used(self) -> bool:

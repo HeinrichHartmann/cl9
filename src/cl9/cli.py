@@ -25,7 +25,7 @@ from .manifest import (
     Manifest,
     default_resume,
 )
-from .parts import ScreenError
+from .parts import PartError, ScreenError
 from .project import Project
 
 
@@ -145,7 +145,7 @@ def run(project: Project, argv: tuple[str, ...]) -> int:
     """Run ARGV in this project's folder and environment (use `--` before it). Exit code passes through."""
     try:
         return project.environment.run(argv)
-    except OSError as e:
+    except (OSError, PartError) as e:
         raise click.ClickException(str(e)) from None
 
 

@@ -37,6 +37,10 @@ the command's exit code. It MUST NOT go through a shell; the user passes `sh -c`
 - **WHEN** `cl9 run -- sh -c "exit 3"` runs in a project
 - **THEN** cl9 exits 3
 
+#### Scenario: Blocked .envrc
+- **WHEN** direnv refuses the project's `.envrc` and `cl9 run -- <cmd>` runs
+- **THEN** it fails with direnv's reason and the command does not run
+
 #### Scenario: Working directory is the root
 - **WHEN** `cl9 run -- pwd` runs in a sub-folder
 - **THEN** it prints the project root
