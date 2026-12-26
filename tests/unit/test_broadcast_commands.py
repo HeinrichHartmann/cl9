@@ -42,3 +42,9 @@ def test_both_take_the_same(path):
     many = leaves(broadcast()).get(path)
     assert many, f"no `cl9 broadcast {' '.join(path)}`"
     assert looks(many) == looks(per_project()[path])
+
+
+@pytest.mark.parametrize("group", ["task", "wiki", "presentation"])
+def test_these_can_only_be_listed_for_now(group):
+    c = main.commands[group]
+    assert isinstance(c, click.Group) and set(c.commands) == {"list"}

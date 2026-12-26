@@ -12,61 +12,86 @@ them, and reconciling screens and agents would add more.
 
 ## Decision
 
-### 1. `Project` holds the target state
+### 1. `Project` holds the target and has the parts
 ```python
 class Project:
-    path: Path
+    path: Path      # a real local folder
     spec: Spec      # project.toml: the target
-    state: State    # state.toml: which real things are ours (ADR 0015)
+    state: State    # state.toml: which real things are ours (ADR 0015; from step 2 on)
 
-    screen: Screen; agent: Agent; tasks: Tasks; storage: Storage; wiki: Wiki; presentations: Presentations
+    storage; environment; wiki; tasks; presentations; screen; agent     # one provider object each
 
-    def plan(self) -> list[Action]: ...    # asks every part, in order
-    def apply(self, plan) -> None: ...     # carries it out, stops at the first failure (ADR 0008)
+    def plan(self) -> list[Step]: ...       # what makes it a cl9 project, then every part's plan, in this order
+    def apply(self, steps) -> None: ...     # every part's apply, in this order; stops at the first failure
 ```
-`Project` knows no tool. It picks the provider the spec names for each part and delegates.
+`Project` knows no tool. It is the factory: a table from the spec's value to a class is the only place that
+chooses a provider.
 
-### 2. Each part is an interface, implemented by providers
-| Part | Providers (classes) | Command |
-|---|---|---|
-| `Screen` | `Herdr`, `Tmux`, `NoScreen` | `cl9 screen open / close` |
-| `Agent` | `ClaudeCode`, `OpenCode` | `cl9 agent start / suspend` |
-| `Tasks` | `Beads`, `Todoist`, `NoTasks` | `cl9 task list` (add, do, close later) |
-| `Storage` | `GitHub`, `Git`, `NoStorage` | |
-| `Wiki` | `WikiFolder` (`wiki/`) | `cl9 wiki list` (create later) |
-| `Presentations` | `SlidesFolder` (`slides/`) | `cl9 presentation list` |
-
-`cl9/project.py` has `Project`, `cl9/parts.py` the interfaces, `cl9/providers/` the implementations.
-`tests/unit/test_architecture.py` checks this structure and the rules below on the source.
-
-A provider object is created for one project and holds a reference to it. Every part has:
+### 2. Every provider MUST have `plan`, `apply` and `help`
 ```python
-class Part(ABC):
-    def __init__(self, project: Project): ...
-    def status(self): ...                       # what is there now; the only method that looks
-    def check(self) -> list[Finding]: ...       # drift, in words, for doctor
-    def plan(self) -> list[Action]: ...         # the steps from status to spec; changes nothing
-    def brief(self) -> str: ...                 # its line in the generated .cl9/AGENTS.md
-```
-and each interface adds its own verbs: `Screen.open/close/run/send`, `Agent.start/suspend`,
-`Tasks.list/comments`, `Wiki.list`, `Presentations.list`, `Storage.publish`. Commands and the UI call these and never a tool.
+class Step:
+    part: str                       # "tasks"
+    what: str                       # what differs: "no Todoist project recorded"
+    severity: str                   # error | warn | info | ok
+    fix: str                        # what will be done, or what the user can do
+    do: Callable[[], None] | None   # None: cl9 cannot or must not fix it
 
-### 3. Rules
-- **No `if provider == …` outside the place that picks the provider.** "None" is a provider too: it has
-  nothing, plans nothing and says so.
-- What belongs to a tool lives in its provider: the status hook in Claude Code, undoing beads' git hooks in
-  beads, visibility and Pages in GitHub.
-- A provider that cannot read its status (offline, not logged in) says so and plans nothing. Unknown is not
-  "missing".
-- Only a provider writes its section of the state, and only after the real thing exists.
-- **Order:** storage, wiki, tasks, presentations, screen, agent, and storage's `publish` at the end: the
-  repository has to exist first, but goes to GitHub with what the others committed (`bd init` does). To
-  take down, the reverse. An agent runs on the
-  project's screen: it asks `project.screen` to run it and knows neither Herdr nor tmux.
+class Part(ABC):
+    def __init__(self, project): ...
+    @abstractmethod
+    def plan(self) -> list[Step]: ...       # looks, compares with the spec, changes nothing
+    def apply(self, steps) -> None: ...     # carries out its steps; written once, here
+    @abstractmethod
+    def help(self) -> str: ...              # how agents work with it, for the generated .cl9/AGENTS.md
+```
+Problem and repair are one thing, a `Step`, so they cannot drift apart. There is no separate check or status.
+
+### 3. What a part has besides
+| Part | Besides `plan`, `apply`, `help` | Providers |
+|---|---|---|
+| `Storage` | `changes(*paths)`: what is not saved yet; None: no history, so no answer | `Fs`, `Git`, `GitHub` |
+| `Environment` | `vars()`, `argv(command)`, `run(command)` | `Direnv` |
+| `Wiki` | `list()` | `WikiFolder` |
+| `Tasks` | `list()` | `Beads`, `Todoist`, `NoTasks` |
+| `Presentations` | `list()` | `SlidesFolder` |
+| `Screen` | `run(command)`, `send(terminal, text)`; step 3: `open()`, `close()` | `Herdr`, `Tmux`, `NoScreen` |
+| `Agent` | `status()`, `start()`, `command()`; step 3: `suspend()` | `ClaudeCode`, `OpenCode` |
+
+This list is exact. A further public method is a decision, made here and in the architecture test; what a
+provider needs for itself is private (`_name`).
+
+**Tasks, wiki and presentations have `list` and nothing else**, and so do their commands. `list` returns
+objects that carry all the web UI shows, so nothing goes around the class:
+```python
+class Task:          id, title, status, priority, description, labels, created, updated, closed, …;  comments()
+class Page:          path, title, updated, type, tags, markdown, backlinks
+class Presentation:  path, title, date, slides
+```
+- `Task.comments()` asks the tool when it is called: comments cost one call per task.
+- `list` may be called every second: a provider returns the same list object until something has changed, and
+  finds that out cheaply (file times, beads' database state, for Todoist at most every 20 s). That is all the
+  live UI needs.
+
+### 4. Who may know what
+- **Nobody asks which provider it is.** No comparison with a provider's name, no `isinstance`.
+- **Only the provider knows its tool**, and processes start in one file, `providers/process.py`, which only
+  providers use. git is a tool, of the storage.
+- **cl9 does not start cl9.** A command is a function of a project, defined once and registered twice: for the
+  current project, and under `broadcast` for each selected one.
+- "None" is a provider too: it has nothing, plans nothing and says so.
+- Unknown is not missing: a provider that cannot look (offline, not logged in) says so and offers no repair.
+- A provider reaches other parts only through `self.project`. The agent runs on `project.screen` and knows
+  neither Herdr nor tmux.
+- Storage guarantees that `project.path` is a real local folder, a plain `Path`. A remote store would mount or sync it.
+- cl9 does not commit or push for the agent. A new GitHub repository gets the commits there are.
 - What makes a folder a cl9 project (manifest, index, brief, migrations) is `Project`'s own and has no provider.
 
-### 4. `doctor` stays the command
-`cl9 doctor` prints every part's `check`, `--fix` prints `project.plan()`, `--yes` runs `project.apply()`.
+`cl9/project.py` has `Project`, `cl9/parts.py` the interfaces, `cl9/providers/` the implementations.
+`tests/unit/test_architecture.py` and `test_broadcast_commands.py` check all this on the source and on the
+command objects.
+
+### 5. `doctor` stays the command
+`cl9 doctor` prints `project.plan()`, `--fix` only the steps cl9 can do, `--yes` runs `project.apply()`.
 `cl9 plan` and `cl9 apply` may replace it later.
 
 ## Consequences
@@ -74,6 +99,8 @@ and each interface adds its own verbs: `Screen.open/close/run/send`, `Agent.star
 + Commands, UI, `doctor` and the agent context cannot disagree: they ask the same object.
 + Reconciling can be tested per provider, with a fake tool, as today.
 - A large change to working code, so in steps, each its own pull request:
-  1. `Project`, the interfaces and the providers from today's code. No change in behaviour; the tests stay as they are.
+  1. `Project`, the interfaces and the providers from today's code; `broadcast` by function call. Behaviour stays, except
+     that `doctor` words problem and repair together, and cl9 no longer undoes git hooks that beads installed
+     (`bd init` runs with `--skip-hooks`).
   2. `state.toml` (standard 4).
   3. Screen and agent are reconciled; `screen`, `agent`, `start`, `suspend` and `adopt`.

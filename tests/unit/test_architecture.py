@@ -15,17 +15,17 @@ import pytest
 
 SRC = Path(__file__).parents[2] / "src" / "cl9"
 
-# interface -> (its own verbs, its providers)
+# interface -> (what it has besides COMMON, its providers). Exact: a method more is a decision, made here and in the ADR.
 PARTS = {
-    "Storage": ({"changes", "publish"}, {"GitHub", "Git", "Fs"}),
+    "Storage": ({"changes"}, {"GitHub", "Git", "Fs"}),
+    "Environment": ({"vars", "argv", "run"}, {"Direnv"}),
     "Wiki": ({"list"}, {"WikiFolder"}),
-    "Tasks": ({"list", "comments"}, {"Beads", "Todoist", "NoTasks"}),
+    "Tasks": ({"list"}, {"Beads", "Todoist", "NoTasks"}),
     "Presentations": ({"list"}, {"SlidesFolder"}),
     "Screen": ({"run", "send"}, {"Herdr", "Tmux", "NoScreen"}),
-    "Agent": ({"start"}, {"ClaudeCode", "OpenCode"}),
-    "Environment": ({"argv", "vars", "run"}, {"Direnv"}),  # the project's variables; `run` is `cl9 run -- CMD`
+    "Agent": ({"status", "start", "command"}, {"ClaudeCode", "OpenCode"}),
 }
-COMMON = {"status", "check", "plan", "brief"}
+COMMON = {"plan", "apply", "help"}  # every provider has these three
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
 PROVIDER_VALUES = {"beads", "todoist", "github", "git", "herdr", "tmux", "claude", "opencode"}  # as written in the spec
 PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "provider", "manager"}
@@ -61,6 +61,10 @@ def names(nodes: list[ast.expr]) -> set[str]:
 
 def methods(c: ast.ClassDef) -> set[str]:
     return {n.name for n in c.body if isinstance(n, ast.FunctionDef)}
+
+
+def public(c: ast.ClassDef) -> set[str]:
+    return {m for m in methods(c) if not m.startswith("_")}
 
 
 def abstract(c: ast.ClassDef) -> set[str]:
@@ -161,23 +165,29 @@ def test_project_holds_the_spec_and_every_part():
     declared = {n.target.id for n in project.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)} | methods(project)
     declared |= {n.attr for n in ast.walk(project) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)}
     assert {"path", "spec"} | {p.lower() for p in PARTS} <= declared
-    assert {"plan", "apply", "check"} <= methods(project)
+    assert {"plan", "apply"} <= methods(project)
 
 
 def test_project_delegates_to_the_parts():
     project = classes(tree_of("project.py"))["Project"]
-    for verb in ("plan", "check"):
+    for verb in ("plan", "apply"):
         body = next(n for n in project.body if isinstance(n, ast.FunctionDef) and n.name == verb)
         called = {n.func.attr for n in ast.walk(body) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
         assert verb in called, f"Project.{verb} does not ask the parts for their {verb}"
 
 
+def test_every_part_can_plan_apply_and_help():
+    """`apply` is written once, in Part: it carries out the steps `plan` returned. The other two are each provider's own."""
+    part = classes(tree_of("parts.py")).get("Part")
+    assert part and public(part) == COMMON
+    assert abstract(part) == {"plan", "help"}
+
+
 @pytest.mark.parametrize("part", PARTS)
 def test_each_part_is_an_interface(part):
     found = classes(tree_of("parts.py"))
-    assert "Part" in found and COMMON <= abstract(found["Part"])
     assert part in found and "Part" in names(found[part].bases)
-    assert PARTS[part][0] <= abstract(found[part])
+    assert public(found[part]) - COMMON == PARTS[part][0] == abstract(found[part]) - COMMON
 
 
 @pytest.mark.parametrize("part", PARTS)
@@ -193,8 +203,9 @@ def test_each_part_has_its_providers_and_they_implement_it(part):
     for p in providers:
         bases = all_bases(found[p])
         assert part in bases, f"{p} does not implement {part}"
-        has = methods(found[p]).union(*(methods(found[b]) for b in bases if b in found))
-        assert COMMON | verbs <= has, f"{p} lacks {sorted((COMMON | verbs) - has)}"
+        has = public(found[p]).union(*(public(found[b]) for b in bases if b in found)) | {"apply"}  # from Part
+        assert has >= COMMON | verbs, f"{p} lacks {sorted((COMMON | verbs) - has)}"
+        assert has <= COMMON | verbs, f"{p} offers more than {part}: {sorted(has - COMMON - verbs)}; is that private (_name)?"
 
 
 # ---- who may know what --------------------------------------------------------------------------
@@ -258,6 +269,16 @@ def test_providers_know_neither_the_commands_nor_each_other():
                 bad.add(mod)  # an agent asks project.screen, not Herdr
         found[f] = sorted(bad)
     assert not report(found), f"knows too much:\n{report(found)}"
+
+
+def test_the_views_go_through_the_parts():
+    """The web UI and the list commands show what `list` returns; they do not look into wiki/, slides/ or a task store."""
+    looks = {"glob", "rglob", "iterdir", "walk", "scandir", "stat"}
+    found = {f: [n.lineno for n in ast.walk(t) if isinstance(n, ast.Attribute) and n.attr in looks]
+             for f, t in sources().items() if f.startswith("ui/") or f == "lists.py"}
+    found |= {f"{f} (yaml)": [1] for f, t in sources().items() if not is_provider(f) for n in ast.walk(t)
+              if isinstance(n, ast.Import) and any(a.name == "yaml" for a in n.names)}
+    assert not report(found), f"goes around the parts:\n{report(found)}"
 
 
 def test_interfaces_know_no_implementation():
