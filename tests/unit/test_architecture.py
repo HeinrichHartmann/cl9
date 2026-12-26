@@ -19,9 +19,9 @@ SRC = Path(__file__).parents[2] / "src" / "cl9"
 PARTS = {
     "Storage": ({"changes"}, {"GitHub", "Git", "Fs"}),
     "Environment": ({"vars", "argv", "run"}, {"Direnv"}),
-    "Wiki": ({"list"}, {"WikiFolder"}),
-    "Tasks": ({"list"}, {"Beads", "Todoist", "NoTasks"}),
-    "Presentations": ({"list"}, {"SlidesFolder"}),
+    "Wiki": ({"list", "get"}, {"WikiFolder"}),
+    "Tasks": ({"list", "get", "comments"}, {"Beads", "Todoist", "NoTasks"}),
+    "Presentations": ({"list", "get"}, {"SlidesFolder"}),
     "Screen": ({"run", "send"}, {"Herdr", "Tmux", "NoScreen"}),
     "Agent": ({"status", "start", "command"}, {"ClaudeCode", "OpenCode"}),
 }
@@ -271,8 +271,22 @@ def test_providers_know_neither_the_commands_nor_each_other():
     assert not report(found), f"knows too much:\n{report(found)}"
 
 
+def fields(c: ast.ClassDef) -> set[str]:
+    return {n.target.id for n in c.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)}
+
+
+@pytest.mark.parametrize(("row", "whole", "only_whole"), [
+    ("TaskRow", "Task", {"description"}), ("PageRow", "Page", {"markdown"}), ("PresentationRow", "Presentation", {"slides"})])
+def test_a_list_carries_no_content(row, whole, only_whole):
+    """`list` returns rows, `get` the whole thing: a row with the content added."""
+    found = classes(tree_of("parts.py"))
+    assert {row, whole} <= set(found), f"parts.py has no {row} and {whole}"
+    assert row in names(found[whole].bases)
+    assert not only_whole & fields(found[row]) and only_whole <= fields(found[whole])
+
+
 def test_the_views_go_through_the_parts():
-    """The web UI and the list commands show what `list` returns; they do not look into wiki/, slides/ or a task store."""
+    """The web UI and the list commands show what `list` and `get` return; they do not look into wiki/, slides/ or a task store."""
     looks = {"glob", "rglob", "iterdir", "walk", "scandir", "stat"}
     found = {f: [n.lineno for n in ast.walk(t) if isinstance(n, ast.Attribute) and n.attr in looks]
              for f, t in sources().items() if f.startswith("ui/") or f == "lists.py"}

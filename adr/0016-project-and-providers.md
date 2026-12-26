@@ -51,26 +51,32 @@ Problem and repair are one thing, a `Step`, so they cannot drift apart. There is
 |---|---|---|
 | `Storage` | `changes(*paths)`: what is not saved yet; None: no history, so no answer | `Fs`, `Git`, `GitHub` |
 | `Environment` | `vars()`, `argv(command)`, `run(command)` | `Direnv` |
-| `Wiki` | `list()` | `WikiFolder` |
-| `Tasks` | `list()` | `Beads`, `Todoist`, `NoTasks` |
-| `Presentations` | `list()` | `SlidesFolder` |
+| `Wiki` | `list()`, `get(id)` | `WikiFolder` |
+| `Tasks` | `list()`, `get(id)`, `comments(id)` | `Beads`, `Todoist`, `NoTasks` |
+| `Presentations` | `list()`, `get(id)` | `SlidesFolder` |
 | `Screen` | `run(command)`, `send(terminal, text)`; step 3: `open()`, `close()` | `Herdr`, `Tmux`, `NoScreen` |
 | `Agent` | `status()`, `start()`, `command()`; step 3: `suspend()` | `ClaudeCode`, `OpenCode` |
 
 This list is exact. A further public method is a decision, made here and in the architecture test; what a
 provider needs for itself is private (`_name`).
 
-**Tasks, wiki and presentations have `list` and nothing else**, and so do their commands. `list` returns
-objects that carry all the web UI shows, so nothing goes around the class:
+**Tasks, wiki and presentations: `list` is lean, `get` is whole.** A list never carries content.
 ```python
-class Task:          id, title, status, priority, description, labels, created, updated, closed, …;  comments()
-class Page:          path, title, updated, type, tags, markdown, backlinks
-class Presentation:  path, title, date, slides
+class TaskRow:                     id, title, status, priority, labels, updated
+class Task(TaskRow):               description, created, closed, depends_on, …
+
+class PageRow:                     id, title, type, tags, updated          # id: the path below wiki/, without .md
+class Page(PageRow):               markdown, backlinks, …
+
+class PresentationRow:             id, title, date, count                  # id: the folder below slides/
+class Presentation(PresentationRow):  slides, …
 ```
-- `Task.comments()` asks the tool when it is called: comments cost one call per task.
-- `list` may be called every second: a provider returns the same list object until something has changed, and
-  finds that out cheaply (file times, beads' database state, for Todoist at most every 20 s). That is all the
-  live UI needs.
+- `get` and `comments` raise `KeyError` for an id the project does not have, also when the tool knows it from
+  elsewhere (Todoist answers for the whole account).
+- `updated` changes with the item. The live UI compares two lists and gets only what changed.
+- `list` may be called every second; a provider keeps its last answer until something changed, and finds that out
+  cheaply (file times, beads' database state, for Todoist at most every 20 s).
+- The commands expose only `list` for now: `cl9 task list`, `cl9 wiki list`, `cl9 presentation list`.
 
 ### 4. Who may know what
 - **Nobody asks which provider it is.** No comparison with a provider's name, no `isinstance`.
