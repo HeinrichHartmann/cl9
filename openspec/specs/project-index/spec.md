@@ -55,12 +55,12 @@ SHALL be idempotent.
 - **THEN** the manifest, `.cl9/AGENTS.md`, wiki skeleton, beads tracker, `AGENTS.md` with the pointer line, `CLAUDE.md` link and a `.gitignore` ignoring `.cl9/` exist, the project is registered, and the only new commit, if any, is the one `bd init` makes
 
 ### Requirement: Providers are chosen per project, none included
-`cl9 init` SHALL accept `--tasks-provider` (`beads` or `none`, default `beads`) and
+`cl9 init` SHALL accept `--tasks` (`beads`, `todoist` or `none`, default `beads`) and
 `--screen-manager` (`herdr`, `tmux` or `none`, default `herdr`) and record them in the manifest.
 When a provider is `none`, cl9 SHALL neither set it up nor report findings about it.
 
 #### Scenario: No tasks provider
-- **WHEN** `cl9 init --tasks-provider none` runs with `bd` on PATH
+- **WHEN** `cl9 init --tasks none` runs with `bd` on PATH
 - **THEN** no `bd` command runs, the manifest records `provider = "none"`, and `cl9 doctor` reports nothing about a tracker
 
 ### Requirement: Tools keep their own behaviour

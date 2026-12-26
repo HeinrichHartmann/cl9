@@ -34,6 +34,11 @@ def gh() -> str:
     return os.environ.get("CL9_GH") or "gh"
 
 
+def td() -> str:
+    """The Todoist CLI (CL9_TD, default td)."""
+    return os.environ.get("CL9_TD") or "td"
+
+
 def cl9_bin() -> list[str]:
     """The cl9 command to call back into: CL9_BIN, else the running build (`sys.executable -m cl9`)."""
     exe = os.environ.get("CL9_BIN")

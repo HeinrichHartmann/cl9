@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from . import beads, github, index, pages, projects, section, status, templates
+from . import beads, github, index, pages, projects, section, status, templates, todoist
 from .actions import Action
 from .gitstate import GitState, git
 from .manifest import LOCAL_DIR, MANIFEST, Manifest
@@ -220,8 +220,27 @@ def wiki(root: Path, m: Manifest) -> list[Action]:
 BD_TOUCHED = (".gitignore", "AGENTS.md", "CLAUDE.md", ".claude", ".codex", ".cursor", ".agents")
 
 
+def todoist_project(root: Path, m: Manifest) -> list[Action]:
+    """Create the project's Todoist project and record its id. One that has the name already is the owner's: never taken over."""
+    if m.tasks_provider != "todoist" or m.tasks_project:
+        return []
+    try:
+        taken = todoist.find(m.name)
+    except todoist.TodoistError as e:
+        return [Action("skip", "Todoist", str(e))]
+    if taken:
+        return [Action("skip", "Todoist", f"there is a project {m.name!r} already: to use it, set project = \"{taken}\" under [tasks] in {MANIFEST}")]
+
+    def apply() -> None:
+        m.tasks_project = todoist.create(m.name)
+        m.save(root)
+        (root / section.FILE).write_text(section.expected(m))  # names the id
+
+    return [Action("run", "Todoist", f"create project {m.name!r}", apply, [root / MANIFEST])]
+
+
 def beads_store(root: Path, m: Manifest) -> list[Action]:
-    if m.tasks_provider == "none" or (root / ".beads").is_dir():
+    if m.tasks_provider != "beads" or (root / ".beads").is_dir():
         return []
     if not beads.available():
         return [Action("skip", ".beads/", "`bd` not on PATH: install beads")]
@@ -242,7 +261,7 @@ def beads_store(root: Path, m: Manifest) -> list[Action]:
 def beads_hooks(root: Path, m: Manifest) -> list[Action]:
     """Undo beads' git-hook take-over (design §4.3). Never deletes .beads/hooks."""
     st = beads.BeadsState.read(root)
-    if m.tasks_provider == "none" or not st.hooks_path:
+    if m.tasks_provider != "beads" or not st.hooks_path:
         return []
     hooks = GitState.hooks_dir(root)
     out = [Action("git-config", "core.hooksPath", f"unset (was {st.hooks_path})",
@@ -326,9 +345,9 @@ def github_repo(root: Path, m: Manifest) -> list[Action]:
     return out
 
 
-INIT_STEPS: list[Step] = [git_repo, local_dir, gitignore, status_hook, brief_files, cl9_brief, pointer, wiki, beads_store, website, github_repo]
+INIT_STEPS: list[Step] = [git_repo, local_dir, gitignore, status_hook, brief_files, cl9_brief, pointer, wiki, beads_store, todoist_project, website, github_repo]
 FIX_STEPS: list[Step] = [identity, git_repo, local_dir, gitignore, status_hook, drop_sessions, brief_move, brief_files, legacy_section, cl9_brief, pointer,
-                         wiki, beads_store, beads_hooks, website, github_repo]
+                         wiki, beads_store, beads_hooks, todoist_project, website, github_repo]
 
 
 def plan(root: Path, m: Manifest, steps: list[Step]) -> list[Action]:

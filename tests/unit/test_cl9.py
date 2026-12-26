@@ -37,6 +37,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_TMUX_CONF", "/dev/null")
     monkeypatch.setenv("CL9_HC", "/nonexistent/hc")
     monkeypatch.setenv("CL9_GH", "/nonexistent/gh")
+    monkeypatch.setenv("CL9_TD", "/nonexistent/td")
     monkeypatch.setattr(beads, "init", lambda root: (root / ".beads").mkdir())
     monkeypatch.setattr(beads, "available", lambda: True)
 
@@ -486,7 +487,7 @@ def test_providers_none_round_trip(repo, monkeypatch):
         raise AssertionError("bd must not run")
 
     monkeypatch.setattr(beads, "init", boom)
-    r = CliRunner().invoke(main, ["init", str(repo), "-t", "research", "--tasks-provider", "none",
+    r = CliRunner().invoke(main, ["init", str(repo), "-t", "research", "--tasks", "none",
                                   "--screen-manager", "tmux"])
     assert r.exit_code == 0, r.output
     m = Manifest.load(repo)

@@ -88,7 +88,10 @@ export function loadComments(id) {
   chain = p
   return (inflight[id] = p)
 }
-export const commentCount = (id) => (store.tasks?.issues || []).find((x) => x.id === id)?.comment_count || 0
+export const commentCount = (id) => {   // Todoist does not say: 1, so they are loaded
+  const i = (store.tasks?.issues || []).find((x) => x.id === id)
+  return i?.comments_unknown ? 1 : i?.comment_count || 0
+}
 export function prefetch(list, cur) {   // next, next+1, prev
   const i = list.indexOf(cur)
   for (const id of [list[i + 1], list[i + 2], list[i - 1]]) if (id && commentCount(id)) loadComments(id)

@@ -14,7 +14,7 @@ def calls(sandbox):
 def new(sandbox, name, *args):
     p = sandbox.projects / name
     p.mkdir()
-    sandbox.cl9("init", p, "-t", "project", "--tasks-provider", "none", *args)
+    sandbox.cl9("init", p, "-t", "project", "--tasks", "none", *args)
     return p
 
 

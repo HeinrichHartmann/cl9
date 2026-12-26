@@ -160,7 +160,7 @@ def test_status_hook_end_to_end(sandbox):
     proj = sandbox.projects / "hooked"
     proj.mkdir(parents=True)
     sandbox.git(proj, "init", "-q", "-b", "main")
-    sandbox.cl9("init", proj, "-t", "development", "--tasks-provider", "none", "--session", "S1")
+    sandbox.cl9("init", proj, "-t", "development", "--tasks", "none", "--session", "S1")
     settings = proj / ".claude/settings.local.json"
     data = json.loads(settings.read_text())
     data["permissions"] = {"allow": ["Bash(ls)"]}

@@ -8,10 +8,10 @@ The read-only web UI over a project's tasks, wiki and slides (`cl9 ui`), and ove
 ## Requirements
 
 ### Requirement: One project's UI
-`cl9 ui` SHALL serve a web UI with three views over the current project: tasks (beads), wiki
+`cl9 ui` SHALL serve a web UI with three views over the current project: tasks (beads or Todoist), wiki
 (`wiki/`) and slides (`slides/<deck>/slides.md`). It MUST be read-only: no request changes
 a project, including `bd`'s own bookkeeping.
-A project whose tasks provider is `none` SHALL show that it has no tasks, and no `bd` command runs.
+A project whose tasks provider is `none` SHALL show that it has no tasks, and no `bd` or `td` command runs.
 
 #### Scenario: Three views
 - **WHEN** `cl9 ui` runs in a project with tasks, wiki pages and a deck

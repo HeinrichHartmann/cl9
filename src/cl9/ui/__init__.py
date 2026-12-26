@@ -21,7 +21,7 @@ from urllib.parse import quote, unquote, urlparse
 
 import yaml
 
-from cl9 import env
+from cl9 import env, todoist
 
 if TYPE_CHECKING:
     from cl9.ui.live import Hub, Live
@@ -96,6 +96,15 @@ def tasks(root: Path) -> dict:
     ready_ids = {i["id"] for i in ready if isinstance(i, dict)}  # type: ignore[union-attr]
     issues = [{**i, "ready": i["id"] in ready_ids} for i in all_ if isinstance(i, dict)]  # type: ignore[union-attr]
     return {"state": "ok", "issues": issues}
+
+
+def todoist_tasks(project: str) -> dict:
+    if not project:
+        return {"state": "no-db", "hint": "No Todoist project yet: run `cl9 doctor --fix`.", "issues": []}
+    try:
+        return {"state": "ok", "issues": todoist.issues(project)}
+    except todoist.TodoistError as e:
+        return {"state": "no-db", "hint": str(e), "issues": []}
 
 
 def comments(root: Path, task_id: str) -> list:
@@ -286,8 +295,8 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
             match rest:
                 case ["tasks"]:
                     self._json(live.tasks())
-                case ["tasks", tid] if live.tasks_enabled:
-                    self._json(comments(root, tid))
+                case ["tasks", tid] if live.provider != "none":
+                    self._json(live.comments(tid))
                 case ["wiki"]:
                     self._json(live.wiki)
                 case ["slides"]:
@@ -328,18 +337,19 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                         self._json({"error": "not found"}, 404)
             except KeyError:
                 self._json({"error": "not found"}, 404)
-            except BdError as e:
+            except (BdError, todoist.TodoistError) as e:
                 self._json({"error": str(e)}, 502)
 
     return H
 
 
 def serve(root: Path, project: str, host: str = "127.0.0.1", port: int = 0,
-          tasks_provider: str = "beads") -> ThreadingHTTPServer:
+          tasks_provider: str = "beads", tasks_project: str = "") -> ThreadingHTTPServer:
     """`cl9 ui`: one project. Its sources are polled (~1 s) once a client opens it."""
     from cl9.ui.live import Hub
 
-    hub = Hub(lambda: [{"id": "local", "name": project, "path": str(root), "tasks_provider": tasks_provider}])
+    hub = Hub(lambda: [{"id": "local", "name": project, "path": str(root), "tasks_provider": tasks_provider,
+                        "tasks_project": tasks_project}])
     return _server(hub, "local", host, port)
 
 

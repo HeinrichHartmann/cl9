@@ -17,7 +17,7 @@ none. For `none` cl9 SHALL create no repository and report nothing about a missi
 - **THEN** the folder is a local git repository and nothing was sent to GitHub
 
 #### Scenario: None
-- **WHEN** `cl9 init --storage none --tasks-provider none` runs
+- **WHEN** `cl9 init --storage none --tasks none` runs
 - **THEN** there is no git repository and `cl9 doctor` does not ask for one
 
 ### Requirement: A github project is on GitHub

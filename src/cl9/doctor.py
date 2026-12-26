@@ -7,7 +7,18 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import beads, github, index, pages, projects, section, skills, status, templates
+from . import (
+    beads,
+    github,
+    index,
+    pages,
+    projects,
+    section,
+    skills,
+    status,
+    templates,
+    todoist,
+)
 from .gitstate import GitState
 from .manifest import MANIFEST, STANDARD, Manifest, ManifestError
 from .wiki import Wiki
@@ -174,6 +185,8 @@ def check_wiki(root: Path, git: GitState) -> list[Finding]:
 def check_tasks(root: Path, m: Manifest | None) -> list[Finding]:
     if m is not None and m.tasks_provider == "none":
         return []
+    if m is not None and m.tasks_provider == "todoist":
+        return _todoist(m)
     out = []
     if not (root / ".beads").is_dir():
         out.append(Finding(ERROR, "tasks", "beads not initialized (.beads/ missing)", "cl9 doctor --fix"))
@@ -187,6 +200,17 @@ def check_tasks(root: Path, m: Manifest | None) -> list[Finding]:
         out.append(Finding(INFO, "tasks", f"beads blocks in brief: {'; '.join(st.agents_blocks)}",
                            "bd setup <recipe> --remove (the cl9 section covers tasks)"))
     return out or [Finding(OK, "tasks", "beads")]
+
+
+def _todoist(m: Manifest) -> list[Finding]:
+    if not todoist.available():
+        return [Finding(ERROR, "tasks", "`td` not on PATH", "npm install -g @todoist/cli, then td auth login")]
+    if not m.tasks_project:
+        return [Finding(ERROR, "tasks", "no Todoist project recorded", "cl9 doctor --fix")]
+    try:
+        return [Finding(OK, "tasks", f"Todoist project {todoist.name_of(m.tasks_project)!r}")]
+    except todoist.TodoistError as e:
+        return [Finding(WARN, "tasks", f"could not read the Todoist project: {e}")]
 
 
 def check_tools(m: Manifest | None) -> list[Finding]:
