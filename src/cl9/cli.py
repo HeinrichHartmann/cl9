@@ -17,9 +17,9 @@ from . import (
     env,
     global_doctor,
     index,
+    lists,
     migrations,
     msgs,
-    projects,
     screen,
     skills,
     status,
@@ -369,21 +369,12 @@ def run(argv: tuple[str, ...]) -> None:
 
 
 main.add_command(broadcast)
+lists.commands(main, _require_root)
 
 
 @main.group("global")
 def global_() -> None:
     """State that belongs to no single project (the index)."""
-
-
-@global_.command("ls")
-def global_ls() -> None:
-    """List the index as stored (removed entries marked); nothing runs in the projects."""
-    live = {e.id: m for e, m in projects.registered()}
-    for e in sorted(index.load().projects, key=lambda e: e.id):
-        m = live.get(e.id)
-        name = m.name if m else "-"
-        click.echo(f"{e.id:<4} {'removed' if e.removed else 'live':<8} {name:<24} {e.path}")
 
 
 @global_.command("doctor")

@@ -171,7 +171,7 @@ class Manifest:
             f"# cl9 project manifest (see `cl9 doctor`)\n"
             f"standard = {self.standard}\n"
             f"uuid = {q(self.uuid)}             # identity, never changes\n"
-            f"id = {self.id}                 # slot in the index (cl9 global ls)\n"
+            f"id = {self.id}                 # slot in the index (cl9 list)\n"
             f"name = {q(self.name)}\n"
             f"type = {q(self.type)}            # {' | '.join(TYPES)}\n"
             f"parent = {q(self.parent)}             # advisory: who this project reports to\n"

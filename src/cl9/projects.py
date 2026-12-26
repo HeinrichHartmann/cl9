@@ -10,11 +10,13 @@ from .manifest import Manifest, ManifestError
 Registered = list[tuple[index.Entry, Manifest | None]]
 
 
-def registered() -> Registered:
-    """Live entries only: tombstoned ones are not projects."""
+def registered(removed: bool = False) -> Registered:
+    """Live entries only: tombstoned ones are not projects (`removed`: list them all the same, without a manifest)."""
     out: Registered = []
     for e in sorted(index.load().projects, key=lambda e: e.id):
         if e.removed:
+            if removed:
+                out.append((e, None))
             continue
         try:
             out.append((e, Manifest.load(Path(e.path))))

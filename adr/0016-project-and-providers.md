@@ -27,14 +27,17 @@ class Project:
 `Project` knows no tool. It picks the provider the spec names for each part and delegates.
 
 ### 2. Each part is an interface, implemented by providers
-| Part | Providers | Command |
+| Part | Providers (classes) | Command |
 |---|---|---|
-| `Screen` | Herdr, tmux, none | `cl9 screen open / close` |
-| `Agent` | Claude Code, OpenCode | `cl9 agent start / suspend` |
-| `Tasks` | beads, Todoist, none | `cl9 task list` (add, do, close later) |
-| `Storage` | GitHub, git, none | |
-| `Wiki` | folder `wiki/` | `cl9 wiki list` (create later) |
-| `Presentations` | folder `slides/` | `cl9 presentation list` |
+| `Screen` | `Herdr`, `Tmux`, `NoScreen` | `cl9 screen open / close` |
+| `Agent` | `ClaudeCode`, `OpenCode` | `cl9 agent start / suspend` |
+| `Tasks` | `Beads`, `Todoist`, `NoTasks` | `cl9 task list` (add, do, close later) |
+| `Storage` | `GitHub`, `Git`, `NoStorage` | |
+| `Wiki` | `WikiFolder` (`wiki/`) | `cl9 wiki list` (create later) |
+| `Presentations` | `SlidesFolder` (`slides/`) | `cl9 presentation list` |
+
+`cl9/project.py` has `Project`, `cl9/parts.py` the interfaces, `cl9/providers/` the implementations.
+`tests/unit/test_architecture.py` checks this structure and the rules below on the source.
 
 A provider object is created for one project and holds a reference to it. Every part has:
 ```python
@@ -46,7 +49,7 @@ class Part(ABC):
     def brief(self) -> str: ...                 # its line in the generated .cl9/AGENTS.md
 ```
 and each interface adds its own verbs: `Screen.open/close/run/send`, `Agent.start/suspend`,
-`Tasks.list/comments`, `Wiki.list`, `Presentations.list`. Commands and the UI call these and never a tool.
+`Tasks.list/comments`, `Wiki.list`, `Presentations.list`, `Storage.publish`. Commands and the UI call these and never a tool.
 
 ### 3. Rules
 - **No `if provider == …` outside the place that picks the provider.** "None" is a provider too: it has
@@ -56,7 +59,9 @@ and each interface adds its own verbs: `Screen.open/close/run/send`, `Agent.star
 - A provider that cannot read its status (offline, not logged in) says so and plans nothing. Unknown is not
   "missing".
 - Only a provider writes its section of the state, and only after the real thing exists.
-- **Order:** storage, wiki, tasks, screen, agent; to take down, the reverse. An agent runs on the
+- **Order:** storage, wiki, tasks, presentations, screen, agent, and storage's `publish` at the end: the
+  repository has to exist first, but goes to GitHub with what the others committed (`bd init` does). To
+  take down, the reverse. An agent runs on the
   project's screen: it asks `project.screen` to run it and knows neither Herdr nor tmux.
 - What makes a folder a cl9 project (manifest, index, brief, migrations) is `Project`'s own and has no provider.
 

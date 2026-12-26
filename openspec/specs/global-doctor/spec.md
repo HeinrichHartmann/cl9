@@ -55,7 +55,7 @@ tombstoned counts as unregistered, and `doctor --fix --yes` in it registers it w
 
 ### Requirement: Tombstoned entries are not projects
 Tombstoned entries SHALL be ignored by `broadcast` selection, by parent/child resolution and by
-`doctor`'s name-clash check. `cl9 global ls` SHALL still list them, marked `removed`. Selecting a
+`doctor`'s name-clash check. `cl9 list` SHALL show them only with `--all`, marked `removed`. Selecting a
 tombstoned id explicitly SHALL fail like an unknown id.
 
 #### Scenario: Broadcast skips removed
@@ -67,5 +67,5 @@ tombstoned id explicitly SHALL fail like an unknown id.
 - **THEN** it fails with the unknown-id message and runs nothing
 
 #### Scenario: Listed as removed
-- **WHEN** `cl9 global ls` runs with a tombstoned entry
+- **WHEN** `cl9 list --all` runs with a tombstoned entry
 - **THEN** that entry is shown with its id, path and `removed`

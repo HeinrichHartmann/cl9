@@ -25,6 +25,8 @@ v1 (the session manager) lives on the `v1` branch.
 cl9 init [PATH] -t <type> [--parent P] [--tasks beads|todoist|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix [--yes]]              # compliance check (alias: cl9 lint); --fix registers, migrates, repairs
+cl9 list [--all] [--json]                                      # all projects: id, name, what the agent is doing, folder
+cl9 task|wiki|presentation list [--json]                       # this project's tasks (--all: closed too), wiki pages, presentations
 cl9 info [--json]                                              # this project: id, name, type, labels, standard, path, master state
 cl9 activate | deactivate                                      # set label status=active|inactive in this project
 cl9 start                                                      # start the master session in the screen manager (active projects only; never sends input)
@@ -35,7 +37,6 @@ cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every indexed project, project selector on the logo
-cl9 global ls                                                  # the index as stored, removed entries marked (live view: cl9 broadcast info)
 cl9 global doctor [--fix --yes]                                 # index health; --fix tombstones stale entries (index backed up)
 ```
 

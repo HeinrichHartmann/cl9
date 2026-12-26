@@ -41,13 +41,28 @@ the command's exit code. It MUST NOT go through a shell; the user passes `sh -c`
 - **WHEN** `cl9 run -- pwd` runs in a sub-folder
 - **THEN** it prints the project root
 
-### Requirement: global ls lists the index
-`cl9 global ls` SHALL print each index entry (id, name from its manifest or `(manifest missing)`,
-path) without running commands in projects. `cl9 ls` SHALL no longer exist.
+### Requirement: list shows all projects
+`cl9 list` SHALL print each project in the index from any folder: id, name from its manifest or
+`(manifest missing)`, what its agent is doing (as `cl9 info` reports it, `-` when it is not running) and
+path, without running commands in projects. `--json` SHALL print the same as an array.
 
 #### Scenario: Missing manifest
 - **WHEN** a registered folder no longer has a manifest
-- **THEN** `cl9 global ls` still lists its id and path, marked `(manifest missing)`
+- **THEN** `cl9 list` still lists its id and path, marked `(manifest missing)`
+
+### Requirement: Lists of a project's things
+`cl9 task list`, `cl9 wiki list` and `cl9 presentation list` SHALL list the current project's tasks,
+wiki pages and presentations as the UI has them, and SHALL accept `--json` and run under `broadcast`
+without a prompt. `task list` SHALL work the same for every tasks provider and show closed tasks only
+with `--all`.
+
+#### Scenario: Tasks
+- **WHEN** a project has a task in progress, a blocked one, an open one and a closed one, and `cl9 task list` runs
+- **THEN** the first three are listed in this order
+
+#### Scenario: No tasks provider
+- **WHEN** the provider is `none`
+- **THEN** `cl9 task list` fails and says so
 
 ### Requirement: doctor reports as JSON
 `cl9 doctor --json` SHALL print one JSON object: `result` (worst severity) and `findings`

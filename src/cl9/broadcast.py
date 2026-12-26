@@ -17,8 +17,9 @@ from . import env, msgs, projects
 from .manifest import STANDARD, Manifest
 
 # command words -> flags that make it change something; commands not listed are changing
-READ_ONLY = {("info",): set(), ("doctor",): {"--fix"}, ("msg", "ls"): set(), ("msg", "show"): set()}
-JSON = {("info",), ("doctor",), ("msg", "ls"), ("msg", "show")}  # commands with --json
+READ_ONLY = {("info",): set(), ("doctor",): {"--fix"}, ("msg", "ls"): set(), ("msg", "show"): set(),
+             ("task", "list"): set(), ("wiki", "list"): set(), ("presentation", "list"): set()}
+JSON = {("info",), ("doctor",), ("msg", "ls"), ("msg", "show"), ("task", "list"), ("wiki", "list"), ("presentation", "list")}  # commands with --json
 
 
 def table_key(words: list[str]) -> tuple[str, ...]:

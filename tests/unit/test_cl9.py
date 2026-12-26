@@ -621,7 +621,7 @@ def test_command_tree_matches_broadcast_tables():
     tree = {p: c for p, c in walk(main)}
     assert broadcast.READ_ONLY.keys() <= tree.keys() and broadcast.JSON <= tree.keys()
     for name, c in tree.items():
-        if name == ("broadcast",):  # its own --json aggregates; it is not a broadcastable command
+        if name in (("broadcast",), ("list",)):  # about all projects by themselves, not to be broadcast
             continue
         has_json = any("--json" in o.opts for o in c.params if isinstance(o, click.Option))
         assert has_json == (name in broadcast.JSON), name
@@ -761,7 +761,7 @@ def test_global_doctor(tmp_path):
     assert [e.id for e in index.load().projects if e.removed] == [1, 2]
     r = CliRunner().invoke(main, ["global", "doctor", "--fix", "--yes"])
     assert r.exit_code == 0 and len(list((env.home() / "backups").iterdir())) == 1
-    assert "removed" in CliRunner().invoke(main, ["global", "ls"]).output
+    assert "removed" in CliRunner().invoke(main, ["list", "--all"]).output
     with pytest.raises(click.ClickException, match="unknown project id: 1"):
         broadcast.select([1], None)
     assert [t.id for t in broadcast.select([], None)] == [3, 4]

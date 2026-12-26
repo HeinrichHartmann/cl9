@@ -1,3 +1,4 @@
+import json
 import tomllib
 
 import pytest
@@ -18,7 +19,7 @@ def test_declared_portfolio_exists(sandbox):
     sandbox.git(boss, "push", "-q")
     log = sandbox.run(["git", "-C", sandbox.root / "upstream/boss.git", "log", "--oneline", "main"]).stdout
     assert log.splitlines()[0].endswith(" x")
-    assert len(sandbox.cl9("global", "ls").stdout.splitlines()) == 3
+    assert len(json.loads(sandbox.cl9("list", "--json").stdout)) == 3
 
 
 def test_playground_is_realistic(sandbox):
@@ -41,13 +42,13 @@ def test_playground_with_real_bd(sandbox):
 def test_old_project_is_upgraded_by_doctor_fix(sandbox):
     from conftest import OLD_BRIEF, old_project
     p = old_project(sandbox)
-    assert sandbox.cl9("global", "ls").stdout == ""  # unregistered
+    assert json.loads(sandbox.cl9("list", "--json").stdout) == []  # unregistered
     out = sandbox.cl9("doctor", p, check=False).stdout
     assert "migrations pending" in out and "not registered" in out and "old cl9 section" in out
     sandbox.cl9("doctor", p, "--fix", "--yes")
     m = tomllib.loads((p / ".cl9/project.toml").read_text())
     assert m["standard"] == 3 and m["uuid"] and m["id"] == 1
-    assert "old" in sandbox.cl9("global", "ls").stdout
+    assert "old" in sandbox.cl9("list").stdout
     brief = (p / "AGENTS.md").read_text()
     assert "BEGIN CL9" not in brief and ".cl9/AGENTS.md" in brief
     assert brief.startswith(OLD_BRIEF.split("<!-- BEGIN")[0].rstrip())
