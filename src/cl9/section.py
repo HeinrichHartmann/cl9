@@ -2,8 +2,8 @@
 
 Portfolio facts never go into git. cl9 generates `.cl9/AGENTS.md` (gitignored with the whole
 `.cl9/` folder); the committed brief carries one pointer line, which Claude Code also follows as
-an `@` import. Legacy: earlier pilots wrote a fenced section into AGENTS.md; `find`/`strip`
-remove it.
+an `@` import. Legacy: earlier pilots wrote a fenced section into AGENTS.md; `fix`
+removes it.
 """
 
 from __future__ import annotations
