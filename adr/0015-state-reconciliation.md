@@ -41,6 +41,9 @@ parent_uuid = "…"     # what the spec's `parent` resolved to
 [master]
 session = "…"         # the conversation to resume
 
+[screen]
+space = "…"           # the Herdr space (tmux: the session)
+
 [tasks]
 project = "…"         # the Todoist project
 ```
@@ -56,9 +59,14 @@ lifecycle = "active"   # active | inactive | archived: are we working on the pro
 [master]
 enabled = true         # should its agent be around?
 ```
-**An agent always runs on a screen**: enabled means a space of its own with the master on the first tab.
+**An agent always runs on a screen**: enabled means the project's space with the master on the first tab.
 There is no separate setting for the screen, and no agent in the background. `enabled` counts only
 while the project is active. Both default to the values above.
+
+**The project owns its space.** One project has one space, named after it and recorded in the state; the
+spec field `[screen] space` goes away. Every tab in it belongs to the project: the master first, then
+whatever the project needs (editor, dev server, side agents). cl9 manages the space and the master's
+tab. It does not create or rearrange the other tabs, and never touches a space no project owns.
 
 | Spec | Agent | Overview | `doctor` | Messages to all |
 |---|---|---|---|---|
@@ -68,18 +76,18 @@ while the project is active. Both default to the values above.
 | archived | none | hidden | no | no |
 
 ### 4. The status of a master
-- **screen**: `ok`, `misplaced` (not on the first tab of its own space), `missing`
+- **screen**: `ok`, `misplaced` (the master is not on the first tab of the project's space), `missing`
 - **agent**: `working`, `idle`, `blocked`, `missing`
 
 ### 5. How the master is reconciled
 | Drift | `doctor --fix --yes` |
 |---|---|
-| should be there, is missing | opens the screen and resumes the recorded session |
+| should be there, is missing | opens the space if it is gone, and resumes the recorded session on its first tab |
 | the recorded conversation no longer exists | starts a fresh one and records it |
 | no session recorded | starts a fresh one and records it |
 | another agent already runs in the folder | reports it and starts nothing; `cl9 adopt` records it |
-| should not be there, is idle | closes the screen; the conversation is kept |
-| should not be there, is working or blocked | reports it |
+| should not be there, is idle, and nothing else runs in the space | closes the space; the conversation is kept |
+| should not be there, but it or another tab is busy | reports what is running and closes nothing |
 | misplaced | reports it |
 
 A pane closed by hand is drift and comes back. To keep it closed, change the spec.
@@ -95,8 +103,9 @@ A pane closed by hand is drift and comes back. To keep it closed, change the spe
 Each changes the spec and reconciles the master at once, so spec and status never part ways:
 - `cl9 start`: the project is active and its master enabled; opens the screen in its space and resumes the
   recorded session (or starts a fresh one). Already running: only the spec is set.
-- `cl9 suspend`: the master is not enabled; closes the screen, the conversation is kept. Refused while the
-  agent is working or blocked, and then the spec is not changed either.
+- `cl9 suspend`: the master is not enabled; closes the whole space, the conversation is kept. Refused while
+  the master is working or blocked or another tab runs something (a shell at its prompt does not count);
+  it names what runs, and the spec is not changed either.
 - `cl9 adopt master SESSION | tasks ID`: record an existing thing in the state.
 - `activate` and `deactivate` go away: they changed the label and nothing else.
 - After a reboot: `doctor --fix --yes` over all projects. Not `start`: it would wake the suspended ones too.
@@ -114,5 +123,7 @@ Each changes the spec and reconciles the master at once, so spec and status neve
   enabled. The status hook reads the session from `state.toml`.
 
 ## Open
-- Does Herdr leave a kept terminal closed after `hc kill`? To be tested before building.
+- Does Herdr leave a kept terminal closed after `hc kill`, and does an empty space disappear? To be tested
+  before building.
+- Spaces that exist today were made by hand. The migration records the one the master is in.
 - The overview command (`cl9 list`) and the future of `cl9 global` are not decided here.
