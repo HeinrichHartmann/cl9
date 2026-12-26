@@ -25,7 +25,7 @@ PARTS = {
     "Screen": ({"run", "send"}, {"Herdr", "Tmux", "NoScreen"}),
     "Agent": ({"status", "start", "command"}, {"ClaudeCode", "OpenCode"}),
 }
-COMMON = {"plan", "apply", "help"}  # every provider has these three
+COMMON = {"diff", "fix", "help"}  # every provider has these three
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
 PROVIDER_VALUES = {"beads", "todoist", "github", "git", "herdr", "tmux", "claude", "opencode"}  # as written in the spec
 PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "provider", "manager"}
@@ -165,22 +165,31 @@ def test_project_holds_the_spec_and_every_part():
     declared = {n.target.id for n in project.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)} | methods(project)
     declared |= {n.attr for n in ast.walk(project) if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store)}
     assert {"path", "spec"} | {p.lower() for p in PARTS} <= declared
-    assert {"plan", "apply"} <= methods(project)
+    assert {"diff", "fix"} <= methods(project)
 
 
 def test_project_delegates_to_the_parts():
     project = classes(tree_of("project.py"))["Project"]
-    for verb in ("plan", "apply"):
+    for verb in ("diff", "fix"):
         body = next(n for n in project.body if isinstance(n, ast.FunctionDef) and n.name == verb)
         called = {n.func.attr for n in ast.walk(body) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
         assert verb in called, f"Project.{verb} does not ask the parts for their {verb}"
 
 
-def test_every_part_can_plan_apply_and_help():
-    """`apply` is written once, in Part: it carries out the steps `plan` returned. The other two are each provider's own."""
+def test_every_part_has_diff_fix_and_help():
     part = classes(tree_of("parts.py")).get("Part")
-    assert part and public(part) == COMMON
-    assert abstract(part) == {"plan", "help"}
+    assert part and public(part) == COMMON == abstract(part)
+
+
+def test_a_difference_is_only_words():
+    """`diff` tells, `fix` does: no prepared mutation is carried from one to the other."""
+    found = classes(tree_of("parts.py"))
+    assert "Difference" in found
+    kinds = {ast.unparse(n.annotation) for n in found["Difference"].body if isinstance(n, ast.AnnAssign)}
+    assert kinds == {"str"}, f"a Difference holds {sorted(kinds)}"
+    left = {f: [n.lineno for n in ast.walk(t) if isinstance(n, ast.ClassDef) and n.name in ("Action", "Step", "Plan", "Finding")]
+            for f, t in sources().items()}
+    assert not report(left), f"still plans:\n{report(left)}"
 
 
 @pytest.mark.parametrize("part", PARTS)
@@ -203,7 +212,7 @@ def test_each_part_has_its_providers_and_they_implement_it(part):
     for p in providers:
         bases = all_bases(found[p])
         assert part in bases, f"{p} does not implement {part}"
-        has = public(found[p]).union(*(public(found[b]) for b in bases if b in found)) | {"apply"}  # from Part
+        has = public(found[p]).union(*(public(found[b]) for b in bases if b in found))
         assert has >= COMMON | verbs, f"{p} lacks {sorted((COMMON | verbs) - has)}"
         assert has <= COMMON | verbs, f"{p} offers more than {part}: {sorted(has - COMMON - verbs)}; is that private (_name)?"
 

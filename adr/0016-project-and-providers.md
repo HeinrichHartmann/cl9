@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-26
 **Status**: Accepted; not built
-**Builds on**: 0015 (spec, state, status, drift), 0008 (plan and `--yes`)
+**Builds on**: 0015 (spec, state, status, drift). **Changes**: 0008 (there is no plan of actions; a `diff` instead)
 
 ## Context
 There is no `Project` in the code. A flat `Manifest` mixes target and state, some 30 functions take a
@@ -21,33 +21,32 @@ class Project:
 
     storage; environment; wiki; tasks; presentations; screen; agent     # one provider object each
 
-    def plan(self) -> list[Step]: ...       # what makes it a cl9 project, then every part's plan, in this order
-    def apply(self, steps) -> None: ...     # every part's apply, in this order; stops at the first failure
+    def diff(self) -> list[Difference]: ...   # what makes it a cl9 project, then every part's diff, in this order
+    def fix(self) -> None: ...                # every part's fix, in this order; stops at the first failure
 ```
 `Project` knows no tool. It is the factory: a table from the spec's value to a class is the only place that
 chooses a provider.
 
-### 2. Every provider MUST have `plan`, `apply` and `help`
+### 2. Every provider MUST have `diff`, `fix` and `help`
 ```python
-class Step:
-    part: str                       # "tasks"
-    what: str                       # what differs: "no Todoist project recorded"
-    severity: str                   # error | warn | info | ok
-    fix: str                        # what will be done, or what the user can do
-    do: Callable[[], None] | None   # None: cl9 cannot or must not fix it
+class Difference:
+    severity: str       # error | warn | info
+    text: str           # "my-app is private, the manifest says public"
 
 class Part(ABC):
     def __init__(self, project): ...
-    @abstractmethod
-    def plan(self) -> list[Step]: ...       # looks, compares with the spec, changes nothing
-    def apply(self, steps) -> None: ...     # carries out its steps; written once, here
-    @abstractmethod
-    def help(self) -> str: ...              # how agents work with it, for the generated .cl9/AGENTS.md
+    def diff(self) -> list[Difference]: ...   # looks and compares with the spec; changes nothing
+    def fix(self) -> None: ...                # creates the target state
+    def help(self) -> str: ...                # how agents work with it, for the generated .cl9/AGENTS.md
 ```
-Problem and repair are one thing, a `Step`, so they cannot drift apart. There is no separate check or status.
+- `fix` looks for itself and does what is missing; it gets nothing from `diff`. There is no plan, no list of
+  prepared changes that could be outdated when it is carried out.
+- `fix` can be run at any time and as often as you like. When there is nothing to do, it does nothing.
+- What `fix` cannot or must not do stays in the `diff` ("4 commits not pushed"). After `fix`, `diff` shows what is left.
+- `fix` prints what it does, and raises when it fails.
 
 ### 3. What a part has besides
-| Part | Besides `plan`, `apply`, `help` | Providers |
+| Part | Besides `diff`, `fix`, `help` | Providers |
 |---|---|---|
 | `Storage` | `changes(*paths)`: what is not saved yet; None: no history, so no answer | `Fs`, `Git`, `GitHub` |
 | `Environment` | `vars()`, `argv(command)`, `run(command)` | `Direnv` |
@@ -84,8 +83,8 @@ class Presentation(PresentationRow):  slides, …
   providers use. git is a tool, of the storage.
 - **cl9 does not start cl9.** A command is a function of a project, defined once and registered twice: for the
   current project, and under `broadcast` for each selected one.
-- "None" is a provider too: it has nothing, plans nothing and says so.
-- Unknown is not missing: a provider that cannot look (offline, not logged in) says so and offers no repair.
+- "None" is a provider too: it has nothing, differs in nothing and fixes nothing.
+- Unknown is not missing: a provider that cannot look (offline, not logged in) says so, and `fix` leaves it alone.
 - A provider reaches other parts only through `self.project`. The agent runs on `project.screen` and knows
   neither Herdr nor tmux.
 - Storage guarantees that `project.path` is a real local folder, a plain `Path`. A remote store would mount or sync it.
@@ -97,8 +96,8 @@ class Presentation(PresentationRow):  slides, …
 command objects.
 
 ### 5. `doctor` stays the command
-`cl9 doctor` prints `project.plan()`, `--fix` only the steps cl9 can do, `--yes` runs `project.apply()`.
-`cl9 plan` and `cl9 apply` may replace it later.
+`cl9 doctor` prints `project.diff()`. `--fix` runs `project.fix()` and prints what is left.
+`init` is a new spec and a `fix`; its `--dry-run` is the `diff`.
 
 ## Consequences
 + A new provider is one class; a new part is one interface and one line in `Project`.
@@ -106,7 +105,7 @@ command objects.
 + Reconciling can be tested per provider, with a fake tool, as today.
 - A large change to working code, so in steps, each its own pull request:
   1. `Project`, the interfaces and the providers from today's code; `broadcast` by function call. Behaviour stays, except
-     that `doctor` words problem and repair together, and cl9 no longer undoes git hooks that beads installed
-     (`bd init` runs with `--skip-hooks`).
+     that `doctor` lists differences instead of findings and planned actions, and cl9 no longer undoes git hooks
+     that beads installed (`bd init` runs with `--skip-hooks`).
   2. `state.toml` (standard 4).
   3. Screen and agent are reconciled; `screen`, `agent`, `start`, `suspend` and `adopt`.
