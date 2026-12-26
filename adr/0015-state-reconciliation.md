@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-26
 **Status**: Accepted; not built
-**Changes**: 0005 §2 (active/inactive label, `activate`/`deactivate`), 0006 (where the hook reads the session),
+**Structure**: 0016 (`Project` and providers). **Changes**: 0005 §2 (active/inactive label, `activate`/`deactivate`), 0006 (where the hook reads the session),
 0014 (where the Todoist project id lives). **Builds on**: 0004 (migrations), 0008 (plan and `--yes`).
 
 ## Context
@@ -38,7 +38,7 @@ uuid = "…"            # identity in the index
 id = 4                # slot in the index
 parent_uuid = "…"     # what the spec's `parent` resolved to
 
-[master]
+[agent]
 session = "…"         # the conversation to resume
 
 [screen]
@@ -47,7 +47,7 @@ space = "…"           # the Herdr space (tmux: the session)
 [tasks]
 project = "…"         # the Todoist project
 ```
-- `[master] resume` goes away: the command is built from harness, session and a new spec field `args`
+- `resume` goes away: the command is built from harness, session and a new spec field `args`
   (e.g. `["--model", "Sonnet"]`).
 - What a tool already records is not copied: the GitHub repository is git's `origin`.
 - cl9 stops rewriting `project.toml`, except for migrations and commands that change the spec.
@@ -56,38 +56,48 @@ project = "…"         # the Todoist project
 ```toml
 lifecycle = "active"   # active | inactive | archived: are we working on the project?
 
-[master]
+[screen]
+open = true            # should it have its space?
+manager = "herdr"
+editor = "emacsclient -nw ."
+
+[agent]
 enabled = true         # should its agent be around?
+harness = "claude"
 ```
-**An agent always runs on a screen**: enabled means the project's space with the master on the first tab.
-There is no separate setting for the screen, and no agent in the background. `enabled` counts only
-while the project is active. Both default to the values above.
+All three are written out in every manifest. (`[agent]` was `[master]`; the agent's role is still called master.)
+
+**An enabled agent needs an open screen**; there is no agent in the background. The reverse is fine: a
+space with only an editor and a shell. `open` and `enabled` count only while the project is active.
 
 **The project owns its space.** One project has one space, named after it and recorded in the state; the
-spec field `[screen] space` goes away. Every tab in it belongs to the project: the master first, then
-whatever the project needs (editor, dev server, side agents). cl9 manages the space and the master's
-tab. It does not create or rearrange the other tabs, and never touches a space no project owns.
+spec field `[screen] space` goes away. Every tab in it belongs to the project: the agent first, then
+whatever the project needs (editor, shell, dev server). cl9 manages the space, the agent's tab and the
+editor. It does not create or rearrange other tabs, and never touches a space no project owns.
 
-| Spec | Agent | Overview | `doctor` | Messages to all |
-|---|---|---|---|---|
-| active, enabled | there | shown | yes | yes |
-| active, not enabled | none | shown, "suspended" | yes | no |
-| inactive | none | folded away | yes | no |
-| archived | none | hidden | no | no |
+| Spec | Space | Agent | Overview | `doctor` | Messages to all |
+|---|---|---|---|---|---|
+| active, open, enabled | yes | yes | shown | yes | yes |
+| active, open, not enabled | yes | none | shown | yes | no |
+| active, closed | none | none | shown, "suspended" | yes | no |
+| inactive | none | none | folded away | yes | no |
+| archived | none | none | hidden | no | no |
 
-### 4. The status of a master
-- **screen**: `ok`, `misplaced` (the master is not on the first tab of the project's space), `missing`
+### 4. The status of screen and agent
+- **screen**: `open`, `misplaced` (the agent is not on the first tab of the project's space), `closed`
 - **agent**: `working`, `idle`, `blocked`, `missing`
 
-### 5. How the master is reconciled
+### 5. How screen and agent are reconciled
 | Drift | `doctor --fix --yes` |
 |---|---|
-| should be there, is missing | opens the space if it is gone, and resumes the recorded session on its first tab |
+| the space should be open and is not | opens it, with the editor |
+| the agent should be there and is not | resumes the recorded session on the first tab |
 | the recorded conversation no longer exists | starts a fresh one and records it |
 | no session recorded | starts a fresh one and records it |
 | another agent already runs in the folder | reports it and starts nothing; `cl9 adopt` records it |
-| should not be there, is idle, and nothing else runs in the space | closes the space; the conversation is kept |
-| should not be there, but it or another tab is busy | reports what is running and closes nothing |
+| the agent should not be there and is idle | ends it; the conversation is kept |
+| the space should be closed, the agent is idle and nothing else runs in it | closes it, with the agent |
+| either should go, but the agent or another tab is busy | reports what is running and closes nothing |
 | misplaced | reports it |
 
 A pane closed by hand is drift and comes back. To keep it closed, change the spec.
@@ -100,13 +110,21 @@ A pane closed by hand is drift and comes back. To keep it closed, change the spe
 - Losing `state.toml` is repairable: uuid and id come from the index by path, the rest by adopting.
 
 ### 7. Commands
-Each changes the spec and reconciles the master at once, so spec and status never part ways:
-- `cl9 start`: the project is active and its master enabled; opens the screen in its space and resumes the
-  recorded session (or starts a fresh one). Already running: only the spec is set.
-- `cl9 suspend`: the master is not enabled; closes the whole space, the conversation is kept. Refused while
-  the master is working or blocked or another tab runs something (a shell at its prompt does not count);
-  it names what runs, and the spec is not changed either.
-- `cl9 adopt master SESSION | tasks ID`: record an existing thing in the state.
+Each changes the spec and reconciles at once, so spec and status never part ways:
+| Command | Spec afterwards |
+|---|---|
+| `cl9 screen open` | the space is open; the agent as it was |
+| `cl9 screen close` | the space is closed, and so the agent is not enabled |
+| `cl9 agent start` | the agent is enabled, and so the space is open |
+| `cl9 agent suspend` | the agent is not enabled; the space stays |
+| `cl9 start` | active, space open, agent enabled |
+| `cl9 suspend` | space closed, agent not enabled; still active |
+
+- Starting resumes the recorded conversation, or starts a fresh one. What already runs is left alone.
+- Closing and suspending keep the conversation. They are refused while the agent is working or blocked;
+  closing also while another tab runs something (a shell at its prompt does not count). The command
+  names what runs, and the spec is not changed.
+- `cl9 adopt agent SESSION | tasks ID`: record an existing thing in the state.
 - `activate` and `deactivate` go away: they changed the label and nothing else.
 - After a reboot: `doctor --fix --yes` over all projects. Not `start`: it would wake the suspended ones too.
 
@@ -119,11 +137,11 @@ Each changes the spec and reconciles the master at once, so spec and status neve
 - "State" and "status" are close; the documentation has to use them strictly.
 - Claude Code deletes conversations after about 30 days without use. A project suspended for longer
   starts fresh, from wiki, tasks and git log: wrap up before suspending.
-- Needs standard 4. The migration splits the manifest; projects without a status become active and
-  enabled. The status hook reads the session from `state.toml`.
+- Needs standard 4. The migration splits the manifest; projects without a status become active, open
+  and enabled. The status hook reads the session from `state.toml`.
 
 ## Open
-- Does Herdr leave a kept terminal closed after `hc kill`, and does an empty space disappear? To be tested
-  before building.
+- Tested: Herdr leaves a kept terminal closed after `hc kill`; it stays listed as finished until `hc rm`.
+  To be tested: does an empty space disappear?
 - Spaces that exist today were made by hand. The migration records the one the master is in.
 - The overview command (`cl9 list`) and the future of `cl9 global` are not decided here.
