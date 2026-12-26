@@ -60,6 +60,8 @@ registered = 2026-12-24T09:21:34+01:00
   queries or history.
 
 ### 2. Active / inactive, as a label
+*To be replaced by `lifecycle` and `master.enabled`, ADR 0015.*
+
 Label `status = "active" | "inactive"` (see §6). Only active projects are restored.
 `cl9 activate` / `cl9 deactivate` set it. (Last-touched time is informational, not a state.)
 
