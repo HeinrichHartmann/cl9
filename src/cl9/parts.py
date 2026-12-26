@@ -144,6 +144,7 @@ class Task(TaskRow):
     created: str = ""
     closed: str = ""
     depends_on: list[str] = field(default_factory=list)
+    more: dict = field(default_factory=dict)  # what else the tool says, under the names the web UI knows from beads
 
 
 @dataclass(frozen=True)
@@ -151,6 +152,7 @@ class Comment:
     author: str
     created: str
     text: str
+    id: str = ""
 
 
 class Tasks(Part):
@@ -179,6 +181,8 @@ class PageRow:
 class Page(PageRow):
     markdown: str = ""
     backlinks: list[str] = field(default_factory=list)  # ids of the pages that link here
+    created: str = ""  # these two as the author wrote them into the header
+    dated: str = ""
 
 
 class Wiki(Part):

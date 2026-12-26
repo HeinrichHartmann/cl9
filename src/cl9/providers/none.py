@@ -1,53 +1,51 @@
-"""Nothing is a provider too (ADR 0016): it has nothing, plans nothing and says so."""
+"""Nothing is a provider too (ADR 0016): it has nothing, differs in nothing and fixes nothing."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Sequence
 
-from ..parts import Findings, Plan, Rows, Screen, ScreenError, Tasks, TasksError
+from ..parts import (
+    Comment,
+    Difference,
+    PartError,
+    Screen,
+    ScreenError,
+    Task,
+    TaskRow,
+    Tasks,
+)
 
 
 class NoTasks(Tasks):
-    def status(self) -> None:
-        return None
-
-    def check(self) -> Findings:
+    def diff(self) -> list[Difference]:
         return []
 
-    def plan(self) -> Plan:
-        return []
+    def fix(self) -> None: ...
 
-    def brief(self) -> str:
+    def help(self) -> str:
         return "- Tasks: none managed by cl9."
 
-    def list(self) -> Rows:
-        raise TasksError("This project has no task provider.", "none")
+    def get(self, id: str) -> Task:
+        raise KeyError(id)
 
-    def comments(self, task: str, listed: Callable[[], Rows]) -> Rows:
-        raise KeyError(task)
+    def comments(self, id: str) -> Sequence[Comment]:
+        raise KeyError(id)
 
-    def signature(self) -> bytes:
-        return b""
+    def list(self) -> list[TaskRow]:
+        raise PartError("This project has no task provider.")
 
 
 class NoScreen(Screen):
-    def status(self) -> None:
-        return None
-
-    def check(self) -> Findings:
+    def diff(self) -> list[Difference]:
         return []
 
-    def plan(self) -> Plan:
-        return []
+    def fix(self) -> None: ...
 
-    def brief(self) -> str:
+    def help(self) -> str:
         return ""
 
-    def require(self) -> None:
+    def run(self, command: Sequence[str]) -> None:
         raise ScreenError("no screen manager configured")
 
-    def run(self, argv: list[str]) -> None:
-        self.require()
-
     def send(self, terminal: str, text: str) -> None:
-        self.require()
+        raise ScreenError("no screen manager configured")

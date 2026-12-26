@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +17,7 @@ SCREEN_MANAGERS = ("herdr", "tmux", "none")
 TASK_PROVIDERS = ("beads", "todoist", "none")
 STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
+DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
 STANDARD = 3  # bump only together with a migration (ADR 0004)
 
 
@@ -180,3 +182,10 @@ def find_root(start: Path) -> Path | None:
         if (d / MANIFEST).is_file():
             return d
     return None
+
+
+def default_resume(harness: str, session: str, extra: str = "") -> list[str]:
+    if not session:
+        return []
+    base = {"claude": ["claude", "--resume", session], "opencode": ["opencode", "--session", session]}[harness]
+    return base + shlex.split(extra)

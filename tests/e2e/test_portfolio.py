@@ -45,7 +45,7 @@ def test_old_project_is_upgraded_by_doctor_fix(sandbox):
     assert json.loads(sandbox.cl9("list", "--json").stdout) == []  # unregistered
     out = sandbox.cl9("doctor", p, check=False).stdout
     assert "migrations pending" in out and "not registered" in out and "old cl9 section" in out
-    sandbox.cl9("doctor", p, "--fix", "--yes")
+    sandbox.cl9("doctor", p, "--fix")
     m = tomllib.loads((p / ".cl9/project.toml").read_text())
     assert m["standard"] == 3 and m["uuid"] and m["id"] == 1
     assert "old" in sandbox.cl9("list").stdout

@@ -89,13 +89,13 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                 case ["slides"]:
                     self._json(live.slides)
                 case ["slides", deck]:
-                    self._json(live.decks[deck])
+                    self._json(live.deck(deck))
                 case ["events"]:
                     self._events(live)
                 case ["files", "slides", deck, *f]:
-                    self._file(project.presentations.folder(deck), "/".join(f), IMAGES)
+                    self._file(project.presentations.get(deck).folder, "/".join(f), IMAGES)
                 case ["files", "wiki", *f]:
-                    self._file(project.wiki.folder(), "/".join(f), IMAGES)
+                    self._file(project.path.resolve() / "wiki", "/".join(f), IMAGES)
                 case _:
                     self._json({"error": "not found"}, 404)
 

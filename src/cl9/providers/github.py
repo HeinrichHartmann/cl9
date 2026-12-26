@@ -4,16 +4,14 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 from .. import env
-from ..actions import Action
-from ..parts import INFO, OK, WARN, Finding, Findings, PartError, Plan
+from ..parts import Difference, PartError
 from . import website
 from .git import Git, git, origin
-from .process import capture
+from .process import capture, found
 
 SLUG = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
 
@@ -28,18 +26,7 @@ class Repo:
     visibility: str  # private | public | internal
     pages: bool
     branch: str  # the default branch
-
-
-def available() -> bool:
-    return shutil.which(env.gh()) is not None
-
-
-def _gh(*args: str) -> str:
-    r = capture([env.gh(), *args])
-    if r.returncode != 0:
-        lines = (r.stderr or r.stdout).strip().splitlines()
-        raise GhError(f"gh {' '.join(args[:2])}: {lines[-1] if lines else 'failed'}")
-    return r.stdout
+    by_workflow: bool = True  # Pages are deployed by a workflow, not from a branch
 
 
 def slug(url: str) -> str:
@@ -48,193 +35,96 @@ def slug(url: str) -> str:
     return m.group(1) if m else ""
 
 
-def read(name: str) -> Repo | None:
-    """The repository as GitHub has it; None when it does not exist or is not visible to this login."""
-    if not available():
-        raise GhError("`gh` not on PATH")
-    try:
-        d = json.loads(_gh("api", f"repos/{name}"))
-    except GhError as e:
-        if "HTTP 404" in str(e):
-            return None
-        raise
-    return Repo(d["full_name"], d["visibility"], bool(d["has_pages"]), d["default_branch"])
-
-
-def create(root: Path, visibility: str) -> None:
-    """Create the repository, named like the folder, as `origin`; push the current branch if it has commits."""
-    push = ["--push"] if git(root, "rev-parse", "--verify", "-q", "HEAD") else []
-    _gh("repo", "create", root.name, f"--{visibility}", "--source", str(root), "--remote", "origin", *push)
-
-
 def foreign_top(root: Path) -> str:
     """The enclosing repository when the project is only a folder in it, else empty."""
     top = git(root, "rev-parse", "--show-toplevel")
     return top if top and Path(top).resolve() != root.resolve() else ""
 
 
-def is_empty(root: Path) -> bool:
-    return git(root, "ls-remote", "--heads", "origin") == ""
-
-
-def push(root: Path) -> None:
-    r = capture(["git", "-C", str(root), "push", "-q", "-u", "origin", "HEAD"])
-    if r.returncode != 0:
-        raise GhError(f"git push: {r.stderr.strip()}")
-
-
-def set_visibility(name: str, visibility: str) -> None:
-    _gh("repo", "edit", name, "--visibility", visibility, "--accept-visibility-change-consequences")
-
-
-def pages(name: str) -> tuple[bool, str]:
-    """For a repository with Pages: are they deployed by a workflow (else from a branch), and the site's URL."""
-    d = json.loads(_gh("api", f"repos/{name}/pages"))
-    return d.get("build_type") == "workflow", d.get("html_url") or ""
-
-
-def last_run(repo: Repo, workflow: str) -> tuple[str, str] | None:
-    """Result and URL of the workflow's last run on the default branch: `success`, `failure`, ..., or `running`.
-    None when it never ran or is not on GitHub."""
-    try:
-        runs = json.loads(_gh("api", f"repos/{repo.slug}/actions/workflows/{workflow}/runs?per_page=1&branch={repo.branch}"))
-    except GhError as e:
-        if "HTTP 404" in str(e):
-            return None
-        raise
-    if not runs["workflow_runs"]:
-        return None
-    r = runs["workflow_runs"][0]
-    return r["conclusion"] or "running", r["html_url"]
-
-
-def enable_pages(name: str, exists: bool = False) -> None:
-    """Pages deployed by a workflow; `exists`: they are on already, but served from a branch."""
-    _gh("api", "-X", "PUT" if exists else "POST", f"repos/{name}/pages", "-f", "build_type=workflow")
-
-
-def disable_pages(name: str) -> None:
-    _gh("api", "-X", "DELETE", f"repos/{name}/pages")
-
-
 class GitHub(Git):
-    local_ok = False
+    _local_ok = False
 
-    def declare(self) -> None:
-        self.project.spec.visibility, self.project.spec.pages = "private", False
-
-    def check(self) -> Findings:
-        return super().check() + self.check_website() + self.check_repo()
-
-    def check_website(self) -> Findings:
-        root, declared = self.project.path, self.project.spec.pages
-        if foreign_top(root):
-            return []
-        if declared and (own := website.other_workflow(root)):
-            return [Finding(WARN, "website", f"{own} deploys Pages, so cl9 does not manage the site", website.OWN_FIX)]
-        out = [Finding(WARN, "website", p, "cl9 doctor --fix") for p in website.problems(root, declared)]
-        if declared and (loose := self.changes(str(website.SITE), str(website.WORKFLOW))):
-            out.append(Finding(WARN, "website", f"{len(loose)} files not committed, so not published",
-                               "git add site .github && git commit, then push"))
-        return out
-
-    def check_repo(self) -> Findings:
+    def diff(self) -> list[Difference]:
+        out = super().diff()
+        try:
+            repo = self._look()
+        except GhError as e:
+            return [*out, Difference("warn", str(e))]
+        if repo is None:
+            return [*out, Difference("warn", "not on GitHub"), *self._diff_files()]
         spec = self.project.spec
-        url = origin(self.project.path)
-        name = slug(url)
-        if not url:
-            return [Finding(WARN, "github", "not on GitHub", "cl9 doctor --fix")]
-        if not name:
-            return [Finding(WARN, "github", f"origin is {url}, not GitHub", "git remote set-url origin <url>, or change [storage] provider")]
-        try:
-            repo = read(name)
-        except GhError as e:
-            return [Finding(WARN, "github", f"could not check: {e}")]
-        if repo is None:
-            return [Finding(WARN, "github", f"{name} does not exist or this login cannot see it", "check origin")]
-        out = []
         if spec.visibility and repo.visibility != spec.visibility:
-            out.append(Finding(WARN, "github", f"{repo.slug} is {repo.visibility}, the manifest says {spec.visibility}", "cl9 doctor --fix"))
+            out.append(Difference("warn", f"{repo.slug} is {repo.visibility}, the manifest says {spec.visibility}"))
         if spec.pages is not None and repo.pages != spec.pages:
-            out.append(Finding(WARN, "github", f"Pages are {'on' if repo.pages else 'off'}, the manifest says {'on' if spec.pages else 'off'}",
-                               "cl9 doctor --fix"))
-        out = out or [Finding(OK, "github", f"{repo.slug} ({repo.visibility}{', Pages' if repo.pages else ''})")]
-        return out + (self.check_live(repo) if spec.pages and repo.pages else [])
-
-    def check_live(self, repo: Repo) -> Findings:
-        """Is the site GitHub serves the pushed one? Nothing to say when the last deploy succeeded."""
+            out.append(Difference("warn", f"Pages are {'on' if repo.pages else 'off'}, the manifest says {'on' if spec.pages else 'off'}"))
+        out += self._diff_files()
         root = self.project.path
-        if website.other_workflow(root) or website.problems(root, True):
-            return []  # reported by check_website
-        try:
-            by_workflow, url = pages(repo.slug)
-            last = last_run(repo, website.WORKFLOW.name)
-        except GhError as e:
-            return [Finding(WARN, "website", f"could not check: {e}")]
-        if not by_workflow:
-            return [Finding(WARN, "website", "Pages are served from a branch, not by the workflow", "cl9 doctor --fix")]
-        if last is None:
-            return [Finding(WARN, "website", "never deployed", f"commit and push {website.SITE}/ and {website.WORKFLOW}")]
-        state, run_url = last
-        if state == "running":
-            return [Finding(INFO, "website", f"deploy is running: {run_url}")]
-        if state != "success":
-            return [Finding(WARN, "website", f"last deploy: {state}: {run_url}", f"gh run view --log-failed; then gh workflow run {website.WORKFLOW.name}")]
-        return [Finding(OK, "website", f"live at {url}")]
-
-    def publish(self) -> Plan:
-        """The website's files first: Pages are only switched on with a site to publish."""
-        return self.plan_website() + self.plan_repo()
-
-    def plan_website(self) -> Plan:
-        root, spec = self.project.path, self.project.spec
-        if foreign_top(root):
-            return []
-        if spec.pages and (own := website.other_workflow(root)):
-            return [Action("skip", str(website.WORKFLOW), f"{own} already deploys Pages: {website.OWN_FIX}")]
-        return website.actions(root, spec.pages, spec.name)
-
-    def plan_repo(self) -> Plan:
-        """Put the project on GitHub and make visibility and Pages what the spec declares.
-        Nothing undeclared is changed, and a repo with content is never pushed to."""
-        root, spec = self.project.path, self.project.spec
-        skip = lambda why: [Action("skip", "GitHub", why)]
-        if top := foreign_top(root):
-            return skip(f"this folder is part of the repository {top}")
-        if not available():
-            return skip("`gh` not on PATH: install the GitHub CLI")
-        url = origin(root)
-        if not url:
-            vis = spec.visibility or "private"
-            out = [Action("run", "GitHub", f"create {vis} repo {root.name} as origin and push", lambda: create(root, vis))]
-            if spec.pages:
-                out.append(Action("run", "GitHub", "enable Pages", lambda: enable_pages(slug(origin(root)))))
-            return out
-        name = slug(url)
-        if not name:
-            return skip(f"origin is {url}, not GitHub: change it by hand")
-        try:
-            repo = read(name)
-            from_branch = bool(repo and repo.pages and spec.pages and not pages(name)[0])
-        except GhError as e:
-            return skip(str(e))
-        if repo is None:
-            return skip(f"{name} does not exist or this login cannot see it: check origin")
-        out = []
-        if spec.visibility and repo.visibility != spec.visibility:
-            out.append(Action("run", "GitHub", f"{repo.slug}: visibility {repo.visibility} -> {spec.visibility}",
-                              lambda: set_visibility(repo.slug, spec.visibility)))
-        own = website.other_workflow(root) if spec.pages else ""
-        if spec.pages and not own and (from_branch or not repo.pages):
-            what = "Pages from a branch -> from the workflow" if from_branch else "enable Pages"
-            out.append(Action("run", "GitHub", f"{repo.slug}: {what}", lambda: enable_pages(repo.slug, from_branch)))
-        elif spec.pages is False and repo.pages:
-            out.append(Action("run", "GitHub", f"{repo.slug}: disable Pages", lambda: disable_pages(repo.slug)))
-        if git(root, "rev-parse", "--verify", "-q", "HEAD") and not git(root, "rev-parse", "--abbrev-ref", "@{u}") and is_empty(root):
-            out.append(Action("run", "GitHub", f"{repo.slug} is empty: push the current branch", lambda: push(root)))
+        if spec.pages and repo.pages and not website.other_workflow(root) and not website.problems(root, True):
+            out += self._diff_live(repo)
         return out
 
-    def brief(self) -> str:
+    def _diff_files(self) -> list[Difference]:
+        root, declared = self.project.path, self.project.spec.pages
+        if declared and (own := website.other_workflow(root)):
+            return [Difference("warn", f"{own} deploys Pages, so cl9 does not manage the site: put the built site in site/ and delete that "
+                                       "workflow, or remove `pages` from the manifest")]
+        out = [Difference("warn", text) for text in website.problems(root, declared).values()]
+        if declared and (loose := self.changes(str(website.SITE), str(website.WORKFLOW))):
+            out.append(Difference("warn", f"{len(loose)} files not committed, so not published: git add site .github && git commit, then push"))
+        return out
+
+    def _diff_live(self, repo: Repo) -> list[Difference]:
+        """Is the site GitHub serves the pushed one? Nothing to say when the last deploy succeeded."""
+        if not repo.by_workflow:
+            return [Difference("warn", "Pages are served from a branch, not by the workflow")]
+        try:
+            state, url = self._last_run(repo)
+        except GhError as e:
+            return [Difference("warn", str(e))]
+        if state == "success":
+            return []
+        if not state:
+            return [Difference("warn", f"the website was never deployed: commit and push {website.SITE}/ and {website.WORKFLOW}")]
+        if state == "running":
+            return [Difference("info", f"the website's deploy is running: {url}")]
+        return [Difference("warn", f"the website's last deploy: {state}: {url}: gh run view --log-failed; then gh workflow run {website.WORKFLOW.name}")]
+
+    def fix(self) -> None:
+        """Put the project on GitHub and make visibility and Pages what the spec declares. Nothing undeclared is changed,
+        and a repository with content is never pushed to."""
+        super().fix()
+        root, spec = self.project.path, self.project.spec
+        try:
+            repo = self._look()
+        except GhError:
+            return  # unknown is not missing: `diff` says it
+        if repo is None:
+            vis = spec.visibility or "private"
+            print(f"  create {vis} repo {root.name} on GitHub as origin")
+            self._gh("repo", "create", root.name, f"--{vis}", "--source", str(root), "--remote", "origin", *(["--push"] if self._commits() else []))
+            repo = self._look()
+            assert repo is not None  # it has an origin now
+        if spec.visibility and repo.visibility != spec.visibility:
+            print(f"  change {repo.slug} from {repo.visibility} to {spec.visibility}")
+            self._gh("repo", "edit", repo.slug, "--visibility", spec.visibility, "--accept-visibility-change-consequences")
+        if not (spec.pages and website.other_workflow(root)):  # the project deploys its site itself
+            website.mend(root, spec.pages, spec.name)  # first: Pages are only switched on with a site to publish
+            if spec.pages and not (repo.pages and repo.by_workflow):
+                print(f"  {repo.slug}: " + ("Pages from a branch -> from the workflow" if repo.pages else "enable Pages"))
+                self._gh("api", "-X", "PUT" if repo.pages else "POST", f"repos/{repo.slug}/pages", "-f", "build_type=workflow")
+            elif spec.pages is False and repo.pages:
+                print(f"  {repo.slug}: disable Pages")
+                self._gh("api", "-X", "DELETE", f"repos/{repo.slug}/pages")
+        if self._commits() and not git(root, "rev-parse", "--abbrev-ref", "@{u}") and git(root, "ls-remote", "--heads", "origin") == "":
+            print(f"  push the current branch: {repo.slug} is empty")
+            r = capture(["git", "-C", str(root), "push", "-q", "-u", "origin", "HEAD"])
+            if r.returncode != 0:
+                raise PartError(f"git push: {r.stderr.strip()}")
+
+    def _commits(self) -> bool:
+        return bool(git(self.project.path, "rev-parse", "--verify", "-q", "HEAD"))
+
+    def help(self) -> str:
         text = """- Repository: on GitHub, managed with `gh` (repo settings, issues, pull requests). Visibility and Pages are set under
   `[storage]` in `.cl9/project.toml` and applied by `cl9 doctor --fix`; making anything public is the owner's decision."""
         if self.project.spec.pages:
@@ -242,3 +132,50 @@ class GitHub(Git):
 - Website: `site/` is public on GitHub Pages; each push to the default branch publishes it as committed (build locally,
   commit the result). `.github/workflows/cl9-pages.yml` belongs to cl9."""
         return text
+
+    def _look(self) -> Repo | None:
+        """The repository as GitHub has it; None when the project has no origin yet. GhError when that cannot be told, or
+        what is there is not cl9's to change."""
+        root = self.project.path
+        if top := foreign_top(root):
+            raise GhError(f"not on GitHub by itself: this folder is part of the repository {top}")
+        if not found(env.gh(), self.project.environment.vars()):
+            raise GhError("could not check GitHub: `gh` not on PATH: install the GitHub CLI")
+        url = origin(root)
+        if not url:
+            return None
+        name = slug(url)
+        if not name:
+            raise GhError(f"origin is {url}, not GitHub: git remote set-url origin <url>, or change [storage] provider")
+        d = self._api(f"repos/{name}")
+        if d is None:
+            raise GhError(f"{name} does not exist or this login cannot see it: check origin")
+        repo = Repo(d["full_name"], d["visibility"], bool(d["has_pages"]), d["default_branch"])
+        if repo.pages:
+            repo.by_workflow = (self._api(f"repos/{name}/pages") or {}).get("build_type") == "workflow"
+        return repo
+
+    def _last_run(self, repo: Repo) -> tuple[str, str]:
+        """Result and URL of the workflow's last run on the default branch: `success`, `failure`, ..., or `running`.
+        Empty when it never ran or is not on GitHub."""
+        d = self._api(f"repos/{repo.slug}/actions/workflows/{website.WORKFLOW.name}/runs?per_page=1&branch={repo.branch}")
+        if not d or not d["workflow_runs"]:
+            return "", ""
+        r = d["workflow_runs"][0]
+        return r["conclusion"] or "running", r["html_url"]
+
+    def _api(self, path: str) -> dict | None:
+        """Read; None when it does not exist."""
+        try:
+            return json.loads(self._gh("api", path))
+        except GhError as e:
+            if "HTTP 404" in str(e):
+                return None
+            raise GhError(f"could not check GitHub: {e}") from None
+
+    def _gh(self, *args: str) -> str:
+        r = capture([env.gh(), *args], env=self.project.environment.vars())
+        if r.returncode != 0:
+            lines = (r.stderr or r.stdout).strip().splitlines()
+            raise GhError(f"gh {' '.join(args[:2])}: {lines[-1] if lines else 'failed'}")
+        return r.stdout

@@ -5,16 +5,14 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import shutil
 import uuid
 from importlib import resources
 from pathlib import Path
 
 from .. import env
-from ..actions import Action
-from ..manifest import MANIFEST
-from ..parts import OK, WARN, Agent, Finding, Findings, PartError, Plan, Running
+from ..manifest import MANIFEST, default_resume
+from ..parts import Agent, Difference, PartError, Running
 from .process import capture
 
 SCRIPT = Path(".cl9/hooks/status.sh")
@@ -97,10 +95,11 @@ def settings_text(root: Path) -> str:
     return json.dumps(merged(root), indent=2) + "\n"
 
 
-def read_master_pid(root: Path) -> Running | None:
+def read_master_pid(root: Path) -> tuple[Running, str] | None:
+    """The hook's record, and the start time of its process."""
     try:
         kv = dict(ln.split("=", 1) for ln in (root / MASTER_PID).read_text().splitlines() if "=" in ln)
-        return Running(kv["session"], int(kv["pid"]), kv.get("terminal", "-"), kv.get("state", ""), kv.get("since", ""), kv.get("started", ""))
+        return Running(kv["session"], int(kv["pid"]), kv.get("terminal", "-"), kv.get("state", ""), kv.get("since", "")), kv.get("started", "")
     except (OSError, KeyError, ValueError):
         return None
 
@@ -128,81 +127,68 @@ def same_process(pid: int, started: str) -> bool:
 
 
 class ClaudeCode(Agent):
-    local_files = (str(SETTINGS),)
+    def diff(self) -> list[Difference]:
+        root = self.project.path
+        out = [Difference("warn", p)] if (p := script_problem(root)) else []
+        try:
+            if p := settings_problem(root):
+                out.append(Difference("warn", p))
+        except SettingsError as e:
+            out.append(Difference("warn", str(e)))
+        if (root / SESSIONS).exists():
+            out.append(Difference("info", f"{SESSIONS}/ is retired: only {MASTER_PID} is kept"))
+        return out
+
+    def fix(self) -> None:
+        """Install and register the hook. A settings file it cannot merge into is a SettingsError and stays as it is."""
+        root = self.project.path
+        if script_problem(root):
+            print(f"  write {SCRIPT}: the status hook")
+            (root / SCRIPT).parent.mkdir(parents=True, exist_ok=True)
+            (root / SCRIPT).write_text(packaged())
+        if settings_problem(root):
+            text = settings_text(root)
+            print(f"  write {SETTINGS}: register the status hook")
+            (root / SETTINGS).parent.mkdir(parents=True, exist_ok=True)
+            (root / SETTINGS).write_text(text)
+        if (root / SESSIONS).exists():
+            print(f"  delete {SESSIONS}/")
+            shutil.rmtree(root / SESSIONS)
+
+    def help(self) -> str:
+        return ""
 
     def status(self) -> Running | None:
         """The hook's record, when its session is the spec's, its state is not `ended` and its pid is still the recorded process."""
-        rec, session = read_master_pid(self.project.path), self.project.spec.main.session
-        if rec and session and rec.session == session and rec.state != "ended" and same_process(rec.pid, rec.started):
+        rec, started = read_master_pid(self.project.path) or (None, "")
+        session = self.project.spec.main.session
+        if rec and session and rec.session == session and rec.state != "ended" and same_process(rec.pid, started):
             return rec
         return None
 
-    def check(self) -> Findings:
-        root, out = self.project.path, []
-        if p := script_problem(root):
-            out.append(Finding(WARN, "status", p, "cl9 doctor --fix"))
-        try:
-            if p := settings_problem(root):
-                out.append(Finding(WARN, "status", p, "cl9 doctor --fix"))
-        except SettingsError as e:
-            out.append(Finding(WARN, "status", str(e)))
-        gi = root / ".gitignore"
-        if str(SETTINGS) not in (gi.read_text().splitlines() if gi.exists() else []):
-            out.append(Finding(WARN, "status", f"{SETTINGS} is not in .gitignore", "cl9 doctor --fix"))
-        return out or [Finding(OK, "status", "status hook installed and registered")]
-
-    def plan(self) -> Plan:
-        """Install and register the hook. Raises SettingsError before anything is written when the settings file cannot be
-        merged into."""
-        root, out = self.project.path, []
-        script, settings, sessions = root / SCRIPT, root / SETTINGS, root / SESSIONS
-        if script_problem(root):
-            def install() -> None:
-                script.parent.mkdir(parents=True, exist_ok=True)
-                script.write_text(packaged())
-
-            out.append(Action("rewrite" if script.exists() else "create", str(SCRIPT), "packaged status hook", install))
-        if settings_problem(root):
-            def register() -> None:
-                settings.parent.mkdir(parents=True, exist_ok=True)
-                settings.write_text(settings_text(root))
-
-            out.append(Action("rewrite" if settings.exists() else "create", str(SETTINGS), "register the status hook", register))
-        if sessions.exists():
-            out.append(Action("delete", str(SESSIONS), "retired: only .cl9/master.pid is kept", lambda: shutil.rmtree(sessions), repair=True))
-        return out
-
-    def brief(self) -> str:
-        return ""
-
-    def resume_argv(self, session: str, extra: str = "") -> list[str]:
-        return ["claude", "--resume", session, *shlex.split(extra)]
-
-    def launch_argv(self) -> list[str]:
+    def command(self) -> list[str]:
         main = self.project.spec.main
-        return self._in_project(main.resume if main.session else [main.harness])
+        return self._line(main.resume if main.session else [main.harness])
 
-    def _in_project(self, argv: list[str]) -> list[str]:
+    def _line(self, harness: list[str]) -> list[str]:
         """The wrap, then the project environment, then the harness (CL9_CLAUDE applied; the manifest keeps `claude`)."""
-        return [*self.project.spec.screen_wrap, *env.project_argv(self.project.path, env.claude_cmd(argv))]
+        return [*self.project.spec.screen_wrap, *self.project.environment.argv(env.claude_cmd(harness))]
 
     def start(self) -> None:
-        """Resume the recorded session, or start a fresh one under an id recorded before the launch: the hook knows the
-        agent by it."""
-        p = self.project
-        p.screen.require()
-        if p.spec.main.session:
-            return self._launch(self.launch_argv())
+        """A fresh conversation gets its id here, recorded before the launch: the hook knows the agent by it."""
+        p, main = self.project, self.project.spec.main
+        if main.session:
+            return self._launch(self.command())
         mf, sid = p.path / MANIFEST, str(uuid.uuid4())
         original = mf.read_bytes()
-        p.spec.main.session, p.spec.main.resume = sid, self.resume_argv(sid)
-        p.apply([Action("rewrite", str(MANIFEST), f"[master] session {sid}", p.save, [mf])])
+        main.session, main.resume = sid, default_resume(main.harness, sid)
+        p.save()
         try:
-            self._launch(self._in_project(["claude", "--session-id", sid]))
+            self._launch(self._line(["claude", "--session-id", sid]))
         except Exception:  # the launch failed: forget the id, the next start is a fresh start again
             mf.write_bytes(original)
             raise
 
-    def _launch(self, argv: list[str]) -> None:
+    def _launch(self, command: list[str]) -> None:
         (self.project.path / MASTER_PID).unlink(missing_ok=True)  # nobody runs: a leftover record must not outlive this launch
-        self.project.screen.run(argv)
+        self.project.screen.run(command)

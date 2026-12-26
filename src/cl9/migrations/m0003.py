@@ -9,9 +9,8 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-from ..actions import Action
-
 MANIFEST = Path(".cl9") / "project.toml"
+WHAT = "standard 2 -> 3: where the project is stored"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -25,13 +24,9 @@ def _found(root: Path) -> str:
     return "github" if re.search(r"github\.com[:/][^/\s]+/[^/\s]+$", _git(root, "config", "--get", "remote.origin.url").rstrip("/")) else "git"
 
 
-def plan(root: Path) -> list[Action]:
+def run(root: Path) -> None:
     path = root / MANIFEST
-
-    def apply() -> None:
-        text = re.sub(r"^standard\s*=\s*\d+", "standard = 3", path.read_text(), count=1, flags=re.MULTILINE)
-        if "storage" not in tomllib.loads(text):
-            text = text.rstrip("\n") + f'\n\n[storage]\nprovider = "{_found(root)}"\n'
-        path.write_text(text)
-
-    return [Action("rewrite", str(MANIFEST), f"standard 2 -> 3: storage {_found(root)}", apply, [path])]
+    text = re.sub(r"^standard\s*=\s*\d+", "standard = 3", path.read_text(), count=1, flags=re.MULTILINE)
+    if "storage" not in tomllib.loads(text):
+        text = text.rstrip("\n") + f'\n\n[storage]\nprovider = "{_found(root)}"\n'
+    path.write_text(text)

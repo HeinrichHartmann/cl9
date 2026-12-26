@@ -1,0 +1,65 @@
+"""The project's environment from its `.envrc`, through direnv. Without the one or the other it is simply cl9's own."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING
+
+from ..manifest import MANIFEST
+from ..parts import Difference, Environment
+from .process import attach, capture, found
+
+if TYPE_CHECKING:
+    from ..project import Project
+
+
+class Direnv(Environment):
+    def __init__(self, project: Project):
+        super().__init__(project)
+        self._loaded: dict[str, str] | None = None
+        self._refused = ""  # why direnv did not load the .envrc
+
+    def diff(self) -> list[Difference]:
+        tools, env = self.project.spec.tools, self.vars()
+        out = [Difference("warn", f"direnv did not load .envrc, so cl9's own environment is used: {self._refused}")] if self._refused else []
+        if not tools:
+            out.append(Difference("info", f"no CLI tools declared: list them under [tools] cli in {MANIFEST}"))
+        elif missing := [t for t in tools if not found(t, env)]:
+            out.append(Difference("error", f"not on PATH: {', '.join(missing)}: install or expose via .envrc"))
+        return out
+
+    def fix(self) -> None:
+        """Nothing: `.envrc` and the tools are the owner's."""
+
+    def help(self) -> str:
+        return ""
+
+    def vars(self) -> Mapping[str, str]:
+        if self._loaded is None:
+            self._loaded = {**os.environ}
+            if self._used():
+                r = capture(["direnv", "export", "json"], cwd=self.project.path)
+                if r.returncode != 0:
+                    self._refused = r.stderr.strip().split("\n")[-1] or "it failed"
+                for k, v in (json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else {}).items():  # silent when it is loaded already
+                    if v is None:
+                        self._loaded.pop(k, None)
+                    else:
+                        self._loaded[k] = v
+        return self._loaded
+
+    def argv(self, command: Sequence[str]) -> list[str]:
+        return [*(["direnv", "exec", str(self.project.path)] if self._used() else []), *command]
+
+    def run(self, command: Sequence[str]) -> int:
+        env = self.vars()
+        if self._refused:
+            print(f"warning: direnv did not load .envrc: {self._refused}", file=sys.stderr)
+        return attach([*command], self.project.path, env)
+
+    def _used(self) -> bool:
+        return (self.project.path / ".envrc").exists() and shutil.which("direnv") is not None

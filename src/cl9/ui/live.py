@@ -1,10 +1,7 @@
-"""Live state for `cl9 ui`: in-memory data, cheap polling, Server-Sent Event fan-out.
+"""Live state for `cl9 ui`: what the browser was sent, checked for changes every second, Server-Sent Event fan-out.
 
-What is watched, and what a change re-reads:
-- tasks: their signature, while a browser is connected -> the list once (bd or td runs). Tasks without a signature are listed
-  again every ASK_AGAIN seconds
-- wiki, presentations: the mtimes of their files -> only what changed is parsed again
-Nothing is persisted.
+The project's parts say what there is (`list`, `get`) and notice cheaply that nothing has changed; here two lists are
+compared. The tasks are only asked for while a browser is connected. Nothing is persisted.
 """
 
 from __future__ import annotations
@@ -12,25 +9,37 @@ from __future__ import annotations
 import json
 import queue
 import threading
-import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
 from .. import projects
 from ..manifest import Manifest, ManifestError
-from ..parts import Rows, Snapshot, TasksError
+from ..parts import Page, PartError, Presentation, Task
 from ..project import Project
 
-RETRY = 10.0  # seconds until tasks that could not be listed are tried again
-ASK_AGAIN = 20.0
+Times = dict[str, str]  # id -> updated
 
 
-def diff(old: Snapshot, new: Snapshot) -> tuple[list[str], list[str]]:
-    """(changed or added, removed) keys."""
-    changed = sorted(k for k, v in new.items() if old.get(k) != v)
-    removed = sorted(k for k in old if k not in new)
-    return changed, removed
+def diff(old: Times, new: Times) -> tuple[list[str], list[str]]:
+    """(changed or added, removed) ids."""
+    return sorted(k for k, v in new.items() if old.get(k) != v), sorted(k for k in old if k not in new)
+
+
+# ---- as the browser gets them -------------------------------------------------------------------
+
+def task_json(t: Task) -> dict:
+    return {"id": t.id, "title": t.title, "description": t.description, "status": t.status, "priority": t.priority, "labels": t.labels,
+            "created_at": t.created or None, "updated_at": t.updated or None, "closed_at": t.closed or None, **t.more}
+
+
+def page_json(p: Page, titles: dict[str, str]) -> dict:
+    return {"slug": p.id, "rel": f"{p.id}.md", "title": p.title, "type": p.type, "tags": p.tags, "created": p.created, "updated": p.dated,
+            "markdown": p.markdown, "backlinks": [{"slug": b, "title": titles[b]} for b in p.backlinks]}
+
+
+def deck_json(d: Presentation) -> dict:
+    return {"deck": d.id, "title": d.title, "date": d.date, "slides": d.slides}
 
 
 class Live:
@@ -39,66 +48,64 @@ class Live:
         self.lock = threading.Lock()
         self.stopped = threading.Event()
         self.clients: list[queue.Queue[str | None]] = []  # None: closed
-        self._tasks: dict | None = None
-        self._signed: bytes | None = None  # signature the tasks were read at; None: the last read failed
-        self._retry = 0.0
-        self._load_wiki(project.wiki.snapshot())
-        self._load_slides(project.presentations.snapshot())
+        self._tasks: dict | None = None  # None: nobody asked yet
+        self._pages: Times = {}
+        self._decks: Times = {}
+        self.wiki: list[dict] = []
+        self.slides: list[dict] = []
+        self._load_wiki()
+        self._load_slides()
 
     # -- data ----------------------------------------------------------------------------------
     def tasks(self) -> dict:
         with self.lock:
             return self._tasks or self._load_tasks()
 
-    def comments(self, tid: str) -> Rows:
-        return self.project.tasks.comments(tid, lambda: self.tasks()["issues"])
+    def comments(self, tid: str) -> list[dict]:
+        return [{"id": c.id, "author": c.author, "created_at": c.created, "text": c.text} for c in self.project.tasks.comments(tid)]
 
-    def _signature(self) -> bytes:
-        """Changes when the tasks should be read again."""
-        sig = self.project.tasks.signature()
-        return str(time.monotonic() // ASK_AGAIN).encode() if sig is None else sig
+    def deck(self, id: str) -> dict:
+        return deck_json(self.project.presentations.get(id))
 
     def _load_tasks(self) -> dict:
-        """List the tasks. On failure keep the last good list and let the watcher try again later."""
-        sig = self._signature()  # before reading, so a write in between is seen by the next poll
+        """When they cannot be listed the last good list stays."""
+        tasks = self.project.tasks
         try:
-            self._tasks = {"state": "ok", "issues": self.project.tasks.list()}
-            self._signed, self._retry = sig, 0.0
-        except TasksError as e:
-            self._tasks = self._tasks or {"state": e.state, "hint": str(e), "issues": []}
-            self._signed, self._retry = None, time.monotonic() + RETRY
+            self._tasks = {"state": "ok", "issues": [task_json(tasks.get(t.id)) for t in tasks.list()]}
+        except PartError as e:
+            self._tasks = self._tasks or {"state": "no-db", "hint": str(e), "issues": []}
         return self._tasks
 
-    def _load_wiki(self, snap: Snapshot) -> None:
-        self._wiki_snap = snap
-        self.wiki = self.project.wiki.list()
+    def _load_wiki(self) -> tuple[list[str], list[str]]:
+        rows = self.project.wiki.list()
+        old, self._pages = self._pages, {p.id: p.updated for p in rows}
+        changed, removed = diff(old, self._pages)
+        if changed or removed:
+            titles = {p.id: p.title for p in rows}
+            self.wiki = [page_json(self.project.wiki.get(p.id), titles) for p in rows]
+        return changed, removed
 
-    def _load_slides(self, snap: Snapshot) -> None:
-        self._slides_snap = snap
-        self.decks = {d["deck"]: d for d in self.project.presentations.list()}
-        self.slides = [{k: d[k] for k in ("deck", "title", "date")} for d in self.decks.values()]
+    def _load_slides(self) -> tuple[list[str], list[str]]:
+        rows = self.project.presentations.list()
+        old, self._decks = self._decks, {d.id: d.updated for d in rows}
+        self.slides = [{"deck": d.id, "title": d.title, "date": d.date} for d in rows]
+        return diff(old, self._decks)
 
     # -- polling -------------------------------------------------------------------------------
     def poll(self) -> list[dict]:
-        """Check all sources once; re-read what changed; return the events to push."""
+        """Check everything once; return the events to push."""
         events: list[dict] = []
         # nobody connected: no bd or td; a returning browser gets the change with the next poll
-        if self.clients and self._tasks and time.monotonic() >= self._retry and self._signature() != self._signed:
-            old = self._tasks
-            self._load_tasks()
-            if self._signed is not None and (self._tasks != old or self.project.tasks.signature() is not None):
-                events.append({"type": "tasks", "data": self._tasks})
-        snap = self.project.wiki.snapshot()
-        changed, removed = diff(self._wiki_snap, snap)
+        if self.clients and (old := self._tasks) and self._load_tasks() != old:
+            events.append({"type": "tasks", "data": self._tasks})
+        changed, removed = self._load_wiki()
         if changed or removed:
-            self._load_wiki(snap)
-            events.append({"type": "wiki", "changed": changed, "removed": removed, "pages": self.wiki})
-        snap = self.project.presentations.snapshot()
-        changed, removed = diff(self._slides_snap, snap)
+            rel = lambda ids: [f"{i}.md" for i in ids]
+            events.append({"type": "wiki", "changed": rel(changed), "removed": rel(removed), "pages": self.wiki})
+        changed, removed = self._load_slides()
         if changed or removed:
-            self._load_slides(snap)
             events.append({"type": "slides", "changed": changed, "removed": removed, "decks": self.slides,
-                           "data": {d: self.decks[d] for d in changed if d in self.decks}})
+                           "data": {d: self.deck(d) for d in changed}})
         return events
 
     def publish(self, events: list[dict]) -> None:
@@ -117,10 +124,10 @@ class Live:
                 pass
 
     def open_count(self) -> int | None:
-        """Open (not closed) tasks if already loaded; None rather than run bd just for a count, or without tasks to count."""
-        if self._tasks is None or self._tasks["state"] == "none":
+        """Open (not closed) tasks if already loaded; None rather than run bd just for a count, and when it is unknown."""
+        if self._tasks is None or self._tasks["state"] != "ok":
             return None
-        return sum(1 for i in self._tasks.get("issues", []) if i.get("status") != "closed")
+        return sum(1 for i in self._tasks["issues"] if i["status"] != "closed")
 
     def close(self) -> None:
         self.stopped.set()

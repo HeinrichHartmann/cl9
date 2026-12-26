@@ -191,7 +191,7 @@ def test_moved_project_is_reregistered_once(sandbox):
     proj = sandbox.project("before")
     new = sandbox.projects / "after path"  # a space: the quoted command must still run
     proj.rename(new)
-    sandbox.cl9("doctor", new, "--fix", "--yes")
+    sandbox.cl9("doctor", new, "--fix")
     hooks = json.loads((new / ".claude/settings.local.json").read_text())["hooks"]
     for ev in ("SessionStart", "UserPromptSubmit", "Stop", "Notification", "SessionEnd"):
         assert [e["hooks"][0]["command"] for e in hooks[ev]] == [f'sh "{new.resolve()}/.cl9/hooks/status.sh"']

@@ -62,7 +62,7 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
         sandbox.git(p, "add", "-A")
         sandbox.git(p, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".cl9")  # never committed
         sandbox.git(p, "commit", "-q", "--allow-empty", "-m", "before doctor --fix")
-    sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix", "--yes")
+    sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix")
     assert "standard = 3" in m.read_text()
     kid_manifest = kid / ".cl9/project.toml"
     kid_manifest.unlink()

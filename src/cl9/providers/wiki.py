@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import quote
@@ -13,23 +12,15 @@ from urllib.parse import quote
 import yaml
 
 from .. import templates
-from ..actions import Action
-from ..parts import ERROR, OK, WARN, Finding, Findings, Plan, Rows, Snapshot, Wiki
-from .documents import day, inside, mtime, read, split_frontmatter
+from ..parts import Difference, Page, PageRow, Wiki
+from .items import changed_at, day, inside, reread, row, split_frontmatter, text_of
 
 if TYPE_CHECKING:
     from ..project import Project
 
+INDEX, SCHEMA = "wiki/index.md", "wiki/schemas/page.schema.json"
 SKIP_DIRS = {"sources.d", "schemas"}
 WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]")
-Pages = list["Page"]
-
-
-@dataclass
-class Page:
-    path: Path
-    header: dict | None
-    error: str | None = None
 
 
 def read_header(path: Path) -> tuple[dict | None, str | None]:
@@ -50,7 +41,7 @@ def read_header(path: Path) -> tuple[dict | None, str | None]:
 
 def _parse(wdir: Path, rel: str) -> tuple[dict, str, str]:
     """(front matter, body, title)."""
-    fm, body = split_frontmatter(read(wdir / rel))
+    fm, body = split_frontmatter(text_of(wdir / rel))
     h1 = re.search(r"^#\s+(.+)$", body, re.MULTILINE)
     title = str(fm.get("title") or (h1.group(1) if h1 else Path(rel).stem))
     return fm, body, title
@@ -78,94 +69,86 @@ def _strs(v: object) -> list[str]:
 class WikiFolder(Wiki):
     def __init__(self, project: Project):
         super().__init__(project)
-        self._known: dict[str, tuple[float, tuple[dict, str, str]]] = {}  # pages as last parsed, with the time of that change
+        self._files: dict[str, tuple[str, tuple[dict, str, str]]] = {}  # path below wiki/ -> when it changed, as parsed
+        self._pages: dict[str, Page] = {}
 
-    def folder(self) -> Path:
-        return self.project.path.resolve() / "wiki"
+    def diff(self) -> list[Difference]:
+        root, wdir = self.project.path, self.project.path / "wiki"
+        if not wdir.is_dir():
+            return [Difference("error", "wiki/ missing")]
+        out = [Difference("error", f"{rel} missing") for rel in self._missing()]
+        required = self._required()
+        if not required and SCHEMA not in self._missing():
+            out.append(Difference("error", f"{SCHEMA} has no `required`"))
+        pages, bad = 0, []
+        for p in sorted(wdir.rglob("*.md")):
+            if SKIP_DIRS.intersection(p.relative_to(wdir).parts[:-1]):
+                continue
+            pages += 1
+            header, error = read_header(p)
+            lacks = [f for f in required if f not in (header or {})]
+            if error or lacks:
+                bad.append(f"{p.relative_to(root)}: {error or 'missing ' + ', '.join(lacks)}")
+        if bad:
+            shown = "; ".join(bad[:3]) + (f"; +{len(bad) - 3} more" if len(bad) > 3 else "")
+            out.append(Difference("warn", f"{len(bad)}/{pages} pages fail the header schema: {shown}: add front matter per {SCHEMA}"))
+        if loose := self.project.storage.changes("wiki"):
+            out.append(Difference("warn", f"{len(loose)} wiki files not committed"))
+        return out
 
-    def status(self) -> Pages | None:
-        """The pages with their headers; None without a wiki."""
-        if not self.folder().is_dir():
-            return None
-        return [Page(p, *read_header(p)) for p in sorted(self.folder().rglob("*.md"))
-                if not SKIP_DIRS.intersection(p.relative_to(self.folder()).parts[:-1])]
+    def fix(self) -> None:
+        spec = self.project.spec
+        for rel in self._missing():
+            print(f"  create {rel}")
+            p = self.project.path / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(templates.render(rel, name=spec.name, type=spec.type, today=dt.date.today().isoformat()))
 
-    def required_fields(self) -> list[str]:
+    def _missing(self) -> list[str]:
+        return [rel for rel in (INDEX, SCHEMA) if not (self.project.path / rel).exists()]
+
+    def _required(self) -> list[str]:
         try:
-            return list(json.loads((self.folder() / "schemas" / "page.schema.json").read_text()).get("required", []))
+            return list(json.loads((self.project.path / SCHEMA).read_text()).get("required", []))
         except (FileNotFoundError, json.JSONDecodeError):
             return []
 
-    def check(self) -> Findings:
-        pages = self.status()
-        if pages is None:
-            return [Finding(ERROR, "wiki", "wiki/ missing", "cl9 init")]
-        out = []
-        if not (self.folder() / "index.md").exists():
-            out.append(Finding(ERROR, "wiki", "wiki/index.md missing", "cl9 init"))
-        req = self.required_fields()
-        if not req:
-            out.append(Finding(ERROR, "wiki", "wiki/schemas/page.schema.json missing or has no `required`", "cl9 init"))
-        bad = []
-        for p in pages:
-            rel = p.path.relative_to(self.folder().parent)
-            if p.error:
-                bad.append(f"{rel}: {p.error}")
-            elif miss := [f for f in req if f not in (p.header or {})]:
-                bad.append(f"{rel}: missing {', '.join(miss)}")
-        if bad:
-            shown = "; ".join(bad[:3]) + (f"; +{len(bad) - 3} more" if len(bad) > 3 else "")
-            out.append(Finding(WARN, "wiki", f"{len(bad)}/{len(pages)} pages fail the header schema: {shown}",
-                               "add front matter per wiki/schemas/page.schema.json"))
-        if loose := self.project.storage.changes("wiki"):
-            out.append(Finding(WARN, "wiki", f"{len(loose)} wiki files not committed", "git add wiki && git commit"))
-        return out or [Finding(OK, "wiki", f"{len(pages)} pages")]
-
-    def plan(self) -> Plan:
-        spec, out = self.project.spec, []
-        for rel in ("wiki/index.md", "wiki/schemas/page.schema.json"):
-            p = self.project.path / rel
-            if p.exists():
-                continue
-            text = templates.render(rel, name=spec.name, type=spec.type, today=dt.date.today().isoformat())
-
-            def apply(p: Path = p, text: str = text) -> None:
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text(text)
-
-            out.append(Action("create", rel, apply=apply))
-        return out
-
-    def brief(self) -> str:
+    def help(self) -> str:
         return "- Knowledge: `wiki/` (start at `wiki/index.md`; page headers per `wiki/schemas/page.schema.json`)."
 
-    def snapshot(self) -> Snapshot:
-        wdir, out = self.folder(), {}
-        for p in sorted(wdir.rglob("*.md")) if wdir.is_dir() else []:
-            rel = p.relative_to(wdir)
-            if any(part.startswith(".") for part in rel.parts) or SKIP_DIRS.intersection(rel.parts[:-1]) or not inside(p, wdir.parent):
-                continue
-            out[rel.as_posix()] = mtime(p)
-        return out
+    def get(self, id: str) -> Page:
+        """As last listed."""
+        if not self._pages:
+            self._refresh()
+        return self._pages[id]
 
-    def list(self) -> Rows:
-        """Only pages that changed since the last call are parsed again; links and backlinks are resolved anew."""
-        self._known = {rel: self._known[rel] if rel in self._known and self._known[rel][0] == t else (t, _parse(self.folder(), rel))
-                       for rel, t in self.snapshot().items()}
-        parsed = {rel: page for rel, (_, page) in self._known.items()}
-        by = _index([*parsed])
-        back: dict[str, Rows] = {rel: [] for rel in parsed}
-        for rel, (_, body, title) in parsed.items():
+    def _refresh(self) -> None:
+        """Only pages that changed are parsed again; links and backlinks are then resolved anew."""
+        root = self.project.path.resolve()
+        wdir, times = root / "wiki", {}
+        for p in sorted(wdir.rglob("*.md")):
+            rel = p.relative_to(wdir)
+            if not any(part.startswith(".") for part in rel.parts) and not SKIP_DIRS.intersection(rel.parts[:-1]) and inside(p, root):
+                times[rel.as_posix()] = changed_at(p)
+        if times == {rel: t for rel, (t, _) in self._files.items()}:
+            return
+        self._files = reread(self._files, times, lambda rel: _parse(wdir, rel))
+        by = _index([*self._files])
+        back: dict[str, set[str]] = {rel: set() for rel in self._files}
+        for rel, (_, (_, body, _)) in self._files.items():
             for hit in {_resolve(by, m.group(1)) for m in WIKILINK.finditer(body)}:
                 if hit and hit != rel:
-                    back[hit].append({"slug": rel[:-3], "title": title})
+                    back[hit].add(rel[:-3])
 
         def link(m: re.Match) -> str:
             hit = _resolve(by, m.group(1))
             text = (m.group(2) or m.group(1)).strip()
             return f"[{text}](#/wiki/{quote(hit[:-3])})" if hit else f"[{text}](#missing)"
 
-        return [{"slug": rel[:-3], "rel": rel, "title": title, "type": str(fm.get("type") or ""),
-                 "tags": _strs(fm.get("tags")), "created": day(fm.get("created")), "updated": day(fm.get("updated")),
-                 "markdown": WIKILINK.sub(link, body), "backlinks": back[rel]}
-                for rel, (fm, body, title) in parsed.items()]
+        self._pages = {rel[:-3]: Page(rel[:-3], title, str(fm.get("type") or ""), _strs(fm.get("tags")), t, WIKILINK.sub(link, body),
+                                      [r[:-3] for r in self._files if r[:-3] in back[rel]], day(fm.get("created")), day(fm.get("updated")))
+                       for rel, (t, (fm, body, title)) in self._files.items()}
+
+    def list(self) -> list[PageRow]:
+        self._refresh()
+        return [row(PageRow, p) for p in self._pages.values()]

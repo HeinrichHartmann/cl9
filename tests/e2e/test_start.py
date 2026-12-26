@@ -36,8 +36,10 @@ def test_reboot_restore_via_broadcast(sandbox, tmux):
     r = sandbox.cl9("broadcast", "--yes", "start")
     assert r.stdout.count("already running") == 2
     assert sessions(tmux) == ["cl9-1", "cl9-3"]
+    pids = [read_pid_file(sandbox.projects / n)["pid"] for n in "ac"]
     tmux.kill()  # reboot
     assert sessions(tmux) == []
+    wait_for(lambda: not any(sandbox.run(["ps", "-p", pid], check=False).returncode == 0 for pid in pids))  # they take a moment to die
     sandbox.cl9("broadcast", "--yes", "start")
     assert sessions(tmux) == ["cl9-1", "cl9-3"]
 
@@ -76,7 +78,7 @@ def test_fresh_start_records_the_session_once(sandbox, tmux):
     assert not (p / ".cl9/sessions").exists()
     (p / ".cl9/sessions").mkdir()  # left over from the old layout: doctor --fix drops it
     (p / ".cl9/sessions/S.status").write_text("idle Stop 2026-12-24T10:00:00Z 1\n")
-    sandbox.cl9("doctor", "--fix", "--yes", cwd=p, check=False)
+    sandbox.cl9("doctor", "--fix", cwd=p, check=False)
     assert not (p / ".cl9/sessions").exists()
     r = sandbox.cl9("start", cwd=p)  # running: nothing starts, the terminal is named
     assert "already running" in r.stdout and rec["terminal"] in r.stdout

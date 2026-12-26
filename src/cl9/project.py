@@ -1,29 +1,27 @@
 """One project: its folder, its spec, and one provider for each part (ADR 0016).
 
-- `Project` knows no tool. It picks the provider the spec names for each part, here and nowhere else, and delegates.
-- Commands, `doctor` and the web UI ask the project's parts and never which provider they have.
-- What makes a folder a cl9 project (manifest, index, `.gitignore`, briefs) is the project's own and has no provider.
+- `Project` knows no tool. It is the factory: the tables below, from the spec's value to a class, are the only place that
+  chooses a provider.
+- Commands, `doctor` and the web UI ask the parts and never which provider they have.
+- What makes a folder a cl9 project (manifest, index, `.gitignore`, briefs, migrations) is the project's own and has no
+  provider.
 
 What a provider may know and must do: `cl9/parts.py` and `cl9/providers/`. `tests/unit/test_architecture.py` checks it.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import shutil
 from pathlib import Path
 
-from . import projects, section
-from .actions import Action, execute
+from . import migrations, projects, section
 from .manifest import LOCAL_DIR, MANIFEST, STANDARD, Manifest
 from .parts import (
-    ERROR,
-    INFO,
-    OK,
-    WARN,
     Agent,
-    Finding,
-    Findings,
-    Plan,
+    Difference,
+    Environment,
+    Part,
     Presentations,
     Screen,
     Storage,
@@ -32,7 +30,8 @@ from .parts import (
 )
 from .providers.beads import Beads
 from .providers.claude import ClaudeCode
-from .providers.git import Fs, Git, Repository
+from .providers.direnv import Direnv
+from .providers.git import Fs, Git
 from .providers.github import GitHub
 from .providers.herdr import Herdr
 from .providers.none import NoScreen, NoTasks
@@ -42,24 +41,32 @@ from .providers.tmux import Tmux
 from .providers.todoist import Todoist
 from .providers.wiki import WikiFolder
 
-# As the spec names them. `Manifest.problems` reports any other name; until it is corrected the fallback below is used,
-# which creates nothing.
+# As the spec names them. Any other name is a difference (`Manifest.problems`), and until it is corrected cl9 does the least:
+# nothing, or for a harness to start it by its name.
 STORAGE: dict[str, type[Storage]] = {"github": GitHub, "git": Git, "none": Fs}
 TASKS: dict[str, type[Tasks]] = {"beads": Beads, "todoist": Todoist, "none": NoTasks}
 SCREENS: dict[str, type[Screen]] = {"herdr": Herdr, "tmux": Tmux, "none": NoScreen}
 AGENTS: dict[str, type[Agent]] = {"claude": ClaudeCode, "opencode": OpenCode}
+IGNORED = (".cl9/", ".claude/settings.local.json")  # all cl9 state, and the machine-local hook registration
 
 
 class Project:
     def __init__(self, path: Path, spec: Manifest):
         self.path = path
+        self._use(spec)
+
+    def _use(self, spec: Manifest) -> None:
         self.spec = spec
-        self.storage: Storage = STORAGE.get(str(spec.storage), Repository)(self)
+        self.storage: Storage = STORAGE.get(str(spec.storage), Fs)(self)
+        self.environment: Environment = Direnv(self)
         self.wiki: Wiki = WikiFolder(self)
         self.tasks: Tasks = TASKS.get(str(spec.tasks_provider), NoTasks)(self)
         self.presentations: Presentations = SlidesFolder(self)
         self.screen: Screen = SCREENS.get(str(spec.screen_manager), NoScreen)(self)
-        self.agent: Agent = AGENTS.get(str(spec.main.harness), OpenCode)(self)  # any other is started by its name alone, too
+        self.agent: Agent = AGENTS.get(str(spec.main.harness), OpenCode)(self)
+        # by name, in the order they are compared and fixed: the others need the repository, the agent its screen
+        self.parts: dict[str, Part] = {"storage": self.storage, "environment": self.environment, "wiki": self.wiki, "tasks": self.tasks,
+                                       "presentations": self.presentations, "screen": self.screen, "agent": self.agent}
 
     @classmethod
     def load(cls, path: Path) -> Project:
@@ -67,13 +74,16 @@ class Project:
         return cls(path, Manifest.load(path))
 
     def save(self) -> None:
+        self._backup()
+        (self.path / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
         self.spec.save(self.path)
 
-    def write_context(self) -> None:
-        """Generate .cl9/AGENTS.md (cl9-owned, gitignored)."""
-        p = self.path / section.FILE
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(section.expected(self))
+    def _backup(self) -> None:
+        """The manifest is out of git's reach, so it is copied before it is rewritten; the first one of a second is kept."""
+        mf, folder = self.path / MANIFEST, self.path / LOCAL_DIR / "backups" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        if mf.exists() and not (folder / MANIFEST).exists():
+            (folder / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(mf, folder / MANIFEST)
 
     def screen_at(self, terminal: str) -> tuple[Screen, str] | None:
         """The screen a running agent is on and the id it has there, from `tmux:<pane>` or `herdr:<id>`: not always the one
@@ -81,56 +91,58 @@ class Project:
         kind, _, ident = terminal.partition(":")
         return (SCREENS[kind](self), ident) if ident and kind in SCREENS else None
 
-    def check(self) -> Findings:
-        return [*self.check_manifest(), *projects.check(self), *section.check_brief(self.path), *section.check(self),
-                *self.agent.check(), *self.wiki.check(), *self.tasks.check(), *self.presentations.check(), *self.screen.check(),
-                *self.check_tools(), *self.storage.check()]
+    def diff(self, *names: str) -> list[Difference]:
+        """What differs from the spec: `project` (what makes the folder one) and every part, or only those named."""
+        return [d for n in names or ("project", *self.parts) for d in (self.parts[n].diff() if n in self.parts else self._diff())]
 
-    def plan(self) -> Plan:
-        """The steps to the standard and the spec, each planned from what is there now; nothing is written. The storage
-        comes first, because the repository has to exist before the rest, and last, to publish what the others committed."""
-        return [*projects.plan(self), *self.storage.plan(), *self.plan_folder(), *self.agent.plan(), *section.plan(self),
-                *self.wiki.plan(), *self.tasks.plan(), *self.presentations.plan(), *self.screen.plan(), *self.storage.publish()]
+    def fix(self) -> None:
+        """Create the target state; stops at the first failure.
 
-    def apply(self, plan: Plan) -> Path | None:
-        """Carry it out, up to the first failure. Returns the backup folder if anything was backed up."""
-        return execute(self.path, plan)
+        The files at the root come after the parts: `bd init` must find them as the owner left them, and the context
+        names what a part has just created. The storage has a second turn at the end, for what others committed."""
+        if self.spec.standard < STANDARD:
+            print(f"  migrate: {'; '.join(migrations.pending(self.spec.standard))}")
+            self._backup()
+            migrations.run(self.path, self.spec.standard)
+            self._use(Manifest.load(self.path))
+        projects.fix(self)
+        for part in self.parts.values():
+            part.fix()
+        self._fix_folder()
+        section.fix(self)
+        self.storage.fix()
 
     # ---- what makes the folder a cl9 project ----------------------------------------------------
 
-    def check_manifest(self) -> Findings:
+    def _diff(self) -> list[Difference]:
         m = self.spec
-        if probs := m.problems():
-            return [Finding(ERROR, "manifest", p, f"edit {MANIFEST}") for p in probs]
-        out = [Finding(OK, "manifest", f"{m.name} ({m.type}), standard {m.standard}")]
+        out = [Difference("error", f"{p}: edit {MANIFEST}") for p in m.problems()]
+        if not (self.path / MANIFEST).exists():
+            out.append(Difference("error", f"{MANIFEST} missing"))
         if m.standard < STANDARD:
-            out.append(Finding(WARN, "manifest", f"standard {m.standard} < {STANDARD}: migrations pending", "cl9 doctor --fix"))
+            out.append(Difference("warn", f"standard {m.standard} < {STANDARD}: migrations pending: {'; '.join(migrations.pending(m.standard))}"))
         elif m.standard > STANDARD:
-            out.append(Finding(ERROR, "manifest", f"standard {m.standard} is newer than this cl9 ({STANDARD})", "upgrade cl9"))
+            out.append(Difference("error", f"standard {m.standard} is newer than this cl9 ({STANDARD}): upgrade cl9"))
         if not m.main.session:
-            out.append(Finding(INFO, "manifest", "no master session recorded", f"set [master] session/resume in {MANIFEST}"))
-        return out
+            out.append(Difference("info", f"no master session recorded: set [master] session/resume in {MANIFEST}"))
+        out += projects.diff(self)
+        if not (self.path / LOCAL_DIR).is_dir():
+            out.append(Difference("info", f"{LOCAL_DIR}/ missing"))
+        if missing := self._not_ignored():
+            out.append(Difference("warn", f"not in .gitignore: {', '.join(missing)}"))
+        return out + section.diff(self)
 
-    def check_tools(self) -> Findings:
-        if not self.spec.tools:
-            return [Finding(INFO, "tools", "no CLI tools declared", f"list them under [tools] cli in {MANIFEST}")]
-        missing = [t for t in self.spec.tools if not shutil.which(t)]
-        if missing:
-            return [Finding(ERROR, "tools", f"not on PATH: {', '.join(missing)}", "install or expose via .envrc")]
-        return [Finding(OK, "tools", ", ".join(self.spec.tools))]
-
-    def plan_folder(self) -> Plan:
-        """Scratch, and the lines in `.gitignore`: all cl9 state, and what is only for this machine."""
-        out, scratch, gi = [], self.path / LOCAL_DIR, self.path / ".gitignore"
-        if not scratch.is_dir():
-            out.append(Action("create", f"{LOCAL_DIR}/", apply=lambda: scratch.mkdir(parents=True, exist_ok=True)))
+    def _not_ignored(self) -> list[str]:
+        gi = self.path / ".gitignore"
         lines = gi.read_text().splitlines() if gi.exists() else []
-        missing = [ln for ln in (".cl9/", *self.agent.local_files) if ln not in lines]
+        return [ln for ln in IGNORED if ln not in lines]
 
-        def ignore() -> None:
+    def _fix_folder(self) -> None:
+        scratch, gi = self.path / LOCAL_DIR, self.path / ".gitignore"
+        if not scratch.is_dir():
+            print(f"  create {LOCAL_DIR}/")
+            scratch.mkdir(parents=True)
+        if missing := self._not_ignored():
+            print(f"  add to .gitignore: {', '.join(missing)}")
             text = gi.read_text() if gi.exists() else ""
             gi.write_text(text + ("" if not text or text.endswith("\n") else "\n") + "".join(f"{ln}\n" for ln in missing))
-
-        if missing:
-            out.append(Action("append" if gi.exists() else "create", ".gitignore", ", ".join(missing), ignore))
-        return out

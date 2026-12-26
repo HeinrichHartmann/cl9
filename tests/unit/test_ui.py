@@ -26,7 +26,7 @@ def test_deck(tmp_path: Path):
     d = tmp_path / "slides" / "2026-12-24-demo"
     d.mkdir(parents=True)
     (d / "slides.md").write_text("---\ntitle: Demo deck\ndate: 2026-12-24\n---\n# A\n---\n# B\n")
-    assert project(tmp_path).presentations.list()[0]["slides"] == ["# A", "# B"]
+    assert project(tmp_path).presentations.get("2026-12-24-demo").slides == ["# A", "# B"]
     assert Live(project(tmp_path)).slides == [{"deck": "2026-12-24-demo", "title": "Demo deck", "date": "2026-12-24"}]
     assert Live(project(tmp_path / "nope")).slides == []
 
@@ -36,7 +36,7 @@ def test_wiki_links_and_backlinks(tmp_path: Path):
     (w / "topics").mkdir(parents=True)
     (w / "index.md").write_text("---\ntitle: Home\ntags: [a]\n---\nSee [[alpha|the alpha]] and [[ghost]].\n")
     (w / "topics" / "alpha.md").write_text("---\ntype: topic\n---\n# Alpha page\n")
-    pages = {p["slug"]: p for p in project(tmp_path).wiki.list()}
+    pages = {p["slug"]: p for p in Live(project(tmp_path)).wiki}
     assert pages["topics/alpha"]["title"] == "Alpha page" and pages["index"]["tags"] == ["a"]
     home = pages["index"]
     assert "[the alpha](#/wiki/topics/alpha)" in home["markdown"] and "[ghost](#missing)" in home["markdown"]
@@ -48,7 +48,7 @@ def test_wiki_all_has_content_and_backlinks(tmp_path: Path):
     w.mkdir()
     (w / "index.md").write_text("---\ntitle: Home\n---\nSee [[other]].\n")
     (w / "other.md").write_text("# Other\n")
-    pages = {p["slug"]: p for p in project(tmp_path).wiki.list()}
+    pages = {p["slug"]: p for p in Live(project(tmp_path)).wiki}
     assert "(#/wiki/other)" in pages["index"]["markdown"]
     assert pages["other"]["backlinks"] == [{"slug": "index", "title": "Home"}]
 
@@ -63,7 +63,7 @@ def test_tasks_uses_cl9_bd_and_flags_ready(tmp_path: Path, monkeypatch):
     r = Live(project(tmp_path)).tasks()
     assert r["state"] == "ok" and [i["ready"] for i in r["issues"]] == [True, False]
     monkeypatch.setenv("CL9_BD", os.fspath(tmp_path / "missing"))
-    assert Live(project(tmp_path)).tasks()["state"] == "no-bd"
+    assert Live(project(tmp_path)).tasks()["hint"] == "bd is not installed"
 
 
 def test_one_bad_file_does_not_hide_the_others(tmp_path: Path):
@@ -89,7 +89,7 @@ def test_one_bad_file_does_not_hide_the_others(tmp_path: Path):
     assert "(#/wiki/my%20page)" in pages["good"]["markdown"] and pages["my page"]["title"] == "Spaces"
     if os.geteuid() != 0:
         assert "Could not read" in pages["secret"]["markdown"]
-    assert list(lv.decks) == ["2026-12-24-d"] and lv.decks["2026-12-24-d"]["slides"] == ["# A"]
+    assert [d["deck"] for d in lv.slides] == ["2026-12-24-d"] and lv.deck("2026-12-24-d")["slides"] == ["# A"]
 
 
 def test_binds_loopback_by_default(tmp_path: Path):

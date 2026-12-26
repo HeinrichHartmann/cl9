@@ -51,7 +51,7 @@ def test_hub_is_lazy_and_counts_only_loaded(fleet):
     assert hub.get("1").tasks()["state"] == "ok"
     assert hub.loaded() == ["1"]
     assert [p["open"] for p in hub.listing()] == [1, None]
-    assert hub.get("2").tasks()["state"] == "none"
+    assert "no task provider" in hub.get("2").tasks()["hint"]
     assert all(" " in ln for ln in calls.read_text().splitlines())  # bd ran only for alpha
     hub.stop()
 
@@ -89,7 +89,7 @@ def test_opened_project_follows_its_index_entry(fleet):
     tmp_path, _ = fleet
     hub = live.Hub(live.index_projects)
     old = hub.get("2")
-    assert hub.get("2") is old and old.tasks()["state"] == "none"
+    assert hub.get("2") is old and "no task provider" in old.tasks()["hint"]
     q = old.subscribe()
     manifest = tmp_path / "beta" / ".cl9" / "project.toml"
     manifest.write_text(manifest.read_text().replace('"none"', '"beads"'))
@@ -119,7 +119,7 @@ def test_global_server_routes(fleet):
         assert get("/api/project")["mode"] == "global"
         assert [p["name"] for p in get("/api/projects")] == ["alpha", "beta"]
         assert get("/api/p/2/wiki")[0]["title"] == "beta home"
-        assert get("/api/p/2/tasks")["state"] == "none"
+        assert "no task provider" in get("/api/p/2/tasks")["hint"]
         with pytest.raises(urllib.error.HTTPError):
             get("/api/p/99/wiki")
         with pytest.raises(urllib.error.HTTPError):

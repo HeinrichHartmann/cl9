@@ -2,24 +2,22 @@
 
 from __future__ import annotations
 
-from ..parts import Findings, Plan, Screen, ScreenError
+from ..parts import Difference, Screen, ScreenError
 from .process import capture
 
 
 class Terminals(Screen):
-    def status(self) -> None:
-        """cl9 does not look at the screen: whether the agent runs, and where, its hook records."""
+    """cl9 does not look at the screen yet, so there is nothing to compare (ADR 0015, step 3)."""
 
-    def check(self) -> Findings:
+    def diff(self) -> list[Difference]:
         return []
 
-    def plan(self) -> Plan:
-        return []
+    def fix(self) -> None: ...
 
-    def brief(self) -> str:
+    def help(self) -> str:
         return ""
 
-    def call(self, argv: list[str], input: str | None = None) -> tuple[bool, str]:
+    def _call(self, argv: list[str], input: str | None = None) -> tuple[bool, str]:
         """(it worked, what it said on stderr)."""
         try:
             r = capture(argv, input=input)
@@ -27,9 +25,9 @@ class Terminals(Screen):
             raise ScreenError(f"cannot run {argv[0]}: {e}") from None
         return r.returncode == 0, r.stderr.strip()
 
-    def launch(self, what: str, argv: list[str]) -> None:
+    def _launch(self, what: str, argv: list[str]) -> None:
         """Start the agent; a taken name gets the plain explanation."""
-        ok, err = self.call(argv)
+        ok, err = self._call(argv)
         if ok:
             return
         if any(w in err.lower() for w in ("duplicate", "already exists", "already in use")):

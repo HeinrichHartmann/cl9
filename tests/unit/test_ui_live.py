@@ -116,7 +116,7 @@ def test_failed_bd_call_keeps_the_list_and_is_retried(tmp_path: Path, monkeypatc
     assert lv.poll() == [] and lv.tasks()["issues"][0]["status"] == "open"
     (tmp_path / "issues.json").write_text(json.dumps([{"id": "x-1", "status": "closed"}]))
     assert lv.poll() == []  # not again at once
-    lv._retry = 0
+    lv.project.tasks._failed = (0.0, lv.project.tasks._failed[1])  # the wait is over
     lv.unsubscribe(q)
     assert lv.poll() == []  # nobody connected: no bd
     lv.subscribe()
@@ -131,7 +131,7 @@ def test_first_bd_call_fails_then_recovers(tmp_path: Path, monkeypatch):
     assert lv.poll() == [] and lv._tasks is None  # nobody asked for tasks: no bd
     assert lv.tasks()["state"] == "no-db"
     (tmp_path / "issues.json").write_text("[]")
-    lv._retry = 0
+    lv.project.tasks._failed = (0.0, lv.project.tasks._failed[1])  # the wait is over
     assert lv.poll()[0]["data"]["state"] == "ok"
 
 
