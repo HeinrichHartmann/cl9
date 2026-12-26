@@ -49,7 +49,7 @@ class Part(ABC):
 | Part | Besides `diff`, `fix`, `help` | Providers |
 |---|---|---|
 | `Storage` | `changes(*paths)`: what is not saved yet; None: no history, so no answer | `Fs`, `Git`, `GitHub` |
-| `Environment` | `vars()`, `argv(command)`, `run(command)` | `Direnv` |
+| `Environment` | `vars()`, `argv(command)`, `run(command)` | `Direnv`; with standard 4 also `Mise`, `NoEnvironment` (§6) |
 | `Wiki` | `list()`, `get(id)` | `WikiFolder` |
 | `Tasks` | `list()`, `get(id)`, `comments(id)` | `Beads`, `Todoist`, `NoTasks` |
 | `Presentations` | `list()`, `get(id)` | `SlidesFolder` |
@@ -99,6 +99,29 @@ command objects.
 `cl9 doctor` prints `project.diff()`. `--fix` runs `project.fix()` and prints what is left.
 `init` is a new spec and a `fix`; its `--dry-run` is the `diff`.
 
+### 6. The environment: mise, direnv or none
+Decided 2026-12-26, to be built with standard 4. The spec names the provider, `[environment] provider = "mise" | "direnv" | "none"`;
+cl9 does not guess it from the files.
+
+| Provider | Variables from | `diff` | `fix` |
+|---|---|---|---|
+| `Mise` | `mise env`, `mise exec` | mise missing, config not trusted, tools of the project not installed | `mise install` |
+| `Direnv` | `direnv export`, `direnv exec` (flakes: `use flake`) | direnv missing, `.envrc` missing or blocked | nothing |
+| `NoEnvironment` | cl9's own | nothing | nothing |
+
+- `mise` is the default of `init`: tools and variables in one file, native installs, no Nix needed. The migration writes `direnv`
+  where there is an `.envrc`, else `mise` where there is a `mise.toml`, else `none`.
+- Exactly one applies. A file of the other one is not loaded, and `diff` says so. The shell hooks load both on `cd`, so without
+  that hint something works by hand and fails for the agent.
+- Trusting a config (`mise trust`, `direnv allow`) lets its code run: the owner's decision, never `fix`'s.
+- When the environment cannot be loaded, nothing runs in another one: not the user's command, and not `bd`, `gh` or `td` either,
+  which could be logged in to the wrong account.
+- `[tools] cli` goes away; no project uses it, and `mise.toml` says it better.
+- **cl9 does not package its own tools.** `bd`, `gh`, `td`, `git`, `hc`, mise and direnv come from the machine; a provider
+  reports the one it misses. Pinned versions owned by cl9 were considered (own mise config and lock file, links in
+  `~/.cl9/bin` first on the `PATH`) and left out for now. A cl9 file among the mise configs would not do: the project's and
+  the owner's own files win over it.
+
 ## Consequences
 + A new provider is one class; a new part is one interface and one line in `Project`.
 + Commands, UI, `doctor` and the agent context cannot disagree: they ask the same object.
@@ -107,5 +130,5 @@ command objects.
   1. `Project`, the interfaces and the providers from today's code; `broadcast` by function call. Behaviour stays, except
      that `doctor` lists differences instead of findings and planned actions, and cl9 no longer undoes git hooks
      that beads installed (`bd init` runs with `--skip-hooks`).
-  2. `state.toml` (standard 4).
+  2. `state.toml` and the environment providers (standard 4).
   3. Screen and agent are reconciled; `screen`, `agent`, `start`, `suspend` and `adopt`.
