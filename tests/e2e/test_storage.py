@@ -26,7 +26,7 @@ def new(sandbox, name, *args):
 def test_init_on_github_then_visibility_and_pages_from_the_manifest(sandbox):
     p = sandbox.projects / "game"
     p.mkdir()
-    out = sandbox.cl9("init", p, "-t", "project", "--storage", "github").stdout  # with beads: bd's commit is pushed
+    out = sandbox.cl9("init", p, "-t", "project", "--storage", "github", "--tasks", "beads").stdout  # with beads: bd's commit is pushed
     assert "create private repo game" in out
     assert (gh(sandbox, "game")["visibility"], gh(sandbox, "game")["has_pages"]) == ("private", False)
     assert not (p / "site").exists()

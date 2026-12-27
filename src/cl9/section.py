@@ -43,7 +43,7 @@ Everything under `.cl9/` is local to this machine and never committed.
 
 - Reports to: {parent}
 - Sub-projects: {kids}. Read them freely; ask their master agent before changing anything.
-- Other projects: do not change them; ask the owner.
+- Other projects: do not change them; ask the owner. To leave a task for one: `cl9 task create TITLE -d TEXT --to PROJECT`.
 {parts}
 - Scratch: `.cl9/local/` (disposable).
 - Getting up to speed: read `git log`, open tasks and the wiki.

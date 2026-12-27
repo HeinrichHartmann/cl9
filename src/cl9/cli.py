@@ -8,6 +8,7 @@ import sys
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import TextIO
 
 import click
 
@@ -20,6 +21,7 @@ from . import (
     listen,
     lists,
     msgs,
+    projects,
     schedule,
     sending,
     skills,
@@ -34,6 +36,7 @@ from .manifest import (
     STANDARD,
     STORAGE_PROVIDERS,
     TASK_PROVIDERS,
+    TASKS_WITH,
     TYPES,
     Main,
     Manifest,
@@ -206,8 +209,37 @@ def msg_show(project: Project, msg_id: str, as_json: bool) -> None:
 
 
 _json = click.option("--json", "as_json", is_flag=True, help="Print a JSON array")
-command(group(BOTH, "task", "This project's tasks, in beads, Todoist or Linear."), "list", changes=False)(
+TASK = group(BOTH, "task", "This project's tasks: GitHub issues, beads, Todoist or Linear.")
+command(TASK, "list", changes=False)(
     click.option("--all", "closed", is_flag=True, help="Also closed tasks")(_json(lists.tasks)))
+
+
+@command(TASK, "create", changes=True)
+@click.argument("title")
+@click.option("-d", "--description", "text", default="", help="What it is about")
+@click.option("-f", "--file", type=click.File(), help="Read that from FILE (`-`: stdin)")
+@click.option("--to", metavar="PROJECT", help="Leave it for another project: its id or name (`cl9 list`)")
+@click.option("--public", is_flag=True, help="Also where everybody can read it: an issue of a public repository")
+def task_create(project: Project, title: str, text: str, file: TextIO | None, to: str | None, public: bool) -> None:
+    """Add a task TITLE to this project, or leave it for another one; prints where it is. Tells nobody."""
+    if not title.strip():
+        raise click.ClickException("empty title")
+    if file and text:
+        raise click.UsageError("either -d or -f")
+    sender = ""
+    if to:
+        try:
+            target = here(Path(projects.named(to).path))
+        except LookupError as e:
+            raise click.ClickException(str(e.args[0])) from None
+        project, sender = target, "" if target.path == project.path else project.spec.name
+    try:
+        where = project.tasks.create(title.strip(), file.read() if file else text, sender, public)
+    except PartError as e:
+        raise click.ClickException(f"{project.spec.name}: {e}") from None
+    click.echo(where)
+
+
 command(group(BOTH, "wiki", "This project's knowledge, in wiki/."), "list", changes=False)(_json(lists.pages))
 command(group(BOTH, "presentation", "This project's presentations, in slides/."), "list", changes=False)(_json(lists.presentations))
 
@@ -230,15 +262,15 @@ def list_(removed: bool, as_json: bool) -> None:
 @click.option("--harness", type=click.Choice(HARNESSES), default="claude", show_default=True)
 @click.option("--session", default="", help="Main session id (resume command is derived)")
 @click.option("--resume-args", default="", help="Extra args for the resume command, e.g. '--model Sonnet'")
-@click.option("--tasks", type=click.Choice(TASK_PROVIDERS), default="beads", show_default=True,
-              help="todoist, linear: a project of the same name there, created with `td` or `linear`")
+@click.option("--tasks", type=click.Choice(TASK_PROVIDERS), help="Default: github with --storage github, else beads. "
+              "todoist, linear: a project of the same name there, created with `td` or `linear`")
 @click.option("--storage", type=click.Choice(STORAGE_PROVIDERS), default="git", show_default=True,
               help="github: git, plus a private GitHub repo as origin, created if there is none")
 @click.option("--screen-manager", type=click.Choice(SCREEN_MANAGERS), default="herdr", show_default=True)
 @click.option("--editor", default="", help="Command line for the editor pane (empty = no editor pane)")
 @click.option("--dry-run", is_flag=True, help="Show what is missing, write nothing")
 def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, session: str,
-         resume_args: str, tasks: str, storage: str, screen_manager: str, editor: str, dry_run: bool) -> None:
+         resume_args: str, tasks: str | None, storage: str, screen_manager: str, editor: str, dry_run: bool) -> None:
     """Make PATH a cl9 project: create what is missing and register it. Refuses on a cl9 project."""
     if not path.is_dir():
         raise click.UsageError(f"{path} is not a directory")
@@ -248,7 +280,7 @@ def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, se
     project = Project(root, Manifest(
         name=name or path.name, type=ptype, parent=parent, uuid=str(uuid.uuid4()),
         main=Main(harness=harness, session=session, resume=default_resume(harness, session, resume_args)),
-        screen_manager=screen_manager, screen_editor=editor, tasks_provider=tasks, storage=storage, **DECLARED.get(storage, {})))
+        screen_manager=screen_manager, screen_editor=editor, tasks_provider=tasks or TASKS_WITH.get(storage, "beads"), storage=storage, **DECLARED.get(storage, {})))
     click.echo(str(root))
     if not dry_run and not doctor.fixed(project):
         sys.exit(1)

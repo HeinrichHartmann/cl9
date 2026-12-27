@@ -70,6 +70,8 @@ class Command:
     def everywhere(self, path: Path | None = None, **values: object) -> None:
         if path is not None:
             raise click.UsageError("PATH: broadcast runs in the selected projects")
+        if values.get("to"):
+            raise click.UsageError("--to: broadcast already says which projects")
         ctx = click.get_current_context()
         while not isinstance(ctx.command, Broadcast):
             assert ctx.parent is not None  # registered under one

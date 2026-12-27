@@ -16,11 +16,11 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 ## Day one in a project
 1. Read `AGENTS.md` (the brief; `CLAUDE.md` is a symlink to it).
 2. Run `cl9 doctor` and note what is not compliant.
-3. Check open work: `bd ready`.
+3. Check open work: `cl9 task list`.
 4. Read `wiki/index.md`.
 
 ## Where things go
-- Tasks: beads (`bd create`, `bd ready`, `bd close`) a Todoist project (`td`) or a Linear project (`linear`), as `.cl9/AGENTS.md` says. Not TODO files.
+- Tasks: the repository's GitHub issues (`gh issue`), beads (`bd create`, `bd ready`, `bd close`), a Todoist project (`td`) or a Linear project (`linear`), as `.cl9/AGENTS.md` says. Not TODO files.
 - Lasting knowledge: `wiki/`. Pages are `<topic>.md` or `<topic>.d/<id>/<id>.md` with a YAML header
   (`type`, `id`, `title`, `updated`, `sources`), see `wiki/schemas/page.schema.json`. Commit wiki changes.
 - Website: with `pages = true` under `[storage]`, `site/` is published to GitHub Pages as committed (public, also for a private repo). Build locally, commit the result; `.github/workflows/cl9-pages.yml` belongs to cl9 (`cl9 doctor --fix`).
@@ -32,9 +32,10 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 - Child projects (their manifest names you as `parent`): read freely; ask their master agent before changing anything.
 - Parent (your manifest's `parent`): that is who you report to. Do not edit it.
 - Siblings and unrelated projects: do not touch.
+- You need something from another project: leave a task there, `cl9 task create "TITLE" -d "TEXT" --to PROJECT` (id or name, see `cl9 list`). Its agent decides what becomes of it; it is not told, so for something urgent ask the owner about `cl9 send`. Say what you need and why, and how one sees that it is done. Nothing private from your project.
 
 ## Commands
-- `cl9 init PATH -t TYPE [--parent P] [--tasks beads|todoist|linear|none] [--storage git|github|none]`: create what is missing and register the project (`github`: also a private GitHub repo as origin; visibility and Pages are set under `[storage]` in the manifest and applied by `cl9 doctor --fix`); refuses on an existing cl9 project (use `cl9 doctor --fix`). Use `--dry-run` first.
+- `cl9 init PATH -t TYPE [--parent P] [--tasks github|beads|todoist|linear|none] [--storage git|github|none]`: create what is missing and register the project (`github`: also a private GitHub repo as origin; visibility and Pages are set under `[storage]` in the manifest and applied by `cl9 doctor --fix`); refuses on an existing cl9 project (use `cl9 doctor --fix`). Use `--dry-run` first.
 - `cl9 doctor [PATH] [--fix]` (alias `lint`): what differs from the standard and the manifest; `-v` also lists the parts that are fine. `--fix` migrates, registers and repairs at once, without asking, and prints what is left: run it without `--fix` first.
 - `cl9 info [--json]`: this project (id, name, type, labels, standard, path, master state (`master idle|working|blocked|stopped|-`, from `.cl9/master.pid` written by the status hook); `--json` adds `master` {session, state, since, pid, terminal} and `screen`: manager, space, editor, wrap and the master's `launch` argv). `[screen]` in the manifest replaces spaces.toml.
 - `cl9 run -- CMD`: run CMD in this project's folder and environment.
@@ -43,6 +44,7 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
 - `cl9 send [--force] "TEXT"`: type TEXT into this project's master session with `(reply with `cl9 msg reply <id>`)` appended; refused while the master is working or blocked (`--force` overrides); needs the owner's go. When you are asked to reply to such a message, run `cl9 msg reply <id> [--status done|partial|declined]` with the answer on stdin (or `-f FILE`). `cl9 msg ls` / `cl9 msg show <id>` (`--json`) read what was sent and answered; `cl9 broadcast --yes send "TEXT"` fans out under one shared id, `cl9 broadcast msg show <id>` collects.
 - Scheduled prompts: the owner's `~/.cl9/cron.toml` (`[name]` with `cron`, `to`, `text`) says what `cl9 daemon run` sends to which projects and when. NEVER create or edit that file, in any project: ask the owner for an entry, with the lines you propose. `cl9 cron list [--json]` shows next times and results (changes nothing). `cl9 daemon run | install | uninstall | status` is the process (with the web UI for all projects, at the addresses in the owner's `~/.cl9/daemon.toml`: never edit that either); installing it needs the owner's go. A scheduled prompt asks for a reply like any `cl9 send`.
 - `cl9 broadcast [-l key=value] [--yes] [IDS] CMD [ARGS]` (options before IDS): run `cl9 CMD` in each selected project (`broadcast info` lists the portfolio, `broadcast doctor` checks it). Changing commands ask first; do not use `--yes` without the owner's go.
+- `cl9 task create TITLE [-d TEXT | -f FILE] [--to PROJECT] [--public]`: add a task to this project, or leave one for another; prints its URL or id. Works for GitHub issues and beads. It refuses for a public repository without `--public`: that is publishing, so only with the owner's go.
 - `cl9 list`: all projects, what each agent is doing, and the folder. `cl9 task list`, `cl9 wiki list`, `cl9 presentation list`: this project's tasks, pages and decks. All take `--json`.
 - `cl9 global doctor [--fix --yes]`: index health; `--fix --yes` tombstones entries whose folder or manifest is gone (index backed up first).
 

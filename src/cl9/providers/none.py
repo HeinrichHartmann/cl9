@@ -31,6 +31,9 @@ class NoTasks(Tasks):
     def comments(self, id: str) -> Sequence[Comment]:
         raise KeyError(id)
 
+    def create(self, title: str, text: str, sender: str = "", public: bool = False) -> str:
+        raise PartError("This project has no task provider.")
+
     def list(self) -> list[TaskRow]:
         raise PartError("This project has no task provider.")
 

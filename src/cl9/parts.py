@@ -167,6 +167,11 @@ class Tasks(Part):
     def comments(self, id: str) -> Sequence[Comment]:
         """KeyError as for `get`, also when the tool knows the task from another project."""
 
+    @abstractmethod
+    def create(self, title: str, text: str, sender: str = "", public: bool = False) -> str:
+        """Add a task and return where it is: its URL or id. `sender`: the project that leaves it here, named in the task
+        unless everybody could read that. PartError without `public` when everybody could read the task."""
+
 
 @dataclass(frozen=True)
 class PageRow:

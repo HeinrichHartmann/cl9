@@ -44,7 +44,7 @@ def test_both_take_the_same(path):
     assert looks(many) == looks(per_project()[path])
 
 
-@pytest.mark.parametrize("group", ["task", "wiki", "presentation"])
-def test_these_can_only_be_listed_for_now(group):
+@pytest.mark.parametrize(("group", "commands"), [("task", {"list", "create"}), ("wiki", {"list"}), ("presentation", {"list"})])
+def test_what_can_be_done_with_the_content(group, commands):
     c = main.commands[group]
-    assert isinstance(c, click.Group) and set(c.commands) == {"list"}
+    assert isinstance(c, click.Group) and set(c.commands) == commands

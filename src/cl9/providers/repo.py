@@ -1,0 +1,61 @@
+"""The project's repository, as `git` and `gh` answer for it: for the storage and for tasks that are its issues."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from pathlib import Path
+
+from .. import env
+from ..parts import PartError
+from .process import Timeout, capture
+
+SLUG = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
+
+
+class GhError(PartError):
+    pass
+
+
+def in_repo(root: Path) -> bool:
+    """Is there a repository in the folder or around it? Asked on the file system: in a plain folder git is never started."""
+    return any((d / ".git").exists() for d in (root, *root.parents))
+
+
+def git(root: Path, *args: str) -> str | None:
+    """What git prints; None when it fails or there is no repository."""
+    if not in_repo(root):
+        return None
+    r = capture(["git", "-C", str(root), *args])
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def origin(root: Path) -> str:
+    """The configured URL of `origin`; empty when there is none."""
+    return git(root, "config", "--get", "remote.origin.url") or ""
+
+
+def slug(url: str) -> str:
+    """owner/name when the URL is a GitHub one, else empty."""
+    m = SLUG.search(url)
+    return m.group(1) if m else ""
+
+
+def foreign_top(root: Path) -> str:
+    """The enclosing repository when the project is only a folder in it, else empty."""
+    top = git(root, "rev-parse", "--show-toplevel")
+    return top if top and Path(top).resolve() != root.resolve() else ""
+
+
+def call(vars: Mapping[str, str], *args: str, input: str | None = None, timeout: float | None = None) -> str:
+    """Run `gh` and return what it printed. GhError when it fails."""
+    try:
+        r = capture([env.gh(), *args], env=vars, input=input, timeout=timeout)
+    except FileNotFoundError:
+        raise GhError("`gh` not on PATH: install the GitHub CLI") from None
+    except Timeout:
+        raise GhError(f"GitHub did not answer within {timeout:.0f} s") from None
+    if r.returncode != 0:
+        lines = (r.stderr or r.stdout).strip().splitlines()
+        raise GhError(f"gh {' '.join(args[:2])}: {lines[-1] if lines else 'failed'}")
+    return r.stdout

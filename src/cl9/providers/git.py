@@ -2,29 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from ..manifest import MANIFEST
 from ..parts import Difference, PartError, Storage
 from .process import capture
-
-
-def in_repo(root: Path) -> bool:
-    """Is there a repository in the folder or around it? Asked on the file system: in a plain folder git is never started."""
-    return any((d / ".git").exists() for d in (root, *root.parents))
-
-
-def git(root: Path, *args: str) -> str | None:
-    """What git prints; None when it fails or there is no repository."""
-    if not in_repo(root):
-        return None
-    r = capture(["git", "-C", str(root), *args])
-    return r.stdout.strip() if r.returncode == 0 else None
-
-
-def origin(root: Path) -> str:
-    """The configured URL of `origin`; empty when there is none."""
-    return git(root, "config", "--get", "remote.origin.url") or ""
+from .repo import git, in_repo, origin
 
 
 class Fs(Storage):

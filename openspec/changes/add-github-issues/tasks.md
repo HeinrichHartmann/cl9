@@ -1,5 +1,5 @@
-- [ ] 1.1 Provider `github` with labels, fake `gh`, tests
-- [ ] 1.2 `Tasks.create` for GitHub issues and beads; Todoist and Linear refuse
-- [ ] 1.3 `cl9 task create [--to]`, single and broadcast
-- [ ] 1.4 Default of `cl9 init --storage github`
-- [ ] 1.5 ADR 0016 table, README, design, skill, generated AGENTS.md
+- [x] 1.1 Provider `github` with labels, fake `gh`, tests
+- [x] 1.2 `Tasks.create` for GitHub issues and beads; Todoist and Linear refuse
+- [x] 1.3 `cl9 task create [--to]`, single and broadcast
+- [x] 1.4 Default of `cl9 init --storage github`
+- [x] 1.5 ADR 0016 table, README, design, skill, generated AGENTS.md

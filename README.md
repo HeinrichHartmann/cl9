@@ -14,7 +14,7 @@ v1 (the session manager) lives on the `v1` branch.
 |---|---|
 | Manifest: name, type, advisory parent, master session, screen manager, tools, tasks | `.cl9/project.toml` (local state in `.cl9/local/`, gitignored) |
 | Day-one brief for the master agent | `AGENTS.md`, with `CLAUDE.md` → `AGENTS.md` |
-| Tasks | beads (`.beads/`, `bd` on PATH), a Todoist project (`td` on PATH and logged in), or a Linear project (`linear` on PATH and logged in) |
+| Tasks | the issues of the GitHub repository (`gh` on PATH and logged in), beads (`.beads/`, `bd` on PATH), a Todoist project (`td` on PATH and logged in), or a Linear project (`linear` on PATH and logged in) |
 | Knowledge | `wiki/index.md`, `wiki/schemas/page.schema.json`, markdown pages with front matter |
 | Website | with `[storage] pages = true`: `site/`, published to GitHub Pages by `.github/workflows/cl9-pages.yml` (managed by `cl9 doctor --fix`) |
 | Git | observed: upstream sync, uncommitted changes, wiki committed |
@@ -22,11 +22,13 @@ v1 (the session manager) lives on the `v1` branch.
 ## Commands
 
 ```bash
-cl9 init [PATH] -t <type> [--parent P] [--tasks beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
+cl9 init [PATH] -t <type> [--parent P] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates, registers, repairs
 cl9 list [--all] [--json]                                      # all projects: id, name, what the agent is doing, folder
 cl9 task|wiki|presentation list [--json]                       # this project's tasks (--all: closed too), wiki pages, presentations
+cl9 task create TITLE [-d TEXT | -f FILE] [--to PROJECT] [--public]
+                                                               # add a task here, or leave one for another project (GitHub issues, beads); --public: where everybody can read it
 cl9 info [--json]                                              # this project: id, name, type, labels, standard, path, master state
 cl9 activate | deactivate                                      # set label status=active|inactive in this project
 cl9 start                                                      # start the master session in the screen manager (active projects only; never sends input)
