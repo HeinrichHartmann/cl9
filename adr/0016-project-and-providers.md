@@ -83,6 +83,8 @@ class Presentation(PresentationRow):  slides, …
   providers use. git is a tool, of the storage.
 - **cl9 does not start cl9.** A command is a function of a project, defined once and registered twice: for the
   current project, and under `broadcast` for each selected one.
+- One exception: `providers/launchd.py` keeps `cl9d` running (ADR 0018). There is one daemon for all projects, so it is no part
+  of a `Project`, and `cl9 daemon` calls it directly.
 - "None" is a provider too: it has nothing, differs in nothing and fixes nothing.
 - Unknown is not missing: a provider that cannot look (offline, not logged in) says so, and `fix` leaves it alone.
 - A provider reaches other parts only through `self.project`. The agent runs on `project.screen` and knows

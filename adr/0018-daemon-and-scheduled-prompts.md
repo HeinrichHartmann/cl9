@@ -1,7 +1,7 @@
 # ADR 0018: cl9d serves the web UI and sends scheduled prompts
 
 **Date**: 2026-12-27
-**Status**: Accepted; not built
+**Status**: Accepted; built, 2026-12-27
 **Related**: ADR 0005 (index, selectors, messages), 0006 (status hook), 0011 (`cl9 ui`), 0012 (comments), 0016 (providers)
 
 ## Context

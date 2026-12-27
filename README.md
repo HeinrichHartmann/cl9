@@ -38,10 +38,31 @@ cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every indexed project, project selector on the logo
 cl9 global doctor [--fix --yes]                                 # index health; --fix tombstones stale entries (index backed up)
+cl9 daemon run [--host HOST] [--port PORT]                     # cl9d: the UI for all projects (port 8790) and the scheduled prompts
+cl9 daemon install | uninstall | status                        # the same as a launchd agent (macOS): at login, and again when it ends
+cl9 cron list [--json]                                         # each scheduled prompt's next time and last result per project
 ```
 
 Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index.toml`). Skills install under
 `$CL9_SKILL_HOME` (default `HOME`).
+
+### Scheduled prompts
+
+`cl9 daemon run` sends the prompts of `$CL9_HOME/cron.toml` to the projects' master agents
+([`adr/0018-daemon-and-scheduled-prompts.md`](adr/0018-daemon-and-scheduled-prompts.md)). Only the owner writes this file;
+cl9 reads it, and there is none in a project.
+
+```toml
+[morning]
+cron = "30 7 * * mon-fri"    # five fields, local time
+to = "status=active"         # a label, as `broadcast -l`; or ids "1,4"; or "all"
+text = "Morning routine: check open tasks and tell me what needs me."
+```
+
+A due prompt goes the way of `cl9 send`, under the message id `<entry>-<UTC time>` (`cl9 broadcast msg show <id>` collects
+the replies). It waits while the agent is working or blocked, is skipped when the agent does not run (none is started),
+and is dropped after 4 hours. It is sent at most once. `cl9 cron list` and the UI for all projects show what happened.
+On another system than macOS, run `cl9 daemon run` under your own supervisor.
 
 Types: development, project, domain, operations, research, publishing.
 
@@ -76,7 +97,7 @@ make e2e-real  # the one test against the real bd (slow, marked real_bd; not in 
 End-to-end tests run the working tree's `cl9` as a subprocess against throw-away projects, with real
 git, a fake Claude (`tests/e2e/bin/fake-claude`), a fake bd (`tests/e2e/bin/fake-bd`) and a private
 tmux server. They are isolated only through `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE`, `CL9_BD`,
-`CL9_BIN` (the cl9 the fake Claude replies with), `CL9_TMUX` (the private tmux socket), `CL9_TMUX_CONF` (`/dev/null`: tmux `-f`) and `CL9_HC` (a stub that fails) (never `HOME`), and are skipped when `tmux` is missing. `make e2e-real` builds the
+`CL9_BIN` (the cl9 the fake Claude replies with), `CL9_LAUNCHCTL` (a fake), `CL9_LAUNCH_AGENTS` (a folder in the sandbox), `CL9_DAEMON_ROUND` (seconds between two rounds of the daemon), `CL9_TMUX` (the private tmux socket), `CL9_TMUX_CONF` (`/dev/null`: tmux `-f`) and `CL9_HC` (a stub that fails) (never `HOME`), and are skipped when `tmux` is missing. `make e2e-real` builds the
 playground with the real `bd` (skipped without it). To extend the harness, use the `sandbox` fixture
 (`sandbox.project(...)`, `playground(sandbox)`, `old_project(sandbox)`, `sandbox.cl9(...)`, the `tmux`
 fixture) and add a stage to `tests/e2e/test_lifecycle.py`. Philosophy:

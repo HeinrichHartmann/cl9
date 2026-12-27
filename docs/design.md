@@ -140,6 +140,8 @@ own installers, not per project. `doctor` checks the cl9 skill is present and cu
 | `cl9 run -- CMD` | run CMD in the project's folder and environment |
 | `cl9 broadcast [-l k=v] [IDS] CMD` | `cl9 CMD` in each selected project (portfolio list: `broadcast info`; check all: `broadcast doctor`) |
 | `cl9 global ls` | the index as stored |
+| `cl9 daemon run / install / uninstall / status` | cl9d: the UI for all projects and the scheduled prompts (ADR 0018) |
+| `cl9 cron list` | the owner's schedule and what became of it |
 
 ## 8. Open questions
 
@@ -238,6 +240,10 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
   one-time import outside cl9.
 - `cl9 global` only for truly global state: the index (`global ls`, `global doctor`, later
   `prune`). It never acts inside projects; that is `broadcast`.
+
+- Scheduled prompts (ADR 0018): `cl9d` serves the UI for all projects and sends the prompts of the owner's
+  `$CL9_HOME/cron.toml` the way `send` does, to idle masters only, at most once. No project has a schedule of its own, the
+  UI cannot change it, and `cl9d` starts no agent.
 
 Only master sessions are long-lived and restored; sub-agents are short-lived. Anything that changes
 the contract is a standard bump with a migration (§9).
