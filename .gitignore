@@ -15,6 +15,9 @@ REVIEW/
 # Scratch plans
 /PLAN.md
 
+# Handover between sessions (names private projects)
+/handover.md
+
 # Beads / Dolt files (added by bd init)
 .dolt/
 *.db

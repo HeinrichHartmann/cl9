@@ -3,6 +3,11 @@
 You are the main agent of **cl9** (development). Read this first; it is what you
 would need on your first day in this role. Keep it current, keep it short.
 
+## Handover
+If `handover.md` exists in this folder, read it before anything else. Check its date: past its "Stale after" date, trust
+git, `bd` and the ADRs over it. Verify what it says is in flight, move what still matters to where it belongs (tickets,
+ADRs, memory), then delete the file. It is never committed: this repo is public.
+
 ## Purpose
 What this project is, its goal and its boundary (in scope / out of scope), and why it matters.
 
