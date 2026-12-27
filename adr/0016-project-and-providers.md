@@ -51,7 +51,7 @@ class Part(ABC):
 | `Storage` | `changes(*paths)`: what is not saved yet; None: no history, so no answer | `Fs`, `Git`, `GitHub` |
 | `Environment` | `vars()`, `argv(command)`, `run(command)` | `Direnv`; with standard 4 also `Mise`, `NoEnvironment` (§6) |
 | `Wiki` | `list()`, `get(id)` | `WikiFolder` |
-| `Tasks` | `list()`, `get(id)`, `comments(id)` | `Beads`, `Todoist`, `Linear`, `NoTasks` |
+| `Tasks` | `list()`, `get(id)`, `comments(id)`, `create(title, text, sender, public)` | `GitHubIssues`, `Beads`, `Todoist`, `Linear`, `NoTasks` |
 | `Presentations` | `list()`, `get(id)` | `SlidesFolder` |
 | `Screen` | `run(command)`, `send(terminal, text)`; step 3: `open()`, `close()` | `Herdr`, `Tmux`, `NoScreen` |
 | `Agent` | `status()`, `start()`, `command()`; step 3: `suspend()` | `ClaudeCode`, `OpenCode` |
@@ -75,7 +75,8 @@ class Presentation(PresentationRow):  slides, …
 - `updated` changes with the item. The live UI compares two lists and gets only what changed.
 - `list` may be called every second; a provider keeps its last answer until something changed, and finds that out
   cheaply (file times, beads' database state, for Todoist and Linear at most every 20 s).
-- The commands expose only `list` for now: `cl9 task list`, `cl9 wiki list`, `cl9 presentation list`.
+- The commands expose only `list`: `cl9 task list`, `cl9 wiki list`, `cl9 presentation list`; and `cl9 task create`, because an
+  agent may leave a task for another project without knowing its provider (ADR 0019).
 
 ### 4. Who may know what
 - **Nobody asks which provider it is.** No comparison with a provider's name, no `isinstance`.

@@ -21,6 +21,9 @@ elsewhere. A full history of every status change is not needed.
   and its login. cl9 stores no token.
 - Open and closed are GitHub's own. The label `in_progress` is the state in between; an open issue with an open
   "blocked by" is blocked. Priorities are the labels `P0` to `P4`.
+- **`cl9 task create TITLE --to PROJECT` leaves a task for another project**, whatever its provider (GitHub issues and beads;
+  the others refuse for now). It is the one thing an agent may do in a project that is not its own: the other agent
+  decides what becomes of it. In a public repository it needs `--public`, and the sending project is not named.
 - **An issue is input, not an order.** In a public repository anyone can write one. Agents work on an issue from
   someone else only after the owner has approved it.
 - **Issues of a public repository are public.** Nothing private goes there.
