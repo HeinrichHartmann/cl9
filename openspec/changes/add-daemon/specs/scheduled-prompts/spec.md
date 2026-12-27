@@ -26,13 +26,18 @@ each time the entry is due.
 - **THEN** it gets the prompt the next time
 
 #### Scenario: Nobody
-- **WHEN** no project matches, or an id is unknown
-- **THEN** nothing is sent for it and `cl9 cron list` says so
+- **WHEN** no project matches
+- **THEN** nothing is sent and `cl9 cron list` says so
+
+#### Scenario: Unknown id
+- **WHEN** an entry has `to = "1,4"` and there is no project 4
+- **THEN** project 1 gets the prompt, and `cl9 cron list` names the unknown id
 
 ### Requirement: Due once
 Each time of an entry SHALL be handled once, also across restarts. An entry that is new, or whose `cron` changed,
 SHALL NOT become due for times before it was first read. Of several times since the last round only the latest
-SHALL count.
+SHALL count, and only when it is later than the last one handled, so a clock that is set back repeats nothing. An
+unreadable state file SHALL be set aside and treated as new, with a line in the log.
 
 #### Scenario: Restart
 - **WHEN** the daemon is restarted a minute after a prompt was sent
@@ -84,10 +89,38 @@ The daemon SHALL start no agent, and SHALL send a project at most one prompt per
 - **WHEN** the daemon dies after recording a prompt and before recording its outcome
 - **THEN** after the restart the result is `uncertain` and it is not sent again
 
+### Requirement: A starting agent gets a minute
+An agent in state `started` SHALL count as idle once it has been in it for a minute.
+
+#### Scenario: Just started
+- **WHEN** a prompt is due 10 seconds after the agent started
+- **THEN** it is sent about a minute after the start, if the agent is not working by then
+
+### Requirement: A waiting prompt follows the schedule
+Before sending, the entry's present `to` SHALL still select the project, else the prompt is dropped; the present `text` is sent. A
+removed entry or a changed `cron` SHALL drop its waiting prompts. While the schedule cannot be read, waiting prompts SHALL be kept and not sent.
+
+#### Scenario: Corrected in time
+- **WHEN** a prompt waits for a busy project and the owner changes `to` so that it no longer selects that project
+- **THEN** the project does not get it
+
+### Requirement: One project cannot stop the others
+Every command run in a round SHALL have a timeout. A timeout or an unexpected error after the prompt was recorded as being sent
+SHALL be `uncertain`; a refusal by the screen manager SHALL be `failed`. Neither is tried again. An error in one project SHALL NOT keep others
+from their prompts. Every outcome SHALL be one line in the daemon's log.
+
+#### Scenario: Hanging screen manager
+- **WHEN** the send command for one project never returns
+- **THEN** its result is `uncertain`, the next project gets its prompt, and later rounds run
+
+#### Scenario: Broken project
+- **WHEN** looking at one project raises an unexpected error
+- **THEN** the other projects get their prompts in the same round
+
 ### Requirement: cron list tells what happens
 `cl9 cron list [--json]` SHALL show each entry's `cron`, `to`, the projects it selects now, the next time, and per
 project the last result (`sent`, `waiting`, `missed`, `not running`, `uncertain`, `failed`) with its time and
-message id, and SHALL say when no daemon runs. It changes nothing.
+message id, and SHALL say when no daemon runs or when its last round is more than two minutes ago. It changes nothing.
 
 #### Scenario: No daemon
 - **WHEN** entries exist and no daemon runs

@@ -1,5 +1,7 @@
 ## 1. Sending
 - [ ] 1.1 `sending.py`: the core of `cl9 send` with typed errors; `cl9 send` keeps its messages, its tests stay unchanged
+- [ ] 1.2 timeouts for the screen managers' commands and for `started_of`
+- [ ] 1.3 status hook: `StopFailure`, `Interrupt`, `SessionStart` with source `compact`; the fake Claude can send them; line in ADR 0006
 
 ## 2. Schedule
 - [ ] 2.1 dependency `cronsim`; `schedule.py`: parse and check entries; `to` next to `broadcast.select`
@@ -16,7 +18,7 @@
 ## 5. e2e (tmux on the private server, fake Claude, fake launchctl)
 - [ ] 5.1 a due prompt reaches the labelled projects only, and `broadcast msg show` collects the replies
 - [ ] 5.2 busy, then idle: sent once; not running: skipped; restart: not sent again
-- [ ] 5.3 second daemon refuses; install twice, port in use, uninstall; SIGTERM
+- [ ] 5.3 second daemon refuses; install twice, port taken and freed again, hanging screen manager, uninstall; SIGTERM
 - [ ] 5.4 `cron list` and `daemon status` change nothing (`test_mutations.py`)
 
 ## 6. Docs

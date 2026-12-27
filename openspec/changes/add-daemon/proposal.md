@@ -20,6 +20,8 @@ schedule by command or UI, comments (ADR 0012), systemd.
 ### Modified Capabilities
 - `global-state`: the launchd agent's file is the one thing outside `CL9_HOME`; new overrides for tests.
 - `ui`: the UI for all projects shows the schedule.
+- `messages`: the id of a scheduled prompt.
+- `session-status`: an interrupted or failed turn ends as `idle`; compaction changes nothing.
 
 ## Impact
 New `src/cl9/{sending,schedule,daemon}.py`, `providers/launchd.py`; `cli.py`, `env.py`, `ui/`, the Vue app; new
