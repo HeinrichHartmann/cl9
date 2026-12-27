@@ -5,7 +5,7 @@ This file is the contract, and it is exact: a public method more is a decision, 
 `tests/unit/test_architecture.py` first. For whoever adds a provider (it lives in `providers/`, is chosen in `project.py`):
 
 - Only the provider knows its tool, and only `providers/process.py` starts processes.
-- `diff` tells, `fix` does. `diff` changes nothing: no file, no repository, nothing at GitHub or Todoist.
+- `diff` tells, `fix` does. `diff` changes nothing: no file, no repository, nothing at GitHub, Todoist or Linear.
 - "None" is a provider too: it has nothing, differs in nothing and fixes nothing.
 - Unknown is not missing: a provider that cannot look (offline, not logged in) says so in `diff`, and `fix` leaves it alone.
 - Other parts are reached through `self.project`, never through their provider.

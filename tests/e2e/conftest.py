@@ -18,6 +18,7 @@ FAKE_BD = HERE / "bin" / "fake-bd"
 FAKE_HC = HERE / "bin" / "fake-hc"  # always fails: no test reaches a real Herdr
 FAKE_GH = HERE / "bin" / "fake-gh"  # GitHub is a folder in the sandbox
 FAKE_TD = HERE / "bin" / "fake-td"  # and so is Todoist
+FAKE_LINEAR = HERE / "bin" / "fake-linear"  # and Linear
 DEV_CL9 = Path(sys.executable).parent / "cl9"  # the venv's editable build of the working tree
 REAL_PATHS = [Path.home() / ".cl9", Path.home() / ".claude/skills/cl9", Path.home() / ".agents/skills/cl9"]
 CLEARED = ("TMUX", "TMUX_PANE", "CL9_MSG_ID", "HC_TERMINAL_ID")
@@ -58,6 +59,7 @@ class Sandbox:
         self.projects.mkdir()
         self.github = root / "github"
         self.todoist = root / "todoist"
+        self.linear = root / "linear"
         env = {k: v for k, v in os.environ.items() if k not in CLEARED and not k.startswith(CLEARED_PREFIXES)}
         env.update(CL9_HOME=str(self.cl9_home), CL9_SKILL_HOME=str(self.skill_home),
                    CL9_CLAUDE=str(FAKE_CLAUDE), CL9_HC=str(FAKE_HC),
@@ -66,6 +68,7 @@ class Sandbox:
                    CL9_BIN=str(DEV_CL9), CL9_BD=str(FAKE_BD),
                    CL9_GH=str(FAKE_GH), FAKE_GH_DIR=str(self.github),
                    CL9_TD=str(FAKE_TD), FAKE_TD_DIR=str(self.todoist),
+                   CL9_LINEAR=str(FAKE_LINEAR), FAKE_LINEAR_DIR=str(self.linear),
                    DO_NOT_TRACK="1")  # bd's own switch: without it every bd call queues a metrics file under ~/.beads
         self.env = env
         self.bd = str(FAKE_BD)

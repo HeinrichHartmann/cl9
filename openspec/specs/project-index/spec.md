@@ -55,7 +55,7 @@ adding the cl9 pointer section to `AGENTS.md` (and `CLAUDE.md` when it is a sepa
 - **THEN** the manifest, `.cl9/AGENTS.md`, wiki skeleton, beads tracker, `AGENTS.md` with the pointer line, `CLAUDE.md` link and a `.gitignore` ignoring `.cl9/` exist, the project is registered, and the only new commit, if any, is the one `bd init` makes
 
 ### Requirement: Providers are chosen per project, none included
-`cl9 init` SHALL accept `--tasks` (`beads`, `todoist` or `none`, default `beads`) and
+`cl9 init` SHALL accept `--tasks` (`beads`, `todoist`, `linear` or `none`, default `beads`) and
 `--screen-manager` (`herdr`, `tmux` or `none`, default `herdr`) and record them in the manifest.
 When a provider is `none`, cl9 SHALL neither set it up nor report differences about it.
 

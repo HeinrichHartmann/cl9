@@ -20,16 +20,16 @@ PARTS = {
     "Storage": ({"changes"}, {"GitHub", "Git", "Fs"}),
     "Environment": ({"vars", "argv", "run"}, {"Direnv"}),
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
-    "Tasks": ({"list", "get", "comments"}, {"Beads", "Todoist", "NoTasks"}),
+    "Tasks": ({"list", "get", "comments"}, {"Beads", "Todoist", "Linear", "NoTasks"}),
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
     "Screen": ({"run", "send"}, {"Herdr", "Tmux", "NoScreen"}),
     "Agent": ({"status", "start", "command"}, {"ClaudeCode", "OpenCode"}),
 }
 COMMON = {"diff", "fix", "help"}  # every provider has these three
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
-PROVIDER_VALUES = {"beads", "todoist", "github", "git", "herdr", "tmux", "claude", "opencode"}  # as written in the spec
+PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode"}  # as written in the spec
 PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "provider", "manager"}
-TOOLS = {"bd", "gh", "td", "hc", "tmux_server", "tmux_conf", "claude_cmd"}  # cl9.env: how to call each tool
+TOOLS = {"bd", "gh", "td", "linear", "hc", "tmux_server", "tmux_conf", "claude_cmd"}  # cl9.env: how to call each tool
 
 
 PROCESS = "providers/process.py"  # the one file that starts processes; providers go through it

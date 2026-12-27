@@ -51,7 +51,7 @@ class Part(ABC):
 | `Storage` | `changes(*paths)`: what is not saved yet; None: no history, so no answer | `Fs`, `Git`, `GitHub` |
 | `Environment` | `vars()`, `argv(command)`, `run(command)` | `Direnv`; with standard 4 also `Mise`, `NoEnvironment` (§6) |
 | `Wiki` | `list()`, `get(id)` | `WikiFolder` |
-| `Tasks` | `list()`, `get(id)`, `comments(id)` | `Beads`, `Todoist`, `NoTasks` |
+| `Tasks` | `list()`, `get(id)`, `comments(id)` | `Beads`, `Todoist`, `Linear`, `NoTasks` |
 | `Presentations` | `list()`, `get(id)` | `SlidesFolder` |
 | `Screen` | `run(command)`, `send(terminal, text)`; step 3: `open()`, `close()` | `Herdr`, `Tmux`, `NoScreen` |
 | `Agent` | `status()`, `start()`, `command()`; step 3: `suspend()` | `ClaudeCode`, `OpenCode` |
@@ -71,10 +71,10 @@ class PresentationRow:             id, title, date, count                  # id:
 class Presentation(PresentationRow):  slides, …
 ```
 - `get` and `comments` raise `KeyError` for an id the project does not have, also when the tool knows it from
-  elsewhere (Todoist answers for the whole account).
+  elsewhere (Todoist and Linear answer for the whole account).
 - `updated` changes with the item. The live UI compares two lists and gets only what changed.
 - `list` may be called every second; a provider keeps its last answer until something changed, and finds that out
-  cheaply (file times, beads' database state, for Todoist at most every 20 s).
+  cheaply (file times, beads' database state, for Todoist and Linear at most every 20 s).
 - The commands expose only `list` for now: `cl9 task list`, `cl9 wiki list`, `cl9 presentation list`.
 
 ### 4. Who may know what

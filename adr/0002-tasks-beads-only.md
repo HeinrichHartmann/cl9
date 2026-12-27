@@ -12,7 +12,7 @@ per-harness agent integration: in Signals-2027 a single `bd init` touched ~20 fi
 overlapping beads sections into `AGENTS.md` (unfenced starter text plus two fenced recipe blocks).
 
 ## Decision
-- beads is the default task provider (`tasks.provider = "beads"`). Todoist is the second one (ADR 0014).
+- beads is the default task provider (`tasks.provider = "beads"`). Todoist is the second one (ADR 0014), Linear the third (ADR 0017).
 - `cl9 init` creates the tracker only: `bd init --skip-agents --skip-hooks --non-interactive`.
 - Agent guidance about tasks comes from the cl9 section in `AGENTS.md` (ADR 0003) and the
   beads skill installed globally; cl9 installs no per-harness beads settings.
@@ -29,4 +29,4 @@ overlapping beads sections into `AGENTS.md` (unfenced starter text plus two fenc
 - Projects already initialised need a one-off cleanup, proposed by `doctor`.
 
 ## Implementation status (2026-12-24)
-- **Built:** `init` runs `bd init --skip-agents --skip-hooks --non-interactive --quiet` (`$CL9_BD`, default `bd`); `--tasks beads|todoist|none`; `doctor` checks `.beads/`, `bd` available, no beads blocks in `AGENTS.md`.
+- **Built:** `init` runs `bd init --skip-agents --skip-hooks --non-interactive --quiet` (`$CL9_BD`, default `bd`); `--tasks beads|todoist|linear|none`; `doctor` checks `.beads/`, `bd` available, no beads blocks in `AGENTS.md`.

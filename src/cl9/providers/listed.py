@@ -24,7 +24,7 @@ class Listed(Tasks):
 
     @abstractmethod
     def _signature(self) -> bytes:
-        """Changes when the tasks should be read again. Cheap."""
+        """Changes when the tasks should be read again. Cheap; raises PartError when it has to ask and cannot."""
 
     @abstractmethod
     def _read(self) -> list[Task]:
@@ -39,10 +39,10 @@ class Listed(Tasks):
     def _refresh(self) -> None:
         if self._failed and time.monotonic() < self._failed[0]:
             raise self._failed[1]
-        mark = self._signature()  # before reading, so a write in between is seen the next time
-        if self._tasks is not None and not self._failed and mark == self._mark:
-            return
         try:
+            mark = self._signature()  # before reading, so a write in between is seen the next time
+            if self._tasks is not None and not self._failed and mark == self._mark:
+                return
             self._tasks = {t.id: t for t in self._read()}
             self._mark, self._failed = mark, None
         except PartError as e:
