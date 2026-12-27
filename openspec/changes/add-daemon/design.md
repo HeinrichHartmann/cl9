@@ -28,6 +28,13 @@
 - **Overrides for tests:** `CL9_LAUNCHCTL` (executable) and `CL9_LAUNCH_AGENTS` (folder). The e2e sandbox always
   sets both; no test reaches the real launchd.
 
+- **Local time** is the system's IANA zone, read anew each round, never the fixed offset of `datetime.now().astimezone()`:
+  with that, a daily 2:30 entry fires twice when the clocks go back (tried). `cronsim` also takes six fields; check for five.
+- **Look first, then record:** whether the agent is idle is checked before `sending` is stored.
+- **Timeouts** of 10 s in `Terminals._call` and `started_of`; `TimeoutExpired` is no `OSError`. In `send` it means uncertain.
+- **Port:** connect to it before binding. With address reuse, `0.0.0.0` can be bound while another server has it on `127.0.0.1`.
+- **Last round:** its time is in the state file, for `cron list` and `status`. `ThrottleInterval` 60 in the launchd agent.
+
 ## Risks
 - A prompt pasted into a half-typed line: accepted (ADR 0018).
 - The status hook may lag by a moment after a prompt: hence one prompt per project and round.

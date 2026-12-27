@@ -17,3 +17,12 @@ written to `$CL9_LAUNCH_AGENTS`, by default `~/Library/LaunchAgents`, where laun
 #### Scenario: Tests and launchd
 - **WHEN** the e2e suite runs
 - **THEN** `CL9_LAUNCHCTL` and `CL9_LAUNCH_AGENTS` are set, and the real launchd and its folder are not touched
+
+### Requirement: cl9 does not start cl9
+No cl9 command SHALL start another cl9, except that `cl9 daemon install` has launchd start `cl9 daemon run`; `broadcast` and the
+scheduler call the commands' functions, and the status hook needs no cl9 at all (ADR 0006). `CL9_BIN` is read only by the tests' fake Claude, for
+its reply command.
+
+#### Scenario: Many projects, one process
+- **WHEN** `cl9 broadcast info` runs over three projects
+- **THEN** no further cl9 process is started

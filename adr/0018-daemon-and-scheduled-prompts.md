@@ -40,7 +40,7 @@ A due prompt goes the way of `cl9 send`, with one message id for all its project
 
 | The agent | What happens |
 |---|---|
-| is idle | it is sent |
+| is idle (or started a minute ago) | it is sent |
 | is working or blocked | it waits; a newer one of the same entry replaces it |
 | does not run | skipped, and reported; cl9d starts no agent |
 
@@ -61,4 +61,5 @@ for the agent.
 - Each prompt costs tokens and lands in the agent's main conversation: fit for daily routines, not for polling.
 - cl9d cannot see a half-typed line in the agent's input. A prompt that arrives then is added to that line.
   `cl9 send` has the same problem.
-- cl9d can write to every agent. So it takes prompts from the owner's file only, never over HTTP.
+- cl9d can write to every agent. So it takes prompts from the owner's file only, never over HTTP. Comments from
+  the UI (ADR 0012) would change that: whether they need a login is to be decided before they are built.
