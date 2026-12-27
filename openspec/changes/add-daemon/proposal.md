@@ -6,11 +6,13 @@ projects is a permanent process already, but it is started by hand and does not 
 - `cl9 daemon run`: the web UI for all projects plus a scheduler, in one foreground process.
 - `cl9 daemon install | uninstall | status`: the same as a launchd agent (macOS).
 - `$CL9_HOME/cron.toml`, written by the owner only: entries with `cron`, `to` (label, ids or `all`), `text`.
+- `$CL9_HOME/daemon.toml`, written by the owner only: the port and the addresses to listen on; never all of them.
+- An audit log of every scheduled prompt, bounded, in the cache folder.
 - `cl9 cron list [--json]`: each entry's next time and last result per project.
 - The web UI for all projects shows the schedule, read-only.
 
 Out of scope: schedules in projects, starting agents, summaries or notifications to the owner, editing the
-schedule by command or UI, comments (ADR 0012), systemd.
+schedule by command or UI, authentication (cl9-bhd), comments (ADR 0012), systemd.
 
 ## Capabilities
 ### New Capabilities
