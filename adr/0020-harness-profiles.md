@@ -50,13 +50,12 @@ The nearest one wins as a whole: project, then host, then cl9. Nothing is merged
 `start` refuses and `doctor` reports it. There is no fallback, because it could run an agent with more rights than
 was asked for.
 
-### 4. The default for new projects
-`default = "claude-yolo"` at the top of `~/.cl9/harness.toml`; without it, `claude`. `cl9 init` writes the name into
-the new manifest (`--profile` chooses another), as a process inherits from its parent. Changing the default later
-does not change existing projects.
+### 4. Every project declares its profile
+There is no default, neither per host nor in cl9. `cl9 init` requires `--profile NAME` and writes it into the
+manifest; without it, it stops and lists the profiles there are. A host only defines profiles, it never chooses one.
 
 ### 5. Existing projects
-- A manifest without `profile` uses its `harness` as the name. `harness = "claude"` is the plain profile `claude`,
+- They already declare `harness`; until `profile` is there, that is the name. `harness = "claude"` is the plain profile `claude`,
   so nothing changes for them and nobody gets yolo unasked.
 - A `resume` line edited by hand keeps working as it is until the project names a profile. From then on `resume` is
   not used. `resume`, `harness` and `sandbox` leave the manifest with standard 4 (ADR 0015).
@@ -74,6 +73,8 @@ does not change existing projects.
 
 ## Considered and rejected
 - **A switch per machine, read at every start**: treats the project as a program, not as a process.
+- **A default profile per host, copied by `cl9 init`**: a project would get its rights, possibly yolo, without anyone
+  having said so.
 - **Only `args` in the project**: every project repeats the same list, and a sandbox needs a second mechanism.
 - **Inheritance between profiles**: they are three lines long.
 
