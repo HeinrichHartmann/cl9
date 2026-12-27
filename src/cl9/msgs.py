@@ -51,6 +51,14 @@ def write(path: Path, header: dict[str, str], body: str) -> None:
     os.replace(tmp, path)
 
 
+def add_reply(root: Path, project: str, msg: str, status: str, body: str) -> None:
+    """Below the earlier replies, after a line with its date and status. The header is about the latest one."""
+    path, date = reply_path(root, msg), now()
+    if path.exists() and (earlier := read(path)):
+        body = f"{earlier[1]}\n\n--- {date} {status} ---\n{body}"
+    write(path, {"project": project, "msg": msg, "date": date, "status": status}, body)
+
+
 def read(path: Path) -> tuple[dict[str, str], str] | None:
     """(header, body) of a message file; None when missing. A file without a header is all body."""
     try:

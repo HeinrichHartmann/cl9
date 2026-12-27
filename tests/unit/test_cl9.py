@@ -1110,6 +1110,10 @@ def test_send_guard_clause_and_files(repo, monkeypatch):
         assert run("msg", "reply", "m1", "--status", "partial", input="hello\n").exit_code == 0
         s = json.loads(run("msg", "show", "m1", "--json").output)
         assert (s["replied"], s["status"], s["reply"]) == (True, "partial", "hello")
+        assert run("msg", "reply", "m1", input="more\n---\nand more\n").exit_code == 0 and run("msg", "reply", "m1", input="last\n").exit_code == 0
+        s = json.loads(run("msg", "show", "m1", "--json").output)
+        assert s["status"] == "done"  # of the latest
+        assert re.fullmatch(r"hello\n\n--- \S+Z done ---\nmore\n---\nand more\n\n--- \S+Z done ---\nlast", s["reply"])
         assert json.loads(run("msg", "ls", "--json").output)[0]["replied"] is True
     finally:
         live.kill()

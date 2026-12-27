@@ -157,14 +157,14 @@ MSG = group(BOTH, "msg", "Messages sent to this project's master and the replies
 @click.option("-f", "--file", "file", type=click.Path(dir_okay=False, path_type=Path), help="Reply text file (default: stdin)")
 @click.option("--status", "state", type=click.Choice(msgs.STATUSES), default="done", show_default=True)
 def msg_reply(project: Project, msg_id: str, file: Path | None, state: str) -> None:
-    """Write the reply to message MSG_ID (text from FILE or stdin)."""
+    """Reply to message MSG_ID (text from FILE or stdin); a further reply is added below the earlier ones."""
     if not msgs.sent_path(project.path, msg_id).exists():
         raise click.ClickException(f"no message {msg_id} was sent to this project")
     try:
         body = file.read_text() if file else sys.stdin.read()
     except OSError as e:
         raise click.ClickException(str(e)) from None
-    msgs.write(msgs.reply_path(project.path, msg_id), {"project": project.spec.name, "msg": msg_id, "date": msgs.now(), "status": state}, body)
+    msgs.add_reply(project.path, project.spec.name, msg_id, state, body)
     click.echo(f"replied to {msg_id} ({state})")
 
 
