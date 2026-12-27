@@ -9,7 +9,7 @@ Live state of Claude sessions per project via a packaged shell hook writing `.cl
 ### Requirement: init and doctor install and register the hook
 `init` and `doctor --fix` SHALL install `.cl9/hooks/status.sh` (identical to the packaged copy; run
 through `sh`, so no executable bit is needed), ensure `.claude/settings.local.json` is listed in
-`.gitignore`, and add cl9's entry for each of the five events to `.claude/settings.local.json`,
+`.gitignore`, and add cl9's entry for each of its seven events to `.claude/settings.local.json`,
 creating it if missing and keeping every other entry. `doctor` SHALL warn when the script is missing or
 differs, an entry is missing or points elsewhere, or the gitignore line is missing.
 
@@ -113,3 +113,19 @@ equals `started=`. When the pid is alive but its start time cannot be read, it c
 #### Scenario: Process start time unreadable
 - **WHEN** the hook runs in a sandbox where `ps` prints nothing and the file names another live pid
 - **THEN** the file is left unchanged
+
+### Requirement: A turn that breaks off ends
+`Stop`, `StopFailure` (an API error) and `Interrupt` SHALL each record `idle`. A `SessionStart` with source `compact` SHALL
+change nothing, since it happens in the middle of a turn as well as between turns.
+
+#### Scenario: Interrupted
+- **WHEN** the owner interrupts the master's turn
+- **THEN** `master.pid` says `state=idle`
+
+#### Scenario: Rate limit
+- **WHEN** a turn ends with an API error
+- **THEN** `master.pid` says `state=idle`
+
+#### Scenario: Compaction while working
+- **WHEN** the master compacts its conversation during a turn
+- **THEN** `master.pid` still says `state=working`
