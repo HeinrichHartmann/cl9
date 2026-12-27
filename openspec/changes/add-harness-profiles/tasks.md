@@ -1,0 +1,4 @@
+- [x] 1.1 `profiles.py`, manifest fields, command line of both harnesses
+- [x] 1.2 `init --profile`, `info`, `doctor`, `global doctor`
+- [x] 1.3 Hook command with `exec`; the fake Claude runs hooks through a shell as the real one does
+- [x] 1.4 Tests, README, design, skill

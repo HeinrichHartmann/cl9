@@ -9,6 +9,9 @@ class OpenCode(ClaudeCode):
     """cl9 has no status hook for OpenCode. The folder gets the one for Claude Code like every other; it records nothing
     about an OpenCode session."""
 
+    def _resume(self, session: str) -> list[str]:
+        return ["--session", session]
+
     def start(self) -> None:
         """OpenCode takes no id for a new conversation, so a fresh one stays unrecorded."""
         self._launch(self.command())

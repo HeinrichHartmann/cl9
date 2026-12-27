@@ -15,7 +15,7 @@ import datetime as dt
 import shutil
 from pathlib import Path
 
-from . import migrations, projects, section
+from . import migrations, profiles, projects, section
 from .manifest import LOCAL_DIR, MANIFEST, STANDARD, Manifest
 from .parts import (
     Agent,
@@ -43,8 +43,8 @@ from .providers.tmux import Tmux
 from .providers.todoist import Todoist
 from .providers.wiki import WikiFolder
 
-# As the spec names them. Any other name is a difference (`Manifest.problems`), and until it is corrected cl9 does the least:
-# nothing, or for a harness to start it by its name.
+# As the spec names them. Any other name is a difference (`Manifest.problems`, `profiles.problems`), and until it is corrected
+# cl9 does the least: nothing. An agent without a usable profile does not start.
 STORAGE: dict[str, type[Storage]] = {"github": GitHub, "git": Git, "none": Fs}
 TASKS: dict[str, type[Tasks]] = {"github": GitHubIssues, "beads": Beads, "todoist": Todoist, "linear": Linear, "none": NoTasks}
 SCREENS: dict[str, type[Screen]] = {"herdr": Herdr, "tmux": Tmux, "none": NoScreen}
@@ -65,10 +65,16 @@ class Project:
         self.tasks: Tasks = TASKS.get(str(spec.tasks_provider), NoTasks)(self)
         self.presentations: Presentations = SlidesFolder(self)
         self.screen: Screen = SCREENS.get(str(spec.screen_manager), NoScreen)(self)
-        self.agent: Agent = AGENTS.get(str(spec.main.harness), OpenCode)(self)
+        self.agent: Agent = AGENTS[self._harness()](self)
         # by name, in the order they are compared and fixed: the others need the repository, the agent its screen
         self.parts: dict[str, Part] = {"storage": self.storage, "environment": self.environment, "wiki": self.wiki, "tasks": self.tasks,
                                        "presentations": self.presentations, "screen": self.screen, "agent": self.agent}
+
+    def _harness(self) -> str:
+        try:
+            return profiles.of(self.spec).harness
+        except profiles.ProfileError:
+            return next(iter(AGENTS))
 
     @classmethod
     def load(cls, path: Path) -> Project:
@@ -118,7 +124,7 @@ class Project:
 
     def _diff(self) -> list[Difference]:
         m = self.spec
-        out = [Difference("error", f"{p}: edit {MANIFEST}") for p in m.problems()]
+        out = [Difference("error", f"{p}: edit {MANIFEST}") for p in [*m.problems(), *profiles.problems(m)]]
         if not (self.path / MANIFEST).exists():
             out.append(Difference("error", f"{MANIFEST} missing"))
         if m.standard < STANDARD:
@@ -126,7 +132,7 @@ class Project:
         elif m.standard > STANDARD:
             out.append(Difference("error", f"standard {m.standard} is newer than this cl9 ({STANDARD}): upgrade cl9"))
         if not m.main.session:
-            out.append(Difference("info", f"no master session recorded: set [master] session/resume in {MANIFEST}"))
+            out.append(Difference("info", f"no master session recorded: `cl9 start` records one, or set [master] session in {MANIFEST}"))
         out += projects.diff(self)
         if not (self.path / LOCAL_DIR).is_dir():
             out.append(Difference("info", f"{LOCAL_DIR}/ missing"))

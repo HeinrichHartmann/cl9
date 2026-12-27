@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+import json
 import re
-import shlex
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,9 +28,10 @@ class ManifestError(Exception):
 
 @dataclass
 class Main:
+    profile: str = ""  # how to run the agent (ADR 0020); empty in manifests from before: then `harness` is the name
     harness: str = "claude"
     session: str = ""
-    resume: list[str] = field(default_factory=list)
+    resume: list[str] = field(default_factory=list)  # edited by hand before there were profiles; unused once `profile` is set
     sandbox: str = ""
 
 
@@ -56,6 +57,7 @@ class Manifest:
     pages: bool | None = None  # GitHub Pages; None: not declared, left as it is
     standard: int = STANDARD
     labels: dict = field(default_factory=dict)
+    profiles: dict = field(default_factory=dict)  # harness profiles only this project has, as written; read by `cl9.profiles`
 
     @classmethod
     def load(cls, root: Path) -> Manifest:
@@ -87,7 +89,8 @@ class Manifest:
             id=int(data.get("id", 0)),
             parent_uuid=data.get("parent_uuid", ""),
             main=Main(
-                harness=main.get("harness", "claude"),
+                profile=str(main.get("profile", "")),
+                harness=str(main.get("harness", "claude")),
                 session=main.get("session", ""),
                 resume=list(main.get("resume", [])),
                 sandbox=main.get("sandbox", ""),
@@ -105,6 +108,7 @@ class Manifest:
             pages=data.get("storage", {}).get("pages"),
             standard=int(data.get("standard", 0)),
             labels=dict(data.get("labels", {})),
+            profiles={k: dict(v) for k, v in data.get("profiles", {}).items()},
         )
 
     def selector_labels(self) -> dict:
@@ -117,8 +121,6 @@ class Manifest:
             out.append("`name` is missing")
         if self.type not in TYPES:
             out.append(f"`type` must be one of {', '.join(TYPES)} (got {self.type!r})")
-        if self.main.harness not in HARNESSES:
-            out.append(f"`master.harness` must be one of {', '.join(HARNESSES)}")
         if self.screen_manager not in SCREEN_MANAGERS:
             out.append(f"`screen.manager` must be one of {', '.join(SCREEN_MANAGERS)}")
         if not isinstance(self.screen_editor, str):
@@ -135,8 +137,6 @@ class Manifest:
             out.append(f"`storage.visibility` must be one of {', '.join(VISIBILITIES)}")
         if self.pages not in (None, True, False):
             out.append("`storage.pages` must be true or false")
-        if self.main.session and not self.main.resume:
-            out.append("`master.session` is set but `master.resume` is empty")
         out += [f"label `{k}` must be a string" for k, v in self.labels.items() if not isinstance(v, str)]
         return out
 
@@ -146,6 +146,9 @@ class Manifest:
     def to_toml(self) -> str:
         q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
         arr = lambda xs: "[" + ", ".join(q(x) for x in xs) + "]"
+        old = "" if self.main.profile else (
+            f"harness = {q(self.main.harness)}          # the harness profile, until `profile` names one\n"
+            f"resume = {arr(self.main.resume)}\n")
         return (
             f"# cl9 project manifest (see `cl9 doctor`)\n"
             f"standard = {self.standard}\n"
@@ -156,10 +159,11 @@ class Manifest:
             f"parent = {q(self.parent)}             # advisory: who this project reports to\n"
             f"parent_uuid = {q(self.parent_uuid)}\n"
             f"\n[master]\n"
-            f"harness = {q(self.main.harness)}          # {' | '.join(HARNESSES)}\n"
-            f"session = {q(self.main.session)}\n"
-            f"resume = {arr(self.main.resume)}\n"
-            f"sandbox = {q(self.main.sandbox)}             # nono profile, empty = none\n"
+            + (f"profile = {q(self.main.profile)}          # harness profile: claude | claude-yolo | opencode, or one defined in"
+               " [profiles.NAME] here or in ~/.cl9/harness.toml\n" if self.main.profile else "")
+            + f"session = {q(self.main.session)}\n"
+            + old
+            + (f"sandbox = {q(self.main.sandbox)}\n" if self.main.sandbox else "") +
             f"\n[screen]\n"
             f"manager = {q(self.screen_manager)}         # {' | '.join(SCREEN_MANAGERS)}\n"
             f"space = {q(self.screen_space)}\n"
@@ -175,6 +179,8 @@ class Manifest:
             + (f"visibility = {q(self.visibility)}      # {' | '.join(VISIBILITIES)}; applied by `cl9 doctor --fix`\n" if self.visibility else "")
             + (f"pages = {str(self.pages).lower()}              # GitHub Pages, public even for a private repo\n" if self.pages is not None else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
+            + "".join(f"\n[profiles.{q(k)}]\n" + "".join(f"{q(x)} = {_toml(y)}\n" for x, y in v.items())
+                      for k, v in self.profiles.items())
         )
 
 
@@ -187,8 +193,10 @@ def find_root(start: Path) -> Path | None:
     return None
 
 
-def default_resume(harness: str, session: str, extra: str = "") -> list[str]:
-    if not session:
-        return []
-    base = {"claude": ["claude", "--resume", session], "opencode": ["opencode", "--session", session]}[harness]
-    return base + shlex.split(extra)
+def _toml(v: object) -> str:
+    """A value as it was read, so that saving never loses what the owner wrote, right or wrong."""
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{json.dumps(k)} = {_toml(x)}" for k, x in v.items()) + "}"
+    if isinstance(v, list):
+        return "[" + ", ".join(map(_toml, v)) + "]"
+    return json.dumps(v, ensure_ascii=False) if isinstance(v, (str, bool)) else str(v)

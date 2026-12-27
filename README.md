@@ -22,7 +22,7 @@ v1 (the session manager) lives on the `v1` branch.
 ## Commands
 
 ```bash
-cl9 init [PATH] -t <type> [--parent P] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
+cl9 init [PATH] -t <type> [--parent P] [--profile claude|claude-yolo|opencode|NAME] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates, registers, repairs
 cl9 list [--all] [--json]                                      # all projects: id, name, what the agent is doing, folder
@@ -47,6 +47,19 @@ cl9 cron list [--json]                                         # each scheduled 
 
 Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index.toml`). Skills install under
 `$CL9_SKILL_HOME` (default `HOME`).
+
+### Harness profiles
+
+How a project's agent runs ([`adr/0020-harness-profiles.md`](adr/0020-harness-profiles.md)): `profile` under `[master]` in
+`.cl9/project.toml`. cl9 has `claude` (the default everywhere), `claude-yolo` (no approval prompts; for a host that is itself
+the sandbox) and `opencode`. More can be defined in `$CL9_HOME/harness.toml`, or in a project's own manifest, in the same format:
+
+```toml
+[profiles.claude-sonnet]
+harness = "claude"                 # claude | opencode
+args = ["--model", "sonnet"]       # used on the first start and on every resume
+wrap = ["caffeinate", "-i"]        # optional: put in front of the harness
+```
 
 ### Scheduled prompts
 
