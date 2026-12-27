@@ -795,6 +795,7 @@ def hook(root, event, sid="s1", ntype=None, **env):
 def test_hook_writes_master_pid_for_the_master_only(repo):
     init(repo, session="s1")
     for event, state in [("SessionStart", "started"), ("UserPromptSubmit", "working"), ("Stop", "idle"),
+                         ("UserPromptSubmit", "working"), ("StopFailure", "idle"), ("UserPromptSubmit", "working"), ("Interrupt", "idle"),
                          ("Notification", "blocked"), ("SessionEnd", "ended")]:
         assert run_hook(repo, event).returncode == 0
         rec = read_pid(repo)
@@ -879,6 +880,15 @@ def test_hook_manifest_line_match_tolerates_whitespace(repo):
     f.write_text(f.read_text().replace('session = ""', '  session\t=\t"s1"  # who'))
     hook(repo, "Stop")
     assert read_pid(repo)["session"] == "s1"
+
+
+def test_hook_ignores_a_compaction(repo):
+    init(repo, session="s1")
+    run_hook(repo, "UserPromptSubmit")
+    before = pid_file(repo).read_text()
+    payload = json.dumps({"session_id": "s1", "hook_event_name": "SessionStart", "source": "compact"})
+    subprocess.run(["sh", str(repo / ".cl9/hooks/status.sh")], input=payload, text=True, check=True, env=hook_env())
+    assert pid_file(repo).read_text() == before and "state=working" in before
 
 
 def test_hook_notification_blocks_only_for_questions(repo):

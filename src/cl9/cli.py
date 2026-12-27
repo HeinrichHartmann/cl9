@@ -386,10 +386,12 @@ def daemon_install(host: str, port: int) -> None:
     if not launchd.supported():
         raise click.ClickException("`install` needs launchd (macOS); run `cl9 daemon run` under your own supervisor")
     try:
-        launchd.install(_own_path(), host, port)
+        busy = launchd.install(_own_path(), host, port)
     except PartError as e:
         raise click.ClickException(str(e)) from None
     click.echo(f"installed {launchd.agent_file()}; log: {env.home() / 'daemon.log'}")
+    if busy:
+        click.echo(f"port {port} on {host} is taken: prompts are sent, the UI is served once the port is free")
 
 
 @daemon_.command("uninstall")
@@ -404,10 +406,18 @@ def daemon_uninstall() -> None:
 
 @daemon_.command("status")
 def daemon_status() -> None:
-    """Whether the launchd agent is installed and whether a daemon runs."""
+    """Whether the launchd agent is installed, whether a daemon runs and when its last round was."""
     there = launchd.agent_file().exists()
     click.echo(f"launchd agent: {f'installed ({launchd.agent_file()})' if there else 'not installed'}")
-    click.echo(f"daemon: {'running' if daemon.running() else 'not running'}")
+    running = daemon.running()
+    click.echo(f"daemon: {'running' if running else 'not running'}")
+    try:
+        state = schedule.load_state()
+    except schedule.ScheduleError as e:
+        click.echo(f"last round: unknown, {e.message}")
+        return
+    old = running and schedule.stale(state, datetime.now(schedule.local_zone()))
+    click.echo(f"last round: {_local(state.last_round) if state.last_round else 'never'}" + (" (too long ago; see daemon.log)" if old else ""))
 
 
 @main.group("cron")
@@ -431,6 +441,8 @@ def cron_list(as_json: bool) -> None:
         return
     if not data["daemon"]:
         click.echo("warning: no daemon runs, nothing will be sent (`cl9 daemon run` or `cl9 daemon install`)", err=True)
+    if data["stale"]:
+        click.echo(f"warning: the daemon's last round was {_local(data['last_round'])}, see daemon.log", err=True)
     if not data["entries"]:
         click.echo(f"no entries in {data['file']}")
     for e in data["entries"]:

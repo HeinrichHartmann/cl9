@@ -1,6 +1,7 @@
 import subprocess
 import time
 
+import pytest
 from conftest import FAKE_CLAUDE
 
 
@@ -193,7 +194,7 @@ def test_moved_project_is_reregistered_once(sandbox):
     proj.rename(new)
     sandbox.cl9("doctor", new, "--fix")
     hooks = json.loads((new / ".claude/settings.local.json").read_text())["hooks"]
-    for ev in ("SessionStart", "UserPromptSubmit", "Stop", "Notification", "SessionEnd"):
+    for ev in ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "Notification", "SessionEnd"):
         assert [e["hooks"][0]["command"] for e in hooks[ev]] == [f'sh "{new.resolve()}/.cl9/hooks/status.sh"']
     toml = new / ".cl9/project.toml"
     toml.write_text(toml.read_text().replace('session = ""', 'session = "S2"'))
@@ -203,3 +204,29 @@ def test_moved_project_is_reregistered_once(sandbox):
     assert wait_for(lambda: "state=idle" in (new / ".cl9/master.pid").read_text()
                     if (new / ".cl9/master.pid").exists() else False)
     stop(p)
+
+
+@pytest.mark.parametrize("end", ["StopFailure", "Interrupt"])
+def test_a_turn_that_breaks_off_ends_idle_and_a_compaction_changes_nothing(sandbox, end):
+    """With cl9's own hook: what the fake can send."""
+    p = sandbox.project("p")
+    f = p / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('session = ""', 'session = "I1"').replace("resume = []", 'resume = ["claude", "--resume", "I1"]'))
+    record = p / ".cl9/master.pid"
+    proc = subprocess.Popen([sandbox.env["CL9_CLAUDE"], "--resume", "I1"], cwd=p, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            text=True, env={**sandbox.env, "FAKE_CLAUDE_END": end, "FAKE_CLAUDE_COMPACT": "1",
+                                            "FAKE_CLAUDE_BLOCK": "1"})
+    try:
+        def state(want):
+            return wait_for(lambda: record.exists() and f"state={want}\n" in record.read_text(), timeout=30)
+
+        state("started")
+        proc.stdin.write("go\n")
+        proc.stdin.flush()
+        state("blocked")
+        proc.stdin.write("y\n")
+        proc.stdin.flush()
+        state("idle")  # not `started`: the compaction after the answer said nothing
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=30)

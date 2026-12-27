@@ -1,4 +1,5 @@
 #!/bin/sh
 # fake-hc: the sandbox's stand-in for Herdr's `hc` (CL9_HC). It never works: no test may reach a real Herdr.
+[ -z "$FAKE_HC_HANG" ] || exec sleep 60  # a Herdr that never answers
 echo "fake-hc: the e2e sandbox has no Herdr; got: $*" >&2
 exit 97

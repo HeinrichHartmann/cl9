@@ -17,6 +17,7 @@ onUnmounted(() => clearInterval(timer))
   <div v-else-if="data.error" class="empty"><h2>No schedule</h2><p>{{ data.error }}</p></div>
   <template v-else>
     <p v-if="!data.daemon" class="warn">No daemon runs: nothing will be sent.</p>
+    <p v-else-if="data.stale" class="warn">The daemon's last round was {{ when(data.last_round) }}.</p>
     <div v-if="!data.entries.length" class="empty"><p>No entries in {{ data.file }}</p></div>
     <div class="list">
       <section v-for="e in data.entries" :key="e.name" class="entry">

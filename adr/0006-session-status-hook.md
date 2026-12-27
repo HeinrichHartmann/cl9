@@ -24,6 +24,8 @@ calls), plugin JS functions (Claude-specific). Measured on this machine: `sh` < 
 - Events: `SessionStart` → started, `UserPromptSubmit` → working, `Stop` → idle (waiting for input),
   `Notification` → blocked, only for `notification_type` `permission_prompt` or `elicitation_dialog` (other
   types, e.g. the `idle_prompt` reminder about 60 s after each turn, change nothing), `SessionEnd` → ended. No per-tool events.
+  Since ADR 0018 `StopFailure` (an API error) and `Interrupt` record idle too, and a `SessionStart` with source `compact`
+  changes nothing: cl9d waits for idle, and a turn that breaks off must end.
 - The script extracts `session_id` from stdin with `sed` (no jq dependency). **Only the master
   session is tracked** (changed by the master-pid change, 2026-12-24): the hook reads
   `[master] session` from `.cl9/project.toml` by line match and does nothing for any other session.

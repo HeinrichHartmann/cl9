@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import fcntl
 import signal
 import sys
@@ -10,16 +11,22 @@ import threading
 import time
 import traceback
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import datetime, timedelta
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import IO
 
 import click
 
-from . import env, index, schedule, sending
+from . import env, index, port, schedule, sending
 from .broadcast import Target, parse_to, select
 from .manifest import STANDARD
 from .project import Project
+
+SETTLE = timedelta(minutes=1)  # an agent that just started counts as idle after this
+# The outcomes of `send` after which a prompt waits for another round. The owner has yet to decide about an agent that does
+# not run (ADR 0018 §3): it is skipped at once; add `sending.NotRunning` here to have it waited for like a busy one.
+KEEPS_WAITING: tuple[type[sending.SendError], ...] = (sending.Busy,)
 
 
 def lock_file() -> Path:
@@ -57,8 +64,11 @@ def running() -> bool:
         return False
 
 
-def selected(to: str) -> list[int]:
-    return [t.id for t in select(*parse_to(to))]
+def selected(to: str) -> tuple[list[int], list[int]]:
+    """The projects a `to` means now, and the ids in it that no project has: those do not hold up the others."""
+    ids, label = parse_to(to)
+    found = [t.id for t in select([], label)]
+    return ([i for i in found if i in ids], sorted(set(ids) - set(found))) if ids else (found, [])
 
 
 # ---- a round ------------------------------------------------------------------------------------
@@ -74,24 +84,28 @@ class Scheduler:
 
     def round(self, now: datetime, stop: threading.Event) -> None:
         """Read the schedule, note what is due, and try one prompt for each project."""
-        state = schedule.load_state()
+        try:
+            state = schedule.load_state()
+        except schedule.ScheduleError as e:
+            say(f"{e.message}; set aside as {schedule.set_state_aside().name}, starting anew")
+            state = schedule.State()
         if not self.started:
             for line in schedule.interrupted(state):
                 say(line)
             schedule.save_state(state)
             self.started = True
         current = self._read()
-        # before anything is noted as handled: an index that cannot be read must not look like "no such project"
-        targets = {t.id: t for t in select([], None)}
         for line in schedule.advance(state, current, now, selected):
             say(line)
         schedule.save_state(state)  # a time is noted as handled before anything is sent for it
-        if current is None:
-            return
-        for w in schedule.next_up(state, current):
-            if stop.is_set():
-                return
-            _deliver(state, w, current.entries[w.entry].text, targets.get(w.project), now)
+        if current is not None:
+            targets = {t.id: t for t in select([], None)}
+            for w in schedule.next_up(state, current):
+                if stop.is_set():
+                    return
+                _deliver(state, w, current.entries[w.entry].text, targets.get(w.project), now)
+        state.last_round = schedule.stamp(now)
+        schedule.save_state(state)
 
     def _read(self) -> schedule.Schedule | None:
         try:
@@ -106,11 +120,22 @@ class Scheduler:
         return current
 
 
+def _starting(project: Project, now: datetime) -> bool:
+    rec = project.agent.status()
+    if rec is None or rec.state != "started":
+        return False
+    try:
+        return now - datetime.fromisoformat(rec.since) < SETTLE
+    except (ValueError, TypeError):  # no time to go by
+        return False
+
+
 def _deliver(state: schedule.State, w: schedule.Waiting, text: str, target: Target | None, now: datetime) -> None:
-    """Send one waiting prompt, if the agent can take it. Each outcome but `busy` is final."""
+    """Send one waiting prompt, if the agent can take it. Each outcome is final and one line in the log; what goes wrong
+    here is this project's failure only."""
     recorded = False
 
-    def record() -> None:
+    def record() -> None:  # called by `send` once it has seen that the agent can take it
         nonlocal recorded
         state.finish(w, "sending", now)
         schedule.save_state(state)
@@ -121,13 +146,16 @@ def _deliver(state: schedule.State, w: schedule.Waiting, text: str, target: Targ
         if target is None:
             detail = "not in the index"
         elif target.manifest is None:
-            detail = "manifest missing"
+            detail = "manifest missing or unreadable"
         elif target.manifest.standard < STANDARD:
             detail = "needs `cl9 doctor --fix`"
         else:
-            sending.send(Project(Path(target.path), target.manifest), text, w.msg, record=record)
+            project = Project(Path(target.path), target.manifest)
+            if _starting(project, now):
+                return
+            sending.send(project, text, w.msg, record=record)
             result = "sent"
-    except sending.Busy:
+    except KEEPS_WAITING:
         return
     except sending.NotRunning:
         result = "not running"
@@ -137,10 +165,11 @@ def _deliver(state: schedule.State, w: schedule.Waiting, text: str, target: Targ
         result, detail = "uncertain", "a message with this id is there already"
     except sending.Uncertain as e:
         result, detail = "uncertain", str(e)
-    except (sending.NotReached, OSError) as e:
+    except sending.NotReached as e:
         detail = str(e)
-    except Exception as e:  # noqa: BLE001 - this project's failure, not the end of the round
+    except Exception as e:  # noqa: BLE001 - not the end of the round
         result, detail = "uncertain" if recorded else "failed", f"{type(e).__name__}: {e}"
+    detail = " ".join(detail.split())
     state.finish(w, result, now, detail)
     schedule.save_state(state)
     say(f"{w.entry}: project {w.project}: {result} {w.msg}" + (f" ({detail})" if detail else ""))
@@ -158,22 +187,38 @@ def _schedule(stop: threading.Event, interval: float) -> None:
         stop.wait(interval)
 
 
-def run(host: str, port: int) -> None:
-    """Serve and schedule until interrupted or SIGTERM."""
+def _serve(host: str, at: int) -> ThreadingHTTPServer | None:
+    """The UI's server; None while the port is taken."""
     from . import ui  # the UI shows `overview`, so it imports this module
 
+    if port.taken(host, at):
+        return None
+    try:
+        return ui.serve_global(host, at)
+    except OSError as e:
+        if e.errno == errno.EADDRINUSE:
+            return None
+        raise click.ClickException(f"cannot serve on {host}:{at}: {e}") from None
+
+
+def run(host: str, at: int) -> None:
+    """Schedule and serve until interrupted or SIGTERM. A taken port holds up only the UI."""
     with locked():
-        try:
-            srv = ui.serve_global(host, port)
-        except OSError as e:
-            raise click.ClickException(f"cannot serve on {host}:{port}: {e}") from None
         stop = threading.Event()
         scheduler = threading.Thread(target=_schedule, args=(stop, env.daemon_round()), daemon=True)
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        srv = None
         try:
-            shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
-            say(f"cl9 daemon: http://{shown}:{srv.server_address[1]}/ and the schedule {schedule.file()}")
+            say(f"cl9 daemon: the schedule is {schedule.file()}")
             scheduler.start()
+            srv = _serve(host, at)
+            if srv is None:
+                say(f"port {at} on {host} is taken: prompts are sent all the same, the UI follows once the port is free")
+            while srv is None:
+                time.sleep(env.daemon_round())
+                srv = _serve(host, at)
+            shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+            say(f"cl9 daemon: http://{shown}:{srv.server_address[1]}/")
             srv.serve_forever()
         except KeyboardInterrupt:
             pass
@@ -181,26 +226,25 @@ def run(host: str, port: int) -> None:
             stop.set()
             if scheduler.is_alive():
                 scheduler.join(5)  # let a prompt that is being sent get its outcome
-            srv.server_close()
+            if srv:
+                srv.server_close()
 
 
 # ---- what `cl9 cron list` and the UI show ---------------------------------------------------------
 
 def overview(now: datetime) -> dict:
     """The schedule and what became of it. Changes nothing. An unreadable file is in `error`."""
-    out: dict = {"daemon": running(), "file": str(schedule.file()), "error": None, "entries": []}
+    out: dict = {"daemon": running(), "file": str(schedule.file()), "error": None, "last_round": None, "stale": False, "entries": []}
     try:
         current, state = schedule.load(), schedule.load_state()
         names = {t.id: t.name for t in select([], None)}
     except (schedule.ScheduleError, index.IndexCorrupt) as e:
         return {**out, "error": e.message}
+    out["last_round"], out["stale"] = state.last_round or None, out["daemon"] and schedule.stale(state, now)
     for name, entry in current.entries.items():
-        note = None
-        try:
-            ids = selected(entry.to)
-            note = None if ids else "no project matches"
-        except click.ClickException as e:
-            ids, note = [], e.message
+        ids, unknown = selected(entry.to)
+        notes = [f"unknown project id: {', '.join(map(str, unknown))}" if unknown else "", "" if ids or unknown else "no project matches"]
+        note = " ".join(filter(None, notes)) or None
         results = state.results.get(name, {})
         projects = []
         for pid in sorted({*ids, *map(int, results)}):

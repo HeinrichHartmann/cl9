@@ -63,6 +63,8 @@ class Manifest:
             data = tomllib.loads(path.read_text())
         except FileNotFoundError:
             raise ManifestError(f"no manifest at {path}") from None
+        except (OSError, UnicodeDecodeError) as e:
+            raise ManifestError(f"cannot read {path}: {e}") from None
         except tomllib.TOMLDecodeError as e:
             raise ManifestError(f"invalid TOML in {path}: {e}") from None
         try:

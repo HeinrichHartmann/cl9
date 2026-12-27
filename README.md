@@ -61,7 +61,8 @@ text = "Morning routine: check open tasks and tell me what needs me."
 
 A due prompt goes the way of `cl9 send`, under the message id `<entry>-<UTC time>` (`cl9 broadcast msg show <id>` collects
 the replies). It waits while the agent is working or blocked, is skipped when the agent does not run (none is started),
-and is dropped after 4 hours. It is sent at most once. `cl9 cron list` and the UI for all projects show what happened.
+and is dropped after 4 hours. It is sent at most once; a waiting prompt follows later changes of the schedule.
+While somebody else has the port, `cl9d` sends its prompts all the same and serves the UI once the port is free. `cl9 cron list` and the UI for all projects show what happened.
 On another system than macOS, run `cl9 daemon run` under your own supervisor.
 
 Types: development, project, domain, operations, research, publishing.

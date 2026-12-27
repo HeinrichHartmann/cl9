@@ -44,7 +44,7 @@ def test_the_agent_file(mac):
     r = cl9("install", "--port", str(port))
     assert r.exit_code == 0, r.output
     a = agent(mac)
-    assert a["Label"] == "cl9d" and a["RunAtLoad"] and a["KeepAlive"]
+    assert a["Label"] == "cl9d" and a["RunAtLoad"] and a["KeepAlive"] and a["ThrottleInterval"] == 60
     assert a["StandardOutPath"] == a["StandardErrorPath"] == str(mac / "home/daemon.log")
     assert a["EnvironmentVariables"] == {"CL9_HOME": str(mac / "home")}
     shell, flags, line = a["ProgramArguments"]
@@ -53,27 +53,16 @@ def test_the_agent_file(mac):
     assert words[2:] == ["daemon", "run", "--host", "127.0.0.1", "--port", str(port)]
 
 
-def test_the_installed_agent_may_have_the_port(mac):
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        s.listen()
-        port = str(s.getsockname()[1])
-        (mac / "agents").mkdir()
-        (mac / "agents/cl9d.plist").write_bytes(plistlib.dumps({"ProgramArguments": [f"exec cl9 daemon run --port {port}"]}))
-        (mac / "launchd").mkdir()
-        (mac / "launchd/loaded").write_text("x")
-        assert cl9("install", "--port", port).exit_code == 1  # loaded, but without a process: somebody else has it
-        (mac / "launchd/running").write_text("")
-        r = cl9("install", "--port", port)
-        assert r.exit_code == 0, r.output
-
-
-def test_port_in_use_changes_nothing(mac):
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        s.listen()
-        r = cl9("install", "--port", str(s.getsockname()[1]))
-    assert r.exit_code == 1 and "is taken" in r.output and not (mac / "agents").exists()
+def test_a_taken_port_is_installed_and_said(mac):
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen(8)
+        port = str(other.getsockname()[1])
+        for host in ("127.0.0.1", "0.0.0.0"):  # taken on this or on all addresses
+            r = cl9("install", "--host", host, "--port", port)
+            assert r.exit_code == 0 and "the UI is served once the port is free" in r.output, r.output
+    assert agent(mac)["ProgramArguments"][-1].endswith(f"--port {port}") and (mac / "launchd/loaded").exists()
+    assert "once the port is free" not in cl9("install", "--port", port).output
 
 
 def test_status_and_uninstall(mac):

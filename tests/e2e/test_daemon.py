@@ -4,6 +4,7 @@ No test waits for a time of day: each entry was due a moment ago, and the state 
 CL9_DAEMON_ROUND makes the rounds short."""
 
 import json
+import os
 import re
 import signal
 import socket
@@ -27,11 +28,11 @@ def free_port() -> str:
 
 
 class Daemon:
-    def __init__(self, sandbox, *args, command=("daemon", "run"), log="daemon.out"):
+    def __init__(self, sandbox, *args, command=("daemon", "run"), log="daemon.out", at="0", env=None):
         self.log = sandbox.root / log
         with self.log.open("w") as out:
-            self.proc = subprocess.Popen([str(DEV_CL9), *command, "--port", "0", *args], stdout=out, stderr=subprocess.STDOUT,
-                                         env={**sandbox.env, "CL9_DAEMON_ROUND": "0.2", "PYTHONUNBUFFERED": "1"})
+            self.proc = subprocess.Popen([str(DEV_CL9), *command, "--port", at, *args], stdout=out, stderr=subprocess.STDOUT,
+                                         env={**sandbox.env, "CL9_DAEMON_ROUND": "0.2", "PYTHONUNBUFFERED": "1", **(env or {})})
 
     def url(self) -> str:
         def found():
@@ -67,6 +68,11 @@ def daemons(sandbox):
             d.proc.wait(timeout=20)
 
 
+def mark(p, state: str) -> None:
+    record = p / ".cl9/master.pid"
+    record.write_text(re.sub(r"state=\w+", f"state={state}", record.read_text()))
+
+
 def labelled(sandbox, name, running=True):
     p = make(sandbox, name)
     f = p / ".cl9/project.toml"
@@ -74,6 +80,7 @@ def labelled(sandbox, name, running=True):
     if running:
         start(sandbox, p)
         wait_for(lambda: pid_record(p).get("state") == "started", timeout=30)
+        mark(p, "idle")  # one that just started gets a minute
     return p
 
 
@@ -116,13 +123,12 @@ def test_a_due_prompt_reaches_the_labelled_projects(sandbox, tmux, daemons):
 def test_busy_then_idle_not_running_and_restart(sandbox, tmux, daemons):
     a = labelled(sandbox, "a")
     b = labelled(sandbox, "b", running=False)
-    record = a / ".cl9/master.pid"
-    record.write_text(record.read_text().replace("state=started", "state=working"))
+    mark(a, "working")
     msg = due_now(sandbox, "morning")
     d = daemons()
     wait_for(lambda: results(sandbox, "morning") == {"a": "waiting", "b": "not running"}, timeout=30)
     assert not (a / ".cl9/msgs").exists() and not (b / ".cl9/msgs").exists()
-    record.write_text(record.read_text().replace("state=working", "state=idle"))
+    mark(a, "idle")
     wait_for(lambda: show(sandbox, a, msg)["replied"], timeout=30)
     assert d.stop() == 0
 
@@ -147,8 +153,40 @@ def test_a_second_daemon_refuses(sandbox, daemons):
     again = daemons(log="again.out")  # the lock is free
     assert again.get("api/project")["mode"] == "global"
     assert again.stop() == 0
-    r = sandbox.cl9("daemon", "run", "--port", ui.port(), check=False)
-    assert r.returncode == 1 and "cannot serve on" in r.stderr
+
+
+def test_a_taken_port_holds_up_only_the_ui(sandbox, tmux, daemons):
+    a = labelled(sandbox, "a")
+    other = daemons("--no-open", command=("global", "ui"), log="ui.out")
+    port = other.port()
+    msg = due_now(sandbox, "morning")
+    d = daemons(at=port)
+    wait_for(lambda: show(sandbox, a, msg)["replied"], timeout=30)  # sent meanwhile
+    assert "is taken" in d.log.read_text() and "http://" not in d.log.read_text()
+    other.proc.kill()
+    other.proc.wait(timeout=20)
+    assert d.port() == port
+    assert d.get("api/cron")["entries"][0]["name"] == "morning"
+    assert d.stop() == 0
+
+
+def test_a_hanging_screen_manager_holds_up_only_its_project(sandbox, tmux, daemons):
+    a = make(sandbox, "a", manager="herdr")
+    f = a / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('session = ""', 'session = "H1"').replace("resume = []", 'resume = ["claude", "--resume", "H1"]')
+                 + 'routine = "daily"\n')
+    (a / ".cl9/master.pid").write_text(f"session=H1\npid={os.getpid()}\nterminal=herdr:t1\nstate=idle\nsince=x\n")
+    b = labelled(sandbox, "b")
+    msg = due_now(sandbox, "morning")
+    daemons(env={"FAKE_HC_HANG": "1"})
+    wait_for(lambda: show(sandbox, b, msg)["replied"], timeout=60)
+    assert results(sandbox, "morning") == {"a": "uncertain", "b": "sent"}
+
+    def last_round():
+        return json.loads(sandbox.cl9("cron", "list", "--json").stdout)["last_round"]
+
+    seen = wait_for(last_round, timeout=30)
+    wait_for(lambda: last_round() != seen, timeout=30)  # later rounds run
 
 
 @mac
@@ -157,8 +195,8 @@ def test_install_twice_port_in_use_uninstall(sandbox, daemons):
     assert r.stdout == "not installed\n"
     other = daemons("--no-open", command=("global", "ui"), log="ui.out")
     port = other.port()
-    r = sandbox.cl9("daemon", "install", "--port", port, check=False)
-    assert r.returncode == 1 and "is taken" in r.stderr and not sandbox.launch_agents.exists()
+    r = sandbox.cl9("daemon", "install", "--port", port)
+    assert "the UI is served once the port is free" in r.stdout and (sandbox.launchd / "loaded").exists()
     first, second = free_port(), free_port()
     sandbox.cl9("daemon", "install", "--port", first)
     sandbox.cl9("daemon", "install", "--port", second)
