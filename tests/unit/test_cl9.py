@@ -42,6 +42,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_GH", "/nonexistent/gh")
     monkeypatch.setenv("CL9_TD", "/nonexistent/td")
     monkeypatch.setenv("CL9_LINEAR", "/nonexistent/linear")
+    monkeypatch.setenv("CL9_LAUNCHCTL", "/nonexistent/launchctl")
+    monkeypatch.setenv("CL9_LAUNCH_AGENTS", str(tmp_path / "launch-agents"))
     monkeypatch.setattr(beads, "init", lambda root, vars: (root / ".beads").mkdir())
     monkeypatch.setattr(beads, "available", lambda vars: True)
 

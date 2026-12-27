@@ -16,6 +16,8 @@ from cl9.ui import live
 def fleet(tmp_path: Path, monkeypatch):
     """A temp CL9_HOME with two indexed fake projects (one beads, one provider none) and a fake bd."""
     monkeypatch.setenv("CL9_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CL9_LAUNCHCTL", "/nonexistent/launchctl")
+    monkeypatch.setenv("CL9_LAUNCH_AGENTS", str(tmp_path / "launch-agents"))
     calls = tmp_path / "bd-calls"
     fake = tmp_path / "bd"
     fake.write_text(f"#!/bin/sh\necho \"$@\" >> {calls}\nif [ \"$1\" = ready ]; then echo '[]'; "
@@ -152,6 +154,32 @@ def test_files_only_from_the_wiki_and_the_deck_folder(fleet):
             with pytest.raises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(base + bad, timeout=5)
             assert e.value.code == 404, bad
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_the_schedule_is_shown_and_cannot_be_written(fleet):
+    tmp_path, _ = fleet
+    cron = tmp_path / "home/cron.toml"
+    cron.write_text('[morning]\ncron = "30 7 * * *"\nto = "all"\ntext = "hello"\n')
+    srv = ui.serve_global()
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/api/cron"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            data = json.load(r)
+        [entry] = data["entries"]
+        assert entry["name"] == "morning" and entry["next"] and [p["name"] for p in entry["projects"]] == ["alpha", "beta"]
+        before = sorted((p.name, p.read_bytes()) for p in (tmp_path / "home").iterdir())
+        for method in ("POST", "PUT", "PATCH", "DELETE"):
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(urllib.request.Request(url, data=b"{}", method=method), timeout=10)
+            assert e.value.code == 501
+        assert sorted((p.name, p.read_bytes()) for p in (tmp_path / "home").iterdir()) == before
+        cron.write_text("[broken\n")
+        with urllib.request.urlopen(url, timeout=10) as r:
+            assert "invalid TOML" in json.load(r)["error"]
     finally:
         srv.shutdown()
         srv.server_close()

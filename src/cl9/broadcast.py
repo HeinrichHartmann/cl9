@@ -123,6 +123,18 @@ def select(ids: list[int], label: tuple[str, str] | None) -> list[Target]:
     return out
 
 
+def parse_to(to: str) -> tuple[list[int], tuple[str, str] | None]:
+    """Who an entry of the schedule means, as `select` takes it: `all`, ids `1,4` or a label `key=value`. ValueError."""
+    if to == "all":
+        return [], None
+    if IDS.fullmatch(to):
+        return [int(i) for i in to.split(",")], None
+    key, _, value = to.partition("=")
+    if key and value:
+        return [], (key, value)
+    raise ValueError(f"`to` is {to!r}: expected `key=value`, ids like `1,4` or `all`")
+
+
 class Prefixed(io.TextIOBase):
     """Passes on what is written, with a prefix before each line, as soon as the line is complete."""
 

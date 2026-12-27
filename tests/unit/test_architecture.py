@@ -29,7 +29,7 @@ COMMON = {"diff", "fix", "help"}  # every provider has these three
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
 PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode"}  # as written in the spec
 PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "provider", "manager"}
-TOOLS = {"bd", "gh", "td", "linear", "hc", "tmux_server", "tmux_conf", "claude_cmd"}  # cl9.env: how to call each tool
+TOOLS = {"bd", "gh", "td", "linear", "hc", "launchctl", "tmux_server", "tmux_conf", "claude_cmd"}  # cl9.env: how to call each tool
 
 
 PROCESS = "providers/process.py"  # the one file that starts processes; providers go through it
@@ -319,9 +319,13 @@ def test_direnv_is_known_only_to_its_provider():
     assert not report(found), f"knows direnv:\n{report(found)}"
 
 
+# launchd keeps one daemon for all projects, so no Project has it: `cl9 daemon` calls it (ADR 0016 §4, 0018)
+BESIDE_PROJECT = {"cli.py": {"providers", "providers.launchd"}}
+
+
 def test_providers_are_reached_only_through_project():
     provider_files()
-    found = {f: sorted(i for i in imports(f, t) if i.split(".")[0] == "providers")
+    found = {f: sorted(i for i in imports(f, t) if i.split(".")[0] == "providers" and i not in BESIDE_PROJECT.get(f, set()))
              for f, t in sources().items() if not is_provider(f) and f != "project.py"}
     assert not report(found), f"imports a provider:\n{report(found)}"
 

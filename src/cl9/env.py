@@ -55,3 +55,18 @@ def tmux_server() -> str:
 def tmux_conf() -> str:
     """tmux config file for `tmux -f` (CL9_TMUX_CONF); empty = tmux's own default."""
     return os.environ.get("CL9_TMUX_CONF") or ""
+
+
+def launchctl() -> str:
+    """The launchd control program (CL9_LAUNCHCTL, default launchctl)."""
+    return os.environ.get("CL9_LAUNCHCTL") or "launchctl"
+
+
+def launch_agents() -> Path:
+    """Where launchd looks for the user's agents (CL9_LAUNCH_AGENTS, default ~/Library/LaunchAgents)."""
+    return Path(os.environ.get("CL9_LAUNCH_AGENTS") or Path.home() / "Library" / "LaunchAgents")
+
+
+def daemon_round() -> float:
+    """Seconds between two rounds of the scheduler (CL9_DAEMON_ROUND, default 30). Only the tests set it."""
+    return float(os.environ.get("CL9_DAEMON_ROUND") or 30)

@@ -40,6 +40,9 @@ main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 40px); max-width: 1
 .list { display: flex; flex-direction: column; }
 @media (min-width: 900px) { .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0 10px; } }
 
+.entry { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.entry .run { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.warn { color: var(--amber); font-size: 14px; margin: 4px 2px; }
 .empty { text-align: center; color: var(--dim); padding: 60px 20px; }
 .empty h2 { color: var(--fg); }
 

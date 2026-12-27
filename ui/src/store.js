@@ -35,7 +35,7 @@ function parse() {
   let parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent)
   let pid = ''
   if (parts[0] === 'p' && parts[1]) { pid = parts[1]; parts = parts.slice(2) }
-  const top = ['tasks', 'wiki', 'slides'].includes(parts[0]) ? parts[0] : 'tasks'
+  const top = ['tasks', 'wiki', 'slides', 'cron'].includes(parts[0]) ? parts[0] : 'tasks'
   return { pid, top, parts: parts.slice(1).filter(Boolean) }
 }
 window.addEventListener('hashchange', () => {
@@ -46,6 +46,7 @@ window.addEventListener('hashchange', () => {
 })
 export const go = (hash) => { location.hash = hash }
 // Hash and file URLs inside the current project.
+export const scheduleNow = () => raw('cron')   // global mode only: not about one project
 export const hp = (path) => (mode.value === 'global' ? '#/p/' + encodeURIComponent(route.value.pid) + '/' : '#/') + path
 export const fp = (path) => (mode.value === 'global' ? '/p/' + encodeURIComponent(route.value.pid) : '') + '/files/' + path
 
@@ -71,7 +72,7 @@ export function loadDeck(deck) {
 }
 // After every (re)connect: events may have been missed (phone asleep, server restarted), so refetch what is shown.
 function refresh() {
-  for (const kind of ['tasks', 'wiki', 'slides']) if (store[kind] || pending[kind] || kind === route.value.top) fetchKind(kind)
+  for (const kind of ['tasks', 'wiki', 'slides']) if (store[kind] || pending[kind] || kind === route.value.top) fetchKind(kind)   // the schedule fetches itself
   store.comments = {}
   for (const deck of Object.keys(store.decks)) {
     const g = gen

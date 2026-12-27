@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import json
 import queue
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+from .. import daemon, schedule
 from ..parts import PartError
 from ..project import Project
 from .live import Hub, Live, index_projects
@@ -112,6 +114,8 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                                     "name": hub.listing()[0]["name"] if single else "cl9"})
                     case ["api", "projects"]:
                         self._json(hub.listing())
+                    case ["api", "cron"] if not single:  # what `cl9 cron list` shows; there is nothing to write with
+                        self._json(daemon.overview(datetime.now(schedule.local_zone())))
                     case ["api", "p", pid, *rest]:
                         self._project(hub.get(pid), rest)
                     case ["api", *rest] if single:

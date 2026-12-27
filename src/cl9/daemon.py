@@ -1,0 +1,218 @@
+"""cl9d (ADR 0018): the web UI for all projects and the scheduler, in one foreground process, one per CL9_HOME."""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import signal
+import sys
+import threading
+import time
+import traceback
+from collections.abc import Iterator
+from datetime import datetime
+from pathlib import Path
+from typing import IO
+
+import click
+
+from . import env, index, schedule, sending
+from .broadcast import Target, parse_to, select
+from .manifest import STANDARD
+from .project import Project
+
+
+def lock_file() -> Path:
+    return env.home() / "daemon.lock"
+
+
+@contextlib.contextmanager
+def locked() -> Iterator[None]:
+    """Held for the life of the daemon; the system frees it however the process ends."""
+    lock_file().parent.mkdir(parents=True, exist_ok=True)
+    with lock_file().open("a") as f:
+        for _ in range(5):  # `running()` holds it for a moment
+            if _take(f, fcntl.LOCK_EX):
+                break
+            time.sleep(0.1)
+        else:
+            raise click.ClickException(f"a daemon already runs for {env.home()}")
+        yield
+
+
+def _take(f: IO, kind: int) -> bool:
+    try:
+        fcntl.flock(f, kind | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def running() -> bool:
+    """Whether a daemon runs for this CL9_HOME. Creates nothing."""
+    try:
+        with lock_file().open() as f:
+            return not _take(f, fcntl.LOCK_SH)
+    except FileNotFoundError:
+        return False
+
+
+def selected(to: str) -> list[int]:
+    return [t.id for t in select(*parse_to(to))]
+
+
+# ---- a round ------------------------------------------------------------------------------------
+
+def say(line: str) -> None:
+    print(f"{datetime.now():%Y-%m-%d %H:%M:%S} {line}", flush=True)
+
+
+class Scheduler:
+    def __init__(self) -> None:
+        self.started = False
+        self.reported: list[str] = []  # what is wrong with the schedule, as last logged
+
+    def round(self, now: datetime, stop: threading.Event) -> None:
+        """Read the schedule, note what is due, and try one prompt for each project."""
+        state = schedule.load_state()
+        if not self.started:
+            for line in schedule.interrupted(state):
+                say(line)
+            schedule.save_state(state)
+            self.started = True
+        current = self._read()
+        # before anything is noted as handled: an index that cannot be read must not look like "no such project"
+        targets = {t.id: t for t in select([], None)}
+        for line in schedule.advance(state, current, now, selected):
+            say(line)
+        schedule.save_state(state)  # a time is noted as handled before anything is sent for it
+        if current is None:
+            return
+        for w in schedule.next_up(state, current):
+            if stop.is_set():
+                return
+            _deliver(state, w, current.entries[w.entry].text, targets.get(w.project), now)
+
+    def _read(self) -> schedule.Schedule | None:
+        try:
+            current = schedule.load()
+            wrong = [f"{name}: {why}; it does not run" for name, why in current.problems.items()]
+        except schedule.ScheduleError as e:
+            current, wrong = None, [e.message]
+        if wrong != self.reported:
+            for line in wrong:
+                say(line)
+            self.reported = wrong
+        return current
+
+
+def _deliver(state: schedule.State, w: schedule.Waiting, text: str, target: Target | None, now: datetime) -> None:
+    """Send one waiting prompt, if the agent can take it. Each outcome but `busy` is final."""
+    recorded = False
+
+    def record() -> None:
+        nonlocal recorded
+        state.finish(w, "sending", now)
+        schedule.save_state(state)
+        recorded = True
+
+    result, detail = "failed", ""
+    try:
+        if target is None:
+            detail = "not in the index"
+        elif target.manifest is None:
+            detail = "manifest missing"
+        elif target.manifest.standard < STANDARD:
+            detail = "needs `cl9 doctor --fix`"
+        else:
+            sending.send(Project(Path(target.path), target.manifest), text, w.msg, record=record)
+            result = "sent"
+    except sending.Busy:
+        return
+    except sending.NotRunning:
+        result = "not running"
+    except sending.NoTerminal:
+        detail = "master not in a screen manager"
+    except sending.AlreadySent:
+        result, detail = "uncertain", "a message with this id is there already"
+    except sending.Uncertain as e:
+        result, detail = "uncertain", str(e)
+    except (sending.NotReached, OSError) as e:
+        detail = str(e)
+    except Exception as e:  # noqa: BLE001 - this project's failure, not the end of the round
+        result, detail = "uncertain" if recorded else "failed", f"{type(e).__name__}: {e}"
+    state.finish(w, result, now, detail)
+    schedule.save_state(state)
+    say(f"{w.entry}: project {w.project}: {result} {w.msg}" + (f" ({detail})" if detail else ""))
+
+
+def _schedule(stop: threading.Event, interval: float) -> None:
+    scheduler = Scheduler()
+    while not stop.is_set():
+        try:
+            scheduler.round(datetime.now(schedule.local_zone()), stop)
+        except Exception:  # noqa: BLE001 - logged; the UI and the next round go on
+            say("round failed:")
+            traceback.print_exc()
+            sys.stderr.flush()
+        stop.wait(interval)
+
+
+def run(host: str, port: int) -> None:
+    """Serve and schedule until interrupted or SIGTERM."""
+    from . import ui  # the UI shows `overview`, so it imports this module
+
+    with locked():
+        try:
+            srv = ui.serve_global(host, port)
+        except OSError as e:
+            raise click.ClickException(f"cannot serve on {host}:{port}: {e}") from None
+        stop = threading.Event()
+        scheduler = threading.Thread(target=_schedule, args=(stop, env.daemon_round()), daemon=True)
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        try:
+            shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+            say(f"cl9 daemon: http://{shown}:{srv.server_address[1]}/ and the schedule {schedule.file()}")
+            scheduler.start()
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop.set()
+            if scheduler.is_alive():
+                scheduler.join(5)  # let a prompt that is being sent get its outcome
+            srv.server_close()
+
+
+# ---- what `cl9 cron list` and the UI show ---------------------------------------------------------
+
+def overview(now: datetime) -> dict:
+    """The schedule and what became of it. Changes nothing. An unreadable file is in `error`."""
+    out: dict = {"daemon": running(), "file": str(schedule.file()), "error": None, "entries": []}
+    try:
+        current, state = schedule.load(), schedule.load_state()
+        names = {t.id: t.name for t in select([], None)}
+    except (schedule.ScheduleError, index.IndexCorrupt) as e:
+        return {**out, "error": e.message}
+    for name, entry in current.entries.items():
+        note = None
+        try:
+            ids = selected(entry.to)
+            note = None if ids else "no project matches"
+        except click.ClickException as e:
+            ids, note = [], e.message
+        results = state.results.get(name, {})
+        projects = []
+        for pid in sorted({*ids, *map(int, results)}):
+            r = results.get(str(pid), {})
+            result = r.get("result")
+            if result == "sending":  # without a daemon nobody will ever say how it went
+                result = "waiting" if out["daemon"] else "uncertain"
+            projects.append({"id": pid, "name": names.get(pid, "?"), "selected": pid in ids, "result": result,
+                             "time": r.get("time"), "msg": r.get("msg"), "detail": r.get("detail") or None})
+        due = schedule.upcoming(entry.cron, now)
+        out["entries"].append({"name": name, "cron": entry.cron, "to": entry.to, "next": due.isoformat() if due else None,
+                               "note": note, "problem": None, "projects": projects})
+    for name, why in current.problems.items():
+        out["entries"].append({"name": name, "cron": None, "to": None, "next": None, "note": None, "problem": why, "projects": []})
+    return out

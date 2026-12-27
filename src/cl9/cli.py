@@ -3,13 +3,27 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 import click
 
-from . import __version__, doctor, global_doctor, index, lists, msgs, skills
+from . import (
+    __version__,
+    daemon,
+    doctor,
+    env,
+    global_doctor,
+    index,
+    lists,
+    msgs,
+    schedule,
+    sending,
+    skills,
+)
 from .broadcast import broadcast, command, group, here
 from .doctor import COLORS
 from .manifest import (
@@ -27,6 +41,7 @@ from .manifest import (
 )
 from .parts import PartError, ScreenError
 from .project import Project
+from .providers import launchd
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
@@ -114,27 +129,22 @@ def start(project: Project) -> None:
 @click.option("--force", is_flag=True, help="Send even when the master is working or blocked")
 def send(project: Project, text: str, force: bool, msg_id: str) -> None:
     """Send TEXT to this project's master session, plus a reply instruction; prints the msg id."""
-    text, sent = text.rstrip(), msgs.sent_path(project.path, msg_id)
+    text = text.rstrip()
     if not text:
         raise click.ClickException("empty text")
-    if sent.exists():
-        raise click.ClickException(f"message {msg_id} was already sent; nothing sent")
-    rec = project.agent.status()
-    if rec is None:
-        raise click.ClickException("master not running; `cl9 start`")
-    target = project.screen_at(rec.terminal)
-    if target is None:
-        raise click.ClickException("master not in a screen manager")
-    screen, terminal = target
-    if rec.state in ("working", "blocked") and not force:
-        raise click.ClickException(f"master is {rec.state}; wait, or use --force")
-    msgs.write(sent, {"msg": msg_id, "date": msgs.now()}, text)  # before sending: the reply needs it
     try:
-        screen.send(terminal, f"{text} (reply with `cl9 msg reply {msg_id}`)")
-    except ScreenError as e:
-        if e.reached:
-            raise click.ClickException(f"delivery uncertain (message {msg_id} kept): {e}") from None
-        sent.unlink(missing_ok=True)
+        sending.send(project, text, msg_id, force)
+    except sending.AlreadySent:
+        raise click.ClickException(f"message {msg_id} was already sent; nothing sent") from None
+    except sending.NotRunning:
+        raise click.ClickException("master not running; `cl9 start`") from None
+    except sending.NoTerminal:
+        raise click.ClickException("master not in a screen manager") from None
+    except sending.Busy as e:
+        raise click.ClickException(f"master is {e.state}; wait, or use --force") from None
+    except sending.Uncertain as e:
+        raise click.ClickException(f"delivery uncertain (message {msg_id} kept): {e}") from None
+    except sending.NotReached as e:
         raise click.ClickException(str(e)) from None
     click.echo(msg_id)
 
@@ -339,3 +349,98 @@ def global_ui_cmd(host: str, port: int, no_open: bool) -> None:
 
     srv = ui.serve_global(host, port)
     _ui_run(srv, "all indexed projects", host, no_open)
+
+
+# ---- cl9d: one process for all projects (ADR 0018) ------------------------------------------------
+
+def _daemon_options(f):
+    f = click.option("--port", default=8790, type=int, show_default=True, help="Port of the UI")(f)
+    return click.option("--host", default="127.0.0.1", show_default=True, help="Address to bind (loopback by default)")(f)
+
+
+@main.group("daemon")
+def daemon_() -> None:
+    """cl9d: the web UI for all projects and the scheduled prompts of ~/.cl9/cron.toml."""
+
+
+@daemon_.command("run")
+@_daemon_options
+def daemon_run(host: str, port: int) -> None:
+    """Serve the UI and send what is due, in the foreground."""
+    daemon.run(host, port)
+
+
+def _own_path() -> str:
+    """The absolute path of this `cl9`, for launchd."""
+    called = Path(sys.argv[0])
+    found = str(called) if called.name == "cl9" and called.is_file() else shutil.which("cl9")
+    if not found:
+        raise click.ClickException("cannot find the `cl9` executable")
+    return str(Path(found).absolute())
+
+
+@daemon_.command("install")
+@_daemon_options
+def daemon_install(host: str, port: int) -> None:
+    """Run `cl9 daemon run` as a launchd agent (macOS): now, at every login, and again when it ends."""
+    if not launchd.supported():
+        raise click.ClickException("`install` needs launchd (macOS); run `cl9 daemon run` under your own supervisor")
+    try:
+        launchd.install(_own_path(), host, port)
+    except PartError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(f"installed {launchd.agent_file()}; log: {env.home() / 'daemon.log'}")
+
+
+@daemon_.command("uninstall")
+def daemon_uninstall() -> None:
+    """Stop the launchd agent and remove it."""
+    try:
+        removed = launchd.supported() and launchd.uninstall()
+    except PartError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo("uninstalled" if removed else "not installed")
+
+
+@daemon_.command("status")
+def daemon_status() -> None:
+    """Whether the launchd agent is installed and whether a daemon runs."""
+    there = launchd.agent_file().exists()
+    click.echo(f"launchd agent: {f'installed ({launchd.agent_file()})' if there else 'not installed'}")
+    click.echo(f"daemon: {'running' if daemon.running() else 'not running'}")
+
+
+@main.group("cron")
+def cron() -> None:
+    """The scheduled prompts of ~/.cl9/cron.toml, which only the owner writes."""
+
+
+def _local(text: str | None) -> str:
+    return f"{datetime.fromisoformat(text).astimezone(schedule.local_zone()):%Y-%m-%d %H:%M}" if text else "-"
+
+
+@cron.command("list")
+@click.option("--json", "as_json", is_flag=True, help="Print one JSON object")
+def cron_list(as_json: bool) -> None:
+    """Each entry's next time and last result per project. Changes nothing."""
+    data = daemon.overview(datetime.now(schedule.local_zone()))
+    if data["error"]:
+        raise click.ClickException(data["error"])
+    if as_json:
+        click.echo(json.dumps(data))
+        return
+    if not data["daemon"]:
+        click.echo("warning: no daemon runs, nothing will be sent (`cl9 daemon run` or `cl9 daemon install`)", err=True)
+    if not data["entries"]:
+        click.echo(f"no entries in {data['file']}")
+    for e in data["entries"]:
+        if e["problem"]:
+            click.echo(f"{e['name']}: wrong, does not run: {e['problem']}")
+            continue
+        click.echo(f"{e['name']}: cron '{e['cron']}', to {e['to']}, next {_local(e['next'])}")
+        if e["note"]:
+            click.echo(f"  {e['note']}")
+        for p in e["projects"]:
+            line = f"  {p['id']:<4} {p['name']:<24} {p['result'] or '-':<12} {_local(p['time']):<17} {p['msg'] or ''}"
+            notes = [p["detail"], None if p["selected"] else "no longer selected"]
+            click.echo((line + "".join(f"  ({n})" for n in notes if n)).rstrip())

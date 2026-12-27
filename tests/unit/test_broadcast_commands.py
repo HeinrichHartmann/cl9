@@ -6,7 +6,7 @@ import pytest
 from cl9.cli import main
 
 # not about one project, so there is nothing to repeat
-ABOUT_ALL = {"list", "init", "ui", "broadcast", "skill", "global"}
+ABOUT_ALL = {"list", "init", "ui", "broadcast", "skill", "global", "daemon", "cron"}
 
 
 def leaves(group: click.Group, path: tuple[str, ...] = ()) -> dict[tuple[str, ...], click.Command]:
