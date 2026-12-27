@@ -195,7 +195,7 @@ def test_moved_project_is_reregistered_once(sandbox):
     sandbox.cl9("doctor", new, "--fix")
     hooks = json.loads((new / ".claude/settings.local.json").read_text())["hooks"]
     for ev in ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "Notification", "SessionEnd"):
-        assert [e["hooks"][0]["command"] for e in hooks[ev]] == [f'sh "{new.resolve()}/.cl9/hooks/status.sh"']
+        assert [e["hooks"][0]["command"] for e in hooks[ev]] == [f'exec sh "{new.resolve()}/.cl9/hooks/status.sh"']
     toml = new / ".cl9/project.toml"
     toml.write_text(toml.read_text().replace('session = ""', 'session = "S2"'))
     p = start("--resume", "S2", cwd=new, env=sandbox.env)
@@ -211,7 +211,7 @@ def test_a_turn_that_breaks_off_ends_idle_and_a_compaction_changes_nothing(sandb
     """With cl9's own hook: what the fake can send."""
     p = sandbox.project("p")
     f = p / ".cl9/project.toml"
-    f.write_text(f.read_text().replace('session = ""', 'session = "I1"').replace("resume = []", 'resume = ["claude", "--resume", "I1"]'))
+    f.write_text(f.read_text().replace('session = ""', 'session = "I1"'))
     record = p / ".cl9/master.pid"
     proc = subprocess.Popen([sandbox.env["CL9_CLAUDE"], "--resume", "I1"], cwd=p, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             text=True, env={**sandbox.env, "FAKE_CLAUDE_END": end, "FAKE_CLAUDE_COMPACT": "1",

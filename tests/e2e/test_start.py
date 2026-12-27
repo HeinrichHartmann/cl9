@@ -71,7 +71,7 @@ def test_fresh_start_records_the_session_once(sandbox, tmux):
     sandbox.cl9("start", cwd=p, env={"HC_TERMINAL_ID": "outer-terminal"})  # launched from a Herdr terminal
     toml = (p / ".cl9/project.toml").read_text()
     sid = re.search(r'^session = "([0-9a-f-]{36})"', toml, re.MULTILINE).group(1)
-    assert f'"--resume", "{sid}"' in toml
+    assert "resume = " not in toml and 'profile = "claude"' in toml
     rec = wait_for(lambda: read_pid_file(p))
     assert rec["session"] == sid and rec["terminal"].startswith("tmux:%")
     assert json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["master"]["session"] == sid
@@ -83,6 +83,31 @@ def test_fresh_start_records_the_session_once(sandbox, tmux):
     r = sandbox.cl9("start", cwd=p)  # running: nothing starts, the terminal is named
     assert "already running" in r.stdout and rec["terminal"] in r.stdout
     assert (p / ".cl9/project.toml").read_text() == toml and len(tmux.panes()) == 1
+
+
+def test_the_profile_counts_on_the_first_start_and_on_resume(sandbox, tmux):
+    p = make(sandbox, "p")
+    f = p / ".cl9/project.toml"
+    args = lambda: [ln for ln in sandbox.run(["ps", "-Aww", "-o", "args="]).stdout.splitlines()
+                    if (m := re.search(r'^session = "(.+)"', f.read_text(), re.MULTILINE)) and m.group(1) in ln and "fake-claude" in ln]
+    f.write_text(f.read_text().replace('profile = "claude"', 'profile = "gone"'))
+    before = f.read_bytes()
+    r = sandbox.cl9("start", cwd=p, check=False)
+    assert r.returncode == 1 and "unknown harness profile 'gone'" in r.stderr
+    assert f.read_bytes() == before and not sessions(tmux)
+    assert json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["profile"] is None
+    f.write_text(f.read_text().replace('profile = "gone"', 'profile = "claude-yolo"'))
+    sandbox.cl9("start", cwd=p)
+    line = wait_for(args)[0]
+    assert "--session-id" in line and line.endswith("--dangerously-skip-permissions")
+    wait_for(lambda: read_pid_file(p))
+    tmux.kill()
+    wait_for(lambda: not args())
+    info = json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)
+    assert info["profile"] == {"name": "claude-yolo", "from": "cl9"} and "--dangerously-skip-permissions" in info["screen"]["launch"]
+    sandbox.cl9("start", cwd=p)
+    line = wait_for(args)[0]
+    assert "--resume" in line and line.endswith("--dangerously-skip-permissions")
 
 
 def test_trust_prompt_left_alone(sandbox, tmux):

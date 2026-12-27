@@ -21,6 +21,7 @@ from . import (
     listen,
     lists,
     msgs,
+    profiles,
     projects,
     schedule,
     sending,
@@ -30,7 +31,6 @@ from .broadcast import broadcast, command, group, here
 from .doctor import COLORS
 from .manifest import (
     DECLARED,
-    HARNESSES,
     MANIFEST,
     SCREEN_MANAGERS,
     STANDARD,
@@ -40,7 +40,6 @@ from .manifest import (
     TYPES,
     Main,
     Manifest,
-    default_resume,
 )
 from .parts import PartError, ScreenError
 from .project import Project
@@ -77,17 +76,23 @@ def info(project: Project, as_json: bool) -> None:
     m, rec = project.spec, project.agent.status()
     sid = m.main.session
     state = rec.state if rec else "stopped" if sid else None
+    try:
+        profile = profiles.of(m)
+        launch = project.agent.command()
+    except profiles.ProfileError:  # `doctor` says what is wrong
+        profile, launch = None, None
     if as_json:
         click.echo(json.dumps({"id": m.id, "name": m.name, "type": m.type, "labels": m.selector_labels(),
                                "standard": m.standard, "path": str(project.path),
                                "screen": {"manager": m.screen_manager, "space": m.screen_space,
                                           "editor": m.screen_editor, "wrap": m.screen_wrap,
-                                          "launch": project.agent.command()},
+                                          "launch": launch},
+                               "profile": {"name": profile.name, "from": profile.source} if profile else None,
                                "master": {"session": sid or None, "state": state, "since": rec.since if rec else None,
                                           "pid": rec.pid if rec else None, "terminal": rec.terminal if rec else None}}))
         return
     labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
-    click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  master {state or '-'}  {project.path}")
+    click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  profile {profile.name if profile else '?'}  master {state or '-'}  {project.path}")
 
 
 def _set_status(project: Project, value: str) -> None:
@@ -122,7 +127,7 @@ def start(project: Project) -> None:
         return
     try:
         project.agent.start()
-    except ScreenError as e:
+    except (ScreenError, profiles.ProfileError) as e:
         raise click.ClickException(str(e)) from None
     click.echo(f"{m.name}: started in {m.screen_manager}")
 
@@ -259,9 +264,9 @@ def list_(removed: bool, as_json: bool) -> None:
 @click.option("-n", "--name", help="Project name (default: folder name)")
 @click.option("-t", "--type", "ptype", type=click.Choice(TYPES), required=True, help="Project type")
 @click.option("--parent", default="", help="Advisory parent project")
-@click.option("--harness", type=click.Choice(HARNESSES), default="claude", show_default=True)
-@click.option("--session", default="", help="Main session id (resume command is derived)")
-@click.option("--resume-args", default="", help="Extra args for the resume command, e.g. '--model Sonnet'")
+@click.option("--profile", default="claude", show_default=True, help="Harness profile: how to run the agent. cl9 has claude, "
+              "claude-yolo (no approval prompts) and opencode; ~/.cl9/harness.toml can define more")
+@click.option("--session", default="", help="Id of an existing conversation to resume")
 @click.option("--tasks", type=click.Choice(TASK_PROVIDERS), help="Default: github with --storage github, else beads. "
               "todoist, linear: a project of the same name there, created with `td` or `linear`")
 @click.option("--storage", type=click.Choice(STORAGE_PROVIDERS), default="git", show_default=True,
@@ -269,18 +274,23 @@ def list_(removed: bool, as_json: bool) -> None:
 @click.option("--screen-manager", type=click.Choice(SCREEN_MANAGERS), default="herdr", show_default=True)
 @click.option("--editor", default="", help="Command line for the editor pane (empty = no editor pane)")
 @click.option("--dry-run", is_flag=True, help="Show what is missing, write nothing")
-def init(path: Path, name: str | None, ptype: str, parent: str, harness: str, session: str,
-         resume_args: str, tasks: str | None, storage: str, screen_manager: str, editor: str, dry_run: bool) -> None:
+def init(path: Path, name: str | None, ptype: str, parent: str, profile: str, session: str,
+         tasks: str | None, storage: str, screen_manager: str, editor: str, dry_run: bool) -> None:
     """Make PATH a cl9 project: create what is missing and register it. Refuses on a cl9 project."""
     if not path.is_dir():
         raise click.UsageError(f"{path} is not a directory")
     root = path.resolve()
     if (root / MANIFEST).exists():
         raise click.ClickException(f"{root} is already a cl9 project; use `cl9 doctor --fix`")
-    project = Project(root, Manifest(
+    spec = Manifest(
         name=name or path.name, type=ptype, parent=parent, uuid=str(uuid.uuid4()),
-        main=Main(harness=harness, session=session, resume=default_resume(harness, session, resume_args)),
-        screen_manager=screen_manager, screen_editor=editor, tasks_provider=tasks or TASKS_WITH.get(storage, "beads"), storage=storage, **DECLARED.get(storage, {})))
+        main=Main(profile=profile, session=session),
+        screen_manager=screen_manager, screen_editor=editor, tasks_provider=tasks or TASKS_WITH.get(storage, "beads"), storage=storage, **DECLARED.get(storage, {}))
+    try:
+        profiles.of(spec)
+    except profiles.ProfileError as e:
+        raise click.ClickException(str(e)) from None
+    project = Project(root, spec)
     click.echo(str(root))
     if not dry_run and not doctor.fixed(project):
         sys.exit(1)

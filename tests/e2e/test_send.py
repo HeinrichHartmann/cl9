@@ -77,7 +77,7 @@ def test_master_started_by_hand_is_found(sandbox, tmux):
     """A master cl9 did not start (any pane, here a private-tmux one) is found by start and send."""
     p = make(sandbox, "p")
     f = p / ".cl9/project.toml"
-    f.write_text(f.read_text().replace('session = ""', 'session = "H1"').replace("resume = []", 'resume = ["claude", "--resume", "H1"]'))
+    f.write_text(f.read_text().replace('session = ""', 'session = "H1"'))
     pane = tmux.start("by-hand", f"cd {p} && exec {sandbox.env['CL9_CLAUDE']} --resume H1")
     rec = wait_for(lambda: pid_record(p))
     assert rec["session"] == "H1" and rec["terminal"] == f"tmux:{pane}"
@@ -99,7 +99,7 @@ def test_duplicate_keeps_first_stale_is_taken_over_other_session_ignored(sandbox
 
     p = make(sandbox, "p")
     f = p / ".cl9/project.toml"
-    f.write_text(f.read_text().replace('session = ""', 'session = "D1"').replace("resume = []", 'resume = ["claude", "--resume", "D1"]'))
+    f.write_text(f.read_text().replace('session = ""', 'session = "D1"'))
     procs = []
     try:
         other = fake("T1", p)  # another session in the project: writes nothing
@@ -137,7 +137,7 @@ def test_ended_or_reused_pid_is_not_running(sandbox, tmux):
     import subprocess
     p = make(sandbox, "p")
     f = p / ".cl9/project.toml"
-    f.write_text(f.read_text().replace('session = ""', 'session = "E1"').replace("resume = []", 'resume = ["claude", "--resume", "E1"]'))
+    f.write_text(f.read_text().replace('session = ""', 'session = "E1"'))
     proc = subprocess.Popen([sandbox.env["CL9_CLAUDE"], "--resume", "E1"], cwd=p, env=sandbox.env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:

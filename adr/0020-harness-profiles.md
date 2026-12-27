@@ -1,7 +1,7 @@
 # ADR 0020: Harness profiles
 
 **Date**: 2026-12-27
-**Status**: Accepted; not built
+**Status**: Accepted; built 2026-12-27, except `claude-nono-yolo`
 **Changes**: ADR 0015 (its field `args` becomes part of a profile), 0001 (`harness` and `sandbox` in the manifest)
 **Related**: ADR 0006 (status hook), 0016 (providers)
 
@@ -36,8 +36,8 @@ profile = "claude-yolo"
 session = "…"
 ```
 cl9 builds the command from profile and session, for a fresh start and for every resume. The resume needs the
-arguments too: Claude Code otherwise restores the mode the session was in. `cl9 info` shows the command and where
-the profile comes from. A changed profile applies at the next start; a running session is left alone.
+arguments too: Claude Code otherwise restores the mode the session was in. `cl9 info` names the profile, with
+`--json` also the command and where the profile comes from. A changed profile applies at the next start; a running session is left alone.
 
 ### 3. Three places define profiles, in the same format
 | Place | For |
@@ -46,7 +46,8 @@ the profile comes from. A changed profile applies at the next start; a running s
 | the host: `~/.cl9/harness.toml` | what this machine's projects share |
 | cl9 itself | `claude`, `opencode`, `claude-yolo`; `claude-nono-yolo` once it is tested |
 
-Between project and host, the project's definition wins as a whole; nothing is merged. Names cl9 ships are taken (section 4). An unknown name is an error:
+Between project and host, the project's definition wins as a whole; nothing is merged. Names cl9 ships are taken
+(section 4). An unknown name is an error:
 `start` refuses and `doctor` reports it. There is no fallback, because it could run an agent with more rights than
 was asked for.
 
@@ -88,4 +89,3 @@ project; doing so is an error. A profile of one's own gets a name of its own.
 ## Open
 - `claude-nono-yolo` is a sketch. To be tested: the status hook, `gh`, git over SSH and `cl9 send` inside nono, on
   macOS and Linux. The status hook has a known bug there (cl9-unc).
-- On Linux a running session is not recognised at all (cl9-5ho); needed for the remote host whatever the profile.

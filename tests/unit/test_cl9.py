@@ -92,9 +92,77 @@ def test_init_keeps_existing_and_refuses_twice(repo):
     assert len(index.load().projects) == 1
 
 
-def test_init_session_resume(repo):
-    init(repo, session="abc", resume_args="--model Sonnet")
-    assert Manifest.load(repo).main.resume == ["claude", "--resume", "abc", "--model", "Sonnet"]
+def test_init_declares_a_profile(repo, isolated):
+    r = CliRunner().invoke(main, ["init", str(repo), "-t", "research", "--profile", "nope"])
+    assert r.exit_code == 1 and "unknown harness profile 'nope'" in r.output and "claude-yolo" in r.output
+    assert not (repo / ".cl9").exists()
+    init(repo, session="abc", profile="claude-yolo")
+    text = (repo / ".cl9/project.toml").read_text()
+    assert 'profile = "claude-yolo"' in text and "harness = " not in text and "resume = " not in text
+    assert Project.load(repo).agent.command()[1:] == ["--resume", "abc", "--dangerously-skip-permissions"]
+
+
+def test_init_takes_plain_claude_unasked(repo):
+    init(repo)
+    assert Manifest.load(repo).main.profile == "claude"
+
+
+def test_profiles_of_host_and_project(tmp_path, monkeypatch):
+    monkeypatch.setenv("CL9_HOME", str(tmp_path / "h"))
+    monkeypatch.setenv("CL9_CLAUDE", "/x/claude")
+    (tmp_path / "h").mkdir()
+    host = tmp_path / "h/harness.toml"
+    host.write_text('[profiles.boxed]\nharness = "claude"\nargs = ["--model", "sonnet"]\nwrap = ["nono", "run", "--"]\n'
+                    '[profiles.other]\nharness = "claude"\n')
+    m = Manifest(name="d", type="research", main=Main(profile="boxed", session="S"), screen_wrap=["caffeinate"])
+    command = lambda: Project(tmp_path, m).agent.command()
+    assert command() == ["caffeinate", "nono", "run", "--", "/x/claude", "--resume", "S", "--model", "sonnet"]
+    m.main.session = ""
+    assert command() == ["caffeinate", "nono", "run", "--", "/x/claude", "--model", "sonnet"]
+    # the project's own definition wins as a whole, and survives a save
+    m.profiles = {"boxed": {"harness": "claude", "args": ['a "b"']}}
+    (tmp_path / "p/.cl9").mkdir(parents=True)
+    m.save(tmp_path / "p")
+    m = Manifest.load(tmp_path / "p")
+    assert m.profiles == {"boxed": {"harness": "claude", "args": ['a "b"']}} and command() == ["caffeinate", "/x/claude", 'a "b"']
+    m.main.profile, m.main.session = "opencode", "S"
+    assert command() == ["caffeinate", "opencode", "--session", "S"]
+
+
+def test_wrong_profiles_are_errors_and_never_a_fallback(tmp_path, monkeypatch):
+    from cl9 import global_doctor, profiles
+    monkeypatch.setenv("CL9_HOME", str(tmp_path / "h"))
+    (tmp_path / "h").mkdir()
+    host = tmp_path / "h/harness.toml"
+    host.write_text('[profiles.claude]\nharness = "claude"\nargs = ["--dangerously-skip-permissions"]\n[profiles.bad]\nharness = "vim"\n')
+    m = Manifest(name="d", type="research", main=Main(profile="claude", session="S"))
+    assert Project(tmp_path, m).agent.command()[1:] == ["--resume", "S"]  # a host cannot change what `claude` means
+    assert not profiles.problems(m)
+    found = "\n".join(global_doctor.check()[1])
+    assert "'claude' (host) is one of cl9's own" in found and "'bad' (host): `harness` must be one of" in found
+    m.profiles = {"claude-yolo": {"harness": "claude"}, "x": {"harness": "claude", "arg": []}, "y": {"harness": "claude", "args": "--model"}}
+    found = "\n".join(profiles.problems(m))
+    assert "'claude-yolo' (project) is one of cl9's own" in found and "unknown key: arg" in found and "`args` must be an array" in found
+    m.profiles = {}
+    for name, why in (("bad", "must be one of"), ("gone", "unknown harness profile 'gone'")):
+        m.main.profile = name
+        assert why in "\n".join(profiles.problems(m))
+        with pytest.raises(profiles.ProfileError, match=why):
+            Project(tmp_path, m).agent.command()
+    host.write_text('default = "claude-yolo"\n')
+    assert "unknown key: default" in "\n".join(profiles.problems(m)) and profiles.host_problems()
+
+
+def test_a_manifest_without_profile_stays_as_it_was(tmp_path, monkeypatch):
+    monkeypatch.setenv("CL9_CLAUDE", "/x/claude")
+    by_hand = ["claude", "--resume", "S", "--dangerously-skip-permissions"]
+    m = Manifest(name="d", type="research", main=Main(session="S", resume=by_hand))
+    assert Project(tmp_path, m).agent.command() == ["/x/claude", *by_hand[1:]]
+    assert 'resume = ["claude", "--resume", "S", "--dangerously-skip-permissions"]' in m.to_toml()
+    m.main.resume = []
+    assert Project(tmp_path, m).agent.command() == ["/x/claude", "--resume", "S"]
+    m.main.resume, m.main.profile = by_hand, "claude"
+    assert Project(tmp_path, m).agent.command() == ["/x/claude", "--resume", "S"]
 
 
 def test_init_makes_an_existing_claude_md_the_brief(repo):

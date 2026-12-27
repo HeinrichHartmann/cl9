@@ -10,8 +10,8 @@ import uuid
 from importlib import resources
 from pathlib import Path
 
-from .. import env
-from ..manifest import MANIFEST, default_resume
+from .. import env, profiles
+from ..manifest import MANIFEST
 from ..parts import Agent, Difference, PartError, Running
 from .process import Timeout, capture
 
@@ -43,7 +43,7 @@ def command(root: Path) -> str:
     if bad := [c for c in '"$`\\' if c in str(root)]:
         raise SettingsError(f"project path {root} contains {bad[0]!r}, which cannot be quoted safely in a hook "
                             "command; move the project to a path without \" $ ` \\")
-    return f'sh "{root / SCRIPT}"'
+    return f'exec sh "{root / SCRIPT}"'  # exec: the script's parent is then Claude itself, not the shell it runs hooks in
 
 
 def _load(root: Path) -> dict:
@@ -169,11 +169,21 @@ class ClaudeCode(Agent):
 
     def command(self) -> list[str]:
         main = self.project.spec.main
-        return self._line(main.resume if main.session else [main.harness])
+        if main.session and main.resume and not main.profile:  # from before there were profiles: as it was edited by hand
+            return self._line(env.claude_cmd(main.resume))
+        return self._line(self._harness(self._resume(main.session) if main.session else []))
+
+    def _resume(self, session: str) -> list[str]:
+        return ["--resume", session]
+
+    def _harness(self, conversation: list[str]) -> list[str]:
+        """The profile's command line for this conversation (CL9_CLAUDE applied); ProfileError without a usable profile."""
+        profile = profiles.of(self.project.spec)
+        return [*profile.wrap, *env.claude_cmd([profile.harness, *conversation, *profile.args])]
 
     def _line(self, harness: list[str]) -> list[str]:
-        """The wrap, then the project environment, then the harness (CL9_CLAUDE applied; the manifest keeps `claude`)."""
-        return [*self.project.spec.screen_wrap, *self.project.environment.argv(env.claude_cmd(harness))]
+        """The screen's wrap, then the project environment, then the harness."""
+        return [*self.project.spec.screen_wrap, *self.project.environment.argv(harness)]
 
     def start(self) -> None:
         """A fresh conversation gets its id here, recorded before the launch: the hook knows the agent by it."""
@@ -181,11 +191,11 @@ class ClaudeCode(Agent):
         if main.session:
             return self._launch(self.command())
         mf, sid = p.path / MANIFEST, str(uuid.uuid4())
-        original = mf.read_bytes()
-        main.session, main.resume = sid, default_resume(main.harness, sid)
+        command, original = self._line(self._harness(["--session-id", sid])), mf.read_bytes()
+        main.session, main.resume = sid, []
         p.save()
         try:
-            self._launch(self._line(["claude", "--session-id", sid]))
+            self._launch(command)
         except Exception:  # the launch failed: forget the id, the next start is a fresh start again
             mf.write_bytes(original)
             raise

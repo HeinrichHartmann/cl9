@@ -30,7 +30,7 @@ settings=".claude/settings.local.json"
 
 fire() {
   [ -f "$settings" ] || return 0
-  # The hook is a direct child of this process (its $PPID is our pid, as with the real Claude). Its
+  # The hook is a direct child of this process (its `exec` replaces the shell we run it in, so its $PPID is our pid, as with the real Claude). Its
   # stdout reaches ours (a SessionStart line goes into the agent's context); its stderr is dropped.
   cmds=$(sed -n "/\"$1\"/,/\]/s/.*\"command\" *: *\"\(.*\)\".*/\1/p" "$settings" | sed 's/\\\(.\)/\1/g')
   [ -n "$cmds" ] || return 0
@@ -39,7 +39,7 @@ fire() {
 '
   for cmd in $cmds; do
     IFS=$old_ifs
-    printf '{"session_id":"%s","hook_event_name":"%s","cwd":"%s"%s}\n' "$session" "$1" "$PWD" "${2:+,$2}" | sh -c "exec $cmd" 2>/dev/null
+    printf '{"session_id":"%s","hook_event_name":"%s","cwd":"%s"%s}\n' "$session" "$1" "$PWD" "${2:+,$2}" | sh -c "$cmd" 2>/dev/null
   done
   IFS=$old_ifs
   return 0
