@@ -47,8 +47,7 @@ space = "…"           # the Herdr space (tmux: the session)
 [tasks]
 project = "…"         # the Todoist project
 ```
-- `resume` goes away: the command is built from harness, session and a new spec field `args`
-  (e.g. `["--model", "Sonnet"]`).
+- `resume` goes away: the command is built from the harness profile (ADR 0020) and the session.
 - What a tool already records is not copied: the GitHub repository is git's `origin`.
 - cl9 stops rewriting `project.toml`, except for migrations and commands that change the spec.
 
