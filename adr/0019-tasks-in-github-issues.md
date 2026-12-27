@@ -1,7 +1,7 @@
 # ADR 0019: Tasks are GitHub issues; beads is an agent's working memory
 
 **Date**: 2026-12-27
-**Status**: Accepted; not built yet
+**Status**: Accepted; built 2026-12-27, except the script that moves tasks from beads
 **Changes**: ADR 0002 (beads is no longer the default)
 **Related**: ADR 0010 (development flow), 0013 (storage), 0014 (Todoist), 0016 (providers), 0017 (Linear)
 

@@ -1,7 +1,7 @@
 # ADR 0002: Tasks are beads, set up without its agent integration
 
 **Date**: 2026-12-24
-**Status**: Accepted; built, 2026-12-24. Default changed by ADR 0019 (not built yet)
+**Status**: Accepted; built, 2026-12-24. Default changed by ADR 0019
 **Design**: docs/design.md §4
 
 ## Context
