@@ -1,7 +1,7 @@
 # ADR 0017: A project's tasks can live in Linear
 
 **Date**: 2026-12-27
-**Status**: Proposed; built. Tried with the real `linear` 4.3.1 against a local server, not yet against a real workspace
+**Status**: Accepted; built 2026-12-27. Tried with the real `linear` 4.3.1 against a local server, not yet against a real workspace
 **Related**: ADR 0002 (beads), 0014 (Todoist), 0016 (providers)
 
 ## Context
