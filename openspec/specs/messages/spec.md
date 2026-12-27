@@ -61,8 +61,13 @@ unless `--keep-going`.
 ### Requirement: msg reply writes the reply file
 `cl9 msg reply <id> [-f FILE] [--status done|partial|declined]` SHALL write
 `.cl9/msgs/<id>.reply.md` with a YAML header (`project`, `msg`, `date`, `status`, default `done`)
-and the body from FILE or stdin, atomically, replacing an earlier reply. It SHALL refuse when
+and the body from FILE or stdin, atomically. A further reply SHALL be added below the earlier ones, after a
+line `--- <date> <status> ---`; the header's `date` and `status` are those of the latest. It SHALL refuse when
 `<id>.sent` does not exist.
+
+#### Scenario: Second reply
+- **WHEN** a message is answered with "started" as `partial` and later with "finished" as `done`
+- **THEN** `cl9 msg show <id>` prints both texts in that order and reports `done`
 
 #### Scenario: Unknown id
 - **WHEN** `cl9 msg reply nope` runs and there is no `nope.sent`
