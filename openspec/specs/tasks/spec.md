@@ -48,3 +48,40 @@ seconds while a browser is connected. It SHALL serve comments only for tasks of 
 #### Scenario: Todoist unreachable
 - **WHEN** a `td` call fails
 - **THEN** the last good list stays, or the reason is shown when there is none
+
+### Requirement: Tasks can live in a Linear project
+With provider `linear` and no project id recorded, `cl9 init` and `cl9 doctor --fix` SHALL create a Linear
+project with the cl9 project's name and record its id as `[tasks] project`. When a project with that name
+exists, or the workspace has several teams and none is configured for the `linear` CLI, cl9 SHALL create and
+record nothing and SHALL report what to set. cl9 MUST NOT change or delete existing projects or tasks.
+
+#### Scenario: One team
+- **WHEN** `cl9 init --tasks linear` runs and the workspace has one team
+- **THEN** the Linear project exists in that team, and its id is in the manifest and in `.cl9/AGENTS.md`
+
+#### Scenario: Several teams
+- **WHEN** the workspace has several teams, and `cl9 doctor --fix` runs before and after `team_id` is set in `.linear.toml`
+- **THEN** the first run creates nothing and names the setting; the second creates the project in that team
+
+### Requirement: Linear through the linear CLI only
+cl9 SHALL use the `linear` CLI (`$CL9_LINEAR` when set) with its login, in the project's folder and environment,
+and store no key. `cl9 doctor` SHALL report a missing `linear`, a missing project id, and a project that is in
+the trash or cannot be read.
+
+#### Scenario: Not logged in
+- **WHEN** `linear` has no login and `cl9 doctor --fix` runs
+- **THEN** nothing is created there, the other repairs run, and the reason is in what is left
+
+### Requirement: Linear tasks in the UI
+The UI SHALL show the project's open tasks and those closed in the last 90 days: started ones as in progress,
+open ones with an open blocker as blocked. It SHALL follow changes within 30 seconds while a browser is
+connected, read all tasks again only when one has changed or 5 minutes have passed, and serve comments only
+for tasks of that project.
+
+#### Scenario: Blocker closed
+- **WHEN** the only blocker of an open task is completed in Linear
+- **THEN** the task is no longer in the blocked column
+
+#### Scenario: Linear unreachable
+- **WHEN** a `linear` call fails
+- **THEN** the last good list stays, or the reason is shown when there is none

@@ -37,6 +37,11 @@ def td() -> str:
     return os.environ.get("CL9_TD") or "td"
 
 
+def linear() -> str:
+    """The Linear CLI (CL9_LINEAR, default linear)."""
+    return os.environ.get("CL9_LINEAR") or "linear"
+
+
 def hc() -> str:
     """Herdr CLI (CL9_HC, default hc)."""
     return os.environ.get("CL9_HC") or "hc"

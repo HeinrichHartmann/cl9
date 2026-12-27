@@ -41,6 +41,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_HC", "/nonexistent/hc")
     monkeypatch.setenv("CL9_GH", "/nonexistent/gh")
     monkeypatch.setenv("CL9_TD", "/nonexistent/td")
+    monkeypatch.setenv("CL9_LINEAR", "/nonexistent/linear")
     monkeypatch.setattr(beads, "init", lambda root, vars: (root / ".beads").mkdir())
     monkeypatch.setattr(beads, "available", lambda vars: True)
 

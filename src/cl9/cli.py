@@ -196,7 +196,7 @@ def msg_show(project: Project, msg_id: str, as_json: bool) -> None:
 
 
 _json = click.option("--json", "as_json", is_flag=True, help="Print a JSON array")
-command(group(BOTH, "task", "This project's tasks, in beads or Todoist."), "list", changes=False)(
+command(group(BOTH, "task", "This project's tasks, in beads, Todoist or Linear."), "list", changes=False)(
     click.option("--all", "closed", is_flag=True, help="Also closed tasks")(_json(lists.tasks)))
 command(group(BOTH, "wiki", "This project's knowledge, in wiki/."), "list", changes=False)(_json(lists.pages))
 command(group(BOTH, "presentation", "This project's presentations, in slides/."), "list", changes=False)(_json(lists.presentations))
@@ -221,7 +221,7 @@ def list_(removed: bool, as_json: bool) -> None:
 @click.option("--session", default="", help="Main session id (resume command is derived)")
 @click.option("--resume-args", default="", help="Extra args for the resume command, e.g. '--model Sonnet'")
 @click.option("--tasks", type=click.Choice(TASK_PROVIDERS), default="beads", show_default=True,
-              help="todoist: a Todoist project of the same name, created with `td`")
+              help="todoist, linear: a project of the same name there, created with `td` or `linear`")
 @click.option("--storage", type=click.Choice(STORAGE_PROVIDERS), default="git", show_default=True,
               help="github: git, plus a private GitHub repo as origin, created if there is none")
 @click.option("--screen-manager", type=click.Choice(SCREEN_MANAGERS), default="herdr", show_default=True)

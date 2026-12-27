@@ -1,6 +1,6 @@
 """`cl9 doctor` tells and changes nothing; `--fix` changes, and a second time there is nothing left to change (ADR 0016).
 
-Compared is the whole sandbox: the projects, their repositories, cl9's index, and what GitHub and Todoist know."""
+Compared is the whole sandbox: the projects, their repositories, cl9's index, and what GitHub, Todoist and Linear know."""
 
 import hashlib
 import json
@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-READS = {"gh": ("api repos/", "api user", "auth status"), "td": ("project list", "project view", "task list", "completed list", "comment list", "auth status")}
+READS = {"gh": ("api repos/", "api user", "auth status"), "td": ("project list", "project view", "task list", "completed list", "comment list", "auth status"),
+         "linear": ("api query", "team id")}
 
 
 def state(sandbox) -> dict[str, str]:
@@ -26,7 +27,7 @@ def state(sandbox) -> dict[str, str]:
                 out[str(p)] = f"-> {os.readlink(p)}"
             elif p.is_dir():
                 out[str(p)] = "folder"
-            elif not (name == "index" and here.name == ".git") and not (name == "calls" and here in (sandbox.github, sandbox.todoist)):
+            elif not (name == "index" and here.name == ".git") and not (name == "calls" and here in (sandbox.github, sandbox.todoist, sandbox.linear)):
                 out[str(p)] = f"{p.stat().st_mode:o} {hashlib.sha256(p.read_bytes()).hexdigest()}"
     return out
 
@@ -36,7 +37,7 @@ def changed(before: dict, after: dict) -> list[str]:
 
 
 def calls(sandbox) -> list[tuple[str, str]]:
-    logs = {"gh": sandbox.github / "calls", "td": sandbox.todoist / "calls"}
+    logs = {"gh": sandbox.github / "calls", "td": sandbox.todoist / "calls", "linear": sandbox.linear / "calls"}
     return [(tool, line) for tool, f in logs.items() if f.exists() for line in f.read_text().splitlines()]
 
 
@@ -81,13 +82,23 @@ def unlinked(sandbox) -> Path:
     return p
 
 
+def unlinked_at_linear(sandbox) -> Path:
+    """The same in Linear, with more than one team and one of them chosen."""
+    p = sandbox.project("unlinked-at-linear")
+    edit(p, 'provider = "none"', 'provider = "linear"')
+    sandbox.linear.mkdir(exist_ok=True)
+    (sandbox.linear / "state.json").write_text(json.dumps({"projects": [{"slugId": "own1", "name": "Health", "trashed": None}],
+                                                           "teams": [{"id": "T1", "key": "ENG"}, {"id": "T2", "key": "OPS"}], "team": "OPS"}))
+    return p
+
+
 def moved(sandbox) -> Path:
     """The index still has the old place."""
     p = sandbox.project("moved")
     return p.rename(p.with_name("moved-here"))
 
 
-@pytest.mark.parametrize("make", [bare, drifted, unlinked, moved])
+@pytest.mark.parametrize("make", [bare, drifted, unlinked, unlinked_at_linear, moved])
 def test_doctor_changes_nothing_and_fix_is_done_after_once(sandbox, make):
     p = make(sandbox)
     before, seen = state(sandbox), len(calls(sandbox))

@@ -34,6 +34,7 @@ from .providers.direnv import Direnv
 from .providers.git import Fs, Git
 from .providers.github import GitHub
 from .providers.herdr import Herdr
+from .providers.linear import Linear
 from .providers.none import NoScreen, NoTasks
 from .providers.opencode import OpenCode
 from .providers.slides import SlidesFolder
@@ -44,7 +45,7 @@ from .providers.wiki import WikiFolder
 # As the spec names them. Any other name is a difference (`Manifest.problems`), and until it is corrected cl9 does the least:
 # nothing, or for a harness to start it by its name.
 STORAGE: dict[str, type[Storage]] = {"github": GitHub, "git": Git, "none": Fs}
-TASKS: dict[str, type[Tasks]] = {"beads": Beads, "todoist": Todoist, "none": NoTasks}
+TASKS: dict[str, type[Tasks]] = {"beads": Beads, "todoist": Todoist, "linear": Linear, "none": NoTasks}
 SCREENS: dict[str, type[Screen]] = {"herdr": Herdr, "tmux": Tmux, "none": NoScreen}
 AGENTS: dict[str, type[Agent]] = {"claude": ClaudeCode, "opencode": OpenCode}
 IGNORED = (".cl9/", ".claude/settings.local.json")  # all cl9 state, and the machine-local hook registration

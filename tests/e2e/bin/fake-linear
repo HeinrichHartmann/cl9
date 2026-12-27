@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Fake linear for the e2e harness (selected via CL9_LINEAR); no test reaches Linear. The workspace is $FAKE_LINEAR_DIR/state.json:
+{projects: [...], teams: [...], team: the configured key, issues: [...], comments: {issue: [...]}}. Only what cl9 uses, and it
+answers a query by its first field: whether the queries are valid GraphQL is not checked here."""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+DIR = Path(os.environ["FAKE_LINEAR_DIR"])
+DIR.mkdir(exist_ok=True)
+STATE = DIR / "state.json"
+a = sys.argv[1:]
+s = {"projects": [], "teams": [{"id": "T1", "key": "ENG"}], "team": "", "issues": [], "comments": {},
+     **(json.loads(STATE.read_text()) if STATE.exists() else {})}
+with (DIR / "calls").open("a") as f:
+    f.write(" ".join(" ".join(a[:2]).split()) + "\n")
+
+
+def data(d):
+    print(json.dumps({"data": d}))
+
+
+def missing(what):
+    print(json.dumps({"errors": [{"message": f"Entity not found: {what}", "extensions": {"userPresentableMessage": f"Could not find {what}."}}]}))
+    sys.exit(1)
+
+
+if s.get("login") is False:
+    sys.exit("error: Not logged in\n  hint: Run `linear auth login`")
+if a == ["team", "id"]:
+    print(s["team"]) if s["team"] else sys.exit("error: No default team configured")
+elif a[:1] == ["api"] and a[2] == "--variables-json":
+    v, field, pages = json.loads(a[3]), re.search(r"\{\s*(\w+)", a[1]).group(1), "--paginate" in a
+    if field == "project":
+        data({"project": next((p for p in s["projects"] if p["slugId"] == v["id"]), None) or missing("Project")})
+    elif field == "projects":
+        data({"projects": {"nodes": [p for p in s["projects"] if p["name"].casefold() == v["name"].casefold()][:1]}})
+    elif field == "teams":
+        data({"teams": {"nodes": s["teams"]}})
+    elif field == "projectCreate":
+        p = {"slugId": f"abc{len(s['projects']) + 1}", "name": v["name"], "team": v["team"], "trashed": None}
+        STATE.write_text(json.dumps({**s, "projects": [*s["projects"], p]}))
+        data({"projectCreate": {"project": p}})
+    elif field == "issues" and pages:
+        print(json.dumps([i for i in s["issues"] if i["project"] == v["project"]]))
+    elif field == "issue" and pages:
+        print(json.dumps(s["comments"].get(v["id"], [])))
+    else:
+        sys.exit(f"fake-linear: unsupported: {a}")
+else:
+    sys.exit(f"fake-linear: unsupported: {a}")
