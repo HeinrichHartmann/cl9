@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from .. import env, port
+from .. import env, listen
 from ..parts import PartError
 from .process import capture
 
@@ -42,14 +42,18 @@ def loaded() -> bool:
     return _launchctl("print", _service())[0] == 0
 
 
-def _agent(cl9: str, host: str, at: int) -> dict:
-    """Through the user's login shell: launchd's own environment does not find `hc`, `bd`, `td`."""
-    log = str(env.home().resolve() / "daemon.log")
-    out = {"Label": LABEL, "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 60, "StandardOutPath": log, "StandardErrorPath": log,
-           "ProgramArguments": [os.environ.get("SHELL") or "/bin/zsh", "-lc",
-                                "exec " + shlex.join([cl9, "daemon", "run", "--host", host, "--port", str(at)])]}
-    if os.environ.get("CL9_HOME"):
-        out["EnvironmentVariables"] = {"CL9_HOME": str(env.home().resolve())}
+OPEN_FILES = 4096  # launchd's 256 are few for a server: each client is one
+
+
+def _agent(cl9: str, log: Path) -> dict:
+    """Through the user's login shell: launchd's own environment does not find `hc`, `bd`, `td`. The shell also opens the
+    log: launchd would not start the job when somebody has cleaned the cache folder."""
+    line = f"mkdir -p {shlex.quote(str(log.parent))}; exec {shlex.join([cl9, 'daemon', 'run'])} >> {shlex.quote(str(log))} 2>&1"
+    out = {"Label": LABEL, "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 60,
+           "SoftResourceLimits": {"NumberOfFiles": OPEN_FILES},
+           "ProgramArguments": [os.environ.get("SHELL") or "/bin/zsh", "-lc", line]}
+    if kept := {k: str(Path(v).resolve()) for k in ("CL9_HOME", "XDG_CACHE_HOME") if (v := os.environ.get(k))}:
+        out["EnvironmentVariables"] = kept
     return out
 
 
@@ -64,15 +68,14 @@ def _unload() -> None:
     raise PartError(f"launchctl bootout failed: {err or code}")
 
 
-def install(cl9: str, host: str, at: int) -> bool:
-    """Write the agent's file and load it, in place of an earlier one. True when somebody else has the port: the agent's
-    daemon serves the UI once it is free."""
+def install(cl9: str, where: listen.Listen, log: Path) -> list[str]:
+    """Write the agent's file and load it, in place of an earlier one. Returns the addresses where somebody else has the port:
+    the agent's daemon serves the UI there once it is free."""
     try:
         _unload()  # what answers on the port now is not the agent
-        busy = port.taken(host, at)
-        env.home().mkdir(parents=True, exist_ok=True)  # launchd does not create the folder of the log
+        busy = [a for a in where.addresses if listen.taken(a, where.port)]
         agent_file().parent.mkdir(parents=True, exist_ok=True)
-        agent_file().write_bytes(plistlib.dumps(_agent(cl9, host, at)))
+        agent_file().write_bytes(plistlib.dumps(_agent(cl9, log.resolve())))
     except OSError as e:
         raise PartError(f"cannot install: {e}") from None
     bootstrap = "bootstrap", f"gui/{os.getuid()}", str(agent_file())

@@ -23,3 +23,13 @@
 
 ## 6. Docs
 - [x] 6.1 README, skill (agents never edit `cron.toml`, they ask the owner), `docs/design.md`; `openspec validate add-daemon --strict`
+
+## 7. Owner's decisions and code review of 2026-12-27
+- [x] 7.1 deliver to a ready agent (started, idle, working); wait while blocked, not ready or unreachable; no minute for a starting agent
+- [x] 7.2 `outdated` after 3 hours, in place of `missed` and `not running`; `cron list` and the UI show what a prompt waits for
+- [x] 7.3 state and lock in `$CL9_HOME/state/`, logs in the cache folder
+- [x] 7.4 `audit.jsonl` with both limits; `daemon.log` bounded
+- [x] 7.5 `daemon.toml`: port and addresses, one server each, "all" refused, retry; no `--host` and `--port` for the daemon
+- [x] 7.6 review: a failing log does not end the scheduler; a system error keeps the state file; no timeout for a launch; 4096 open
+  files; an unreadable manifest keeps its prompt; warning before the first finished round; e2e snapshot without the daemon's files
+- [x] 7.7 tests for each new or changed scenario; README and skill

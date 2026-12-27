@@ -9,6 +9,8 @@ from . import msgs
 from .parts import ScreenError
 from .project import Project
 
+BUSY = ("working", "blocked")  # the states in which `cl9 send` does not disturb the agent
+
 
 class SendError(Exception):
     """Nothing was sent, except for `Uncertain`."""
@@ -40,8 +42,9 @@ class Uncertain(SendError):
     """It may have arrived; the message is kept."""
 
 
-def send(project: Project, text: str, msg_id: str, force: bool = False, record: Callable[[], None] = lambda: None) -> None:
-    """Type TEXT and the reply clause into the master's terminal. `record` is called when nothing speaks against sending,
+def send(project: Project, text: str, msg_id: str, holds: tuple[str, ...] = BUSY,
+         record: Callable[[], None] = lambda: None) -> None:
+    """Type TEXT and the reply clause into the master's terminal, unless its state is one of `holds`. `record` is called when nothing speaks against sending,
     just before anything is written: who must not send twice notes it there."""
     sent = msgs.sent_path(project.path, msg_id)
     if sent.exists():
@@ -53,7 +56,7 @@ def send(project: Project, text: str, msg_id: str, force: bool = False, record: 
     if target is None:
         raise NoTerminal
     screen, terminal = target
-    if rec.state in ("working", "blocked") and not force:
+    if rec.state in holds:
         raise Busy(rec.state)
     record()
     msgs.write(sent, {"msg": msg_id, "date": msgs.now()}, text)  # before sending: the reply needs it

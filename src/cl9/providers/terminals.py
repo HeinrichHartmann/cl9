@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..parts import Difference, Screen, ScreenError
 from .process import Timeout, capture
 
-TIMEOUT = 10  # seconds: a screen manager that hangs must not hold up the daemon's round
+TIMEOUT = 10  # seconds to send: a screen manager that hangs must not hold up the daemon's round
 
 
 class Terminals(Screen):
@@ -19,14 +19,14 @@ class Terminals(Screen):
     def help(self) -> str:
         return ""
 
-    def _call(self, argv: list[str], input: str | None = None) -> tuple[bool, str]:
-        """(it worked, what it said on stderr)."""
+    def _call(self, argv: list[str], input: str | None = None, timeout: float | None = None) -> tuple[bool, str]:
+        """(it worked, what it said on stderr). A launch has no timeout: an agent that comes up late would be forgotten."""
         try:
-            r = capture(argv, input=input, timeout=TIMEOUT)
+            r = capture(argv, input=input, timeout=timeout)
         except OSError as e:
             raise ScreenError(f"cannot run {argv[0]}: {e}") from None
         except Timeout:  # it may have done its work all the same
-            raise ScreenError(f"{argv[0]} did not answer within {TIMEOUT} s", reached=True) from None
+            raise ScreenError(f"{argv[0]} did not answer within {timeout} s", reached=True) from None
         return r.returncode == 0, r.stderr.strip()
 
     def _launch(self, what: str, argv: list[str]) -> None:

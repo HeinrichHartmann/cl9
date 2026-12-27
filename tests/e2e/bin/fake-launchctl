@@ -1,7 +1,6 @@
 #!/bin/sh
 # Fake launchctl for the tests (selected via CL9_LAUNCHCTL); no test reaches launchd, and nothing is ever started.
-# $FAKE_LAUNCHCTL_DIR: `loaded` holds the path of the loaded agent file; `calls` every call. A file `running` stands for
-# a job that has a process.
+# $FAKE_LAUNCHCTL_DIR: `loaded` holds the path of the loaded agent file; `calls` every call.
 set -e
 dir=${FAKE_LAUNCHCTL_DIR:?}
 mkdir -p "$dir"
@@ -10,7 +9,6 @@ case $1 in
   print)
     [ -f "$dir/loaded" ] || { echo "Could not find service \"$2\"" >&2; exit 113; }
     echo "$2 = {"
-    [ ! -f "$dir/running" ] || printf '\tpid = 4711\n'
     echo "}" ;;
   bootstrap)
     [ ! -f "$dir/loaded" ] || { echo "Bootstrap failed: 37: Operation already in progress" >&2; exit 37; }

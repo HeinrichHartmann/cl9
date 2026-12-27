@@ -1,4 +1,4 @@
-"""The owner's schedule `$CL9_HOME/cron.toml` and what has become of it, `$CL9_HOME/cron-state.json` (ADR 0018).
+"""The owner's schedule `$CL9_HOME/cron.toml` and what has become of it, `$CL9_HOME/state/cron.json` (ADR 0018).
 
 What is due, waiting and too late follows from the entries, the state and a given `now`. Apart from reading and writing
 its two files this module does no I/O, starts no thread and never asks the clock: every rule can be tried at a fixed time.
@@ -21,16 +21,21 @@ from cronsim import CronSim, CronSimError
 from . import env, msgs
 from .broadcast import parse_to
 
-LATE = timedelta(hours=4)  # after this a prompt is not sent any more
+LATE = timedelta(hours=3)  # after this a prompt is not sent any more
 STALE = timedelta(minutes=2)  # without a round for this long, something is wrong with the daemon
 KEYS = ("cron", "to", "text")
 
-# a `to` -> the ids of the projects it means now, and the ids it names that no project has
-Select = Callable[[str], tuple[list[int], list[int]]]
+# a `to` -> the ids of the projects it means now, the ids it names that no project has, and the ids of projects whose
+# manifest cannot be read, so that nobody knows whether it means them
+Select = Callable[[str], tuple[list[int], list[int], list[int]]]
 
 
 class ScheduleError(click.ClickException):
     """A file that cannot be read at all."""
+
+
+class StateBroken(ScheduleError):
+    """The state file can be read, but it is not the state of cl9d."""
 
 
 @dataclass(frozen=True)
@@ -52,7 +57,7 @@ def file() -> Path:
 
 
 def state_file() -> Path:
-    return env.home() / "cron-state.json"
+    return env.home() / "state" / "cron.json"
 
 
 def _check(name: str, table: object) -> Entry:
@@ -146,12 +151,24 @@ class Waiting:
         return f"{self.entry}-{datetime.fromisoformat(self.due):%Y%m%d-%H%M}"
 
 
+@dataclass(frozen=True)
+class Event:
+    """What happened to a prompt: a line in the audit log and in the daemon's."""
+    event: str  # due | waiting | sent | outdated | dropped | uncertain | failed
+    entry: str
+    project: int
+    msg: str
+    detail: str = ""
+
+    def __str__(self) -> str:
+        return f"{self.entry}: project {self.project}: {self.event} {self.msg}" + (f" ({self.detail})" if self.detail else "")
+
+
 @dataclass
 class State:
     handled: dict[str, dict[str, str]] = field(default_factory=dict)  # entry -> {cron, at}: the last time dealt with
     waiting: list[Waiting] = field(default_factory=list)
-    # entry -> project id -> {result, time, msg, detail}; result: sent | sending | waiting | missed | not running |
-    # uncertain | failed
+    # entry -> project id -> {result, time, msg, detail}; result: sent | sending | waiting | outdated | uncertain | failed
     results: dict[str, dict[str, dict[str, str]]] = field(default_factory=dict)
     last_round: str = ""  # when the daemon last got through one
 
@@ -166,12 +183,12 @@ class State:
         self.drop(w.entry, w.project)
         self.note(w, result, now, detail)
 
-    def discard(self, w: Waiting) -> str:
+    def discard(self, w: Waiting) -> Event:
         """`w` is not to be sent after all: it and its `waiting` are gone. What to report."""
         self.drop(w.entry, w.project)
         if self.results.get(w.entry, {}).get(str(w.project), {}).get("msg") == w.msg:
             del self.results[w.entry][str(w.project)]
-        return f"{w.entry}: project {w.project}: dropped {w.msg}, the schedule has changed"
+        return Event("dropped", w.entry, w.project, w.msg, "the schedule has changed")
 
 
 def load_state() -> State:
@@ -180,11 +197,18 @@ def load_state() -> State:
         state = State(data["handled"], [Waiting(**w) for w in data["waiting"]], data["results"], data.get("last_round", ""))
         if not (isinstance(state.handled, dict) and isinstance(state.results, dict) and isinstance(state.last_round, str)):
             raise TypeError("not the state of cl9d")
+        for t in [*(h["at"] for h in state.handled.values()), *(w.due for w in state.waiting)]:
+            datetime.fromisoformat(t)
+        for r in [r for per_project in state.results.values() for r in per_project.values()]:
+            _ = r["result"], r["time"], r["msg"]
+        _ = [h["cron"] for h in state.handled.values()]
         return state
     except FileNotFoundError:
         return State()
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except OSError as e:  # says nothing about the content
         raise ScheduleError(f"cannot read {state_file()}: {e}") from None
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise StateBroken(f"wrong content in {state_file()}: {type(e).__name__}: {e}") from None
 
 
 def set_state_aside() -> Path:
@@ -209,24 +233,26 @@ def save_state(state: State) -> None:
 
 # ---- the rules ----------------------------------------------------------------------------------
 
-def interrupted(state: State) -> list[str]:
-    """At the start: what was being sent when the last daemon ended may or may not have arrived. It is not sent again."""
+def interrupted(state: State) -> list[Event]:
+    """What a round finds as `sending` may or may not have arrived: the daemon ended, or could not store the outcome. It is
+    not sent again."""
     said = []
     for name, per_project in state.results.items():
         for pid, r in per_project.items():
             if r["result"] == "sending":
                 r["result"] = "uncertain"
-                said.append(f"{name}: project {pid}: uncertain whether {r['msg']} arrived; not sent again")
+                said.append(Event("uncertain", name, int(pid), r["msg"], "not sent again"))
     return said
 
 
-def advance(state: State, schedule: Schedule | None, now: datetime, select: Select) -> list[str]:
-    """Bring the state up to `now`: what is too late or no longer wanted is dropped, what has become due waits. Returns what
+def advance(state: State, schedule: Schedule | None, now: datetime, select: Select) -> list[Event | str]:
+    """Bring the state up to `now`: what is outdated or no longer wanted is dropped, what has become due waits. Returns what
     to report. `schedule` None: the file cannot be read, so nothing becomes due and what waits is kept."""
-    said = []
+    said: list[Event | str] = []
     for w in [w for w in state.waiting if late(w.due, now)]:
-        state.finish(w, "missed", now)
-        said.append(f"{w.entry}: project {w.project}: missed {w.msg}")
+        why = state.results.get(w.entry, {}).get(str(w.project), {}).get("detail", "")
+        state.finish(w, "outdated", now, why)
+        said.append(Event("outdated", w.entry, w.project, w.msg, why))
     if schedule is None:
         return said
     known = {*schedule.entries, *schedule.problems}  # an entry that is wrong for now keeps what it has
@@ -236,9 +262,10 @@ def advance(state: State, schedule: Schedule | None, now: datetime, select: Sele
     for name, entry in schedule.entries.items():
         seen = state.handled.get(name)
         changed = seen is None or seen["cron"] != entry.cron
-        ids, unknown = select(entry.to)
+        ids, unknown, unreadable = select(entry.to)
         # what waits follows the entry as it is now; a `cron` that changed starts over
-        said += [state.discard(w) for w in [*state.waiting] if w.entry == name and (changed or w.project not in ids)]
+        said += [state.discard(w) for w in [*state.waiting]
+                 if w.entry == name and (changed or w.project not in {*ids, *unreadable})]
         if seen is None or changed:  # new: never for the past
             state.handled[name] = {"cron": entry.cron, "at": stamp(now)}
             continue
@@ -248,16 +275,19 @@ def advance(state: State, schedule: Schedule | None, now: datetime, select: Sele
         state.handled[name] = {"cron": entry.cron, "at": stamp(due)}
         if unknown:
             said.append(f"{name}: unknown project id: {', '.join(map(str, unknown))}")
+        if unreadable:
+            said.append(f"{name}: left out, manifest missing or unreadable: project {', '.join(map(str, unreadable))}")
         if not ids:
             said.append(f"{name}: no project matches {entry.to!r}")
         for pid in ids:
             w = Waiting(name, pid, stamp(due))
-            said += [f"{name}: project {pid}: {old.msg} replaced by {w.msg}" for old in state.waiting
+            said += [Event("dropped", name, pid, old.msg, f"replaced by {w.msg}") for old in state.waiting
                      if (old.entry, old.project) == (name, pid)]
             state.drop(name, pid)
+            said.append(Event("due", name, pid, w.msg))
             if late(w.due, now):
-                state.note(w, "missed", now)
-                said.append(f"{name}: project {pid}: missed {w.msg}")
+                state.note(w, "outdated", now)
+                said.append(Event("outdated", name, pid, w.msg))
             else:
                 state.waiting.append(w)
                 state.note(w, "waiting", now)

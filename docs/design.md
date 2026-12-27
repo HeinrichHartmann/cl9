@@ -242,7 +242,7 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
   `prune`). It never acts inside projects; that is `broadcast`.
 
 - Scheduled prompts (ADR 0018): `cl9d` serves the UI for all projects and sends the prompts of the owner's
-  `$CL9_HOME/cron.toml` the way `send` does, to idle masters only, at most once. No project has a schedule of its own, the
+  `$CL9_HOME/cron.toml` the way `send` does, to masters that are ready, at most once. No project has a schedule of its own, the
   UI cannot change it, and `cl9d` starts no agent.
 
 Only master sessions are long-lived and restored; sub-agents are short-lived. Anything that changes

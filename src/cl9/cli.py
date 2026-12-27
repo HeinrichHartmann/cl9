@@ -15,9 +15,9 @@ from . import (
     __version__,
     daemon,
     doctor,
-    env,
     global_doctor,
     index,
+    listen,
     lists,
     msgs,
     schedule,
@@ -133,7 +133,7 @@ def send(project: Project, text: str, force: bool, msg_id: str) -> None:
     if not text:
         raise click.ClickException("empty text")
     try:
-        sending.send(project, text, msg_id, force)
+        sending.send(project, text, msg_id, () if force else sending.BUSY)
     except sending.AlreadySent:
         raise click.ClickException(f"message {msg_id} was already sent; nothing sent") from None
     except sending.NotRunning:
@@ -353,21 +353,15 @@ def global_ui_cmd(host: str, port: int, no_open: bool) -> None:
 
 # ---- cl9d: one process for all projects (ADR 0018) ------------------------------------------------
 
-def _daemon_options(f):
-    f = click.option("--port", default=8790, type=int, show_default=True, help="Port of the UI")(f)
-    return click.option("--host", default="127.0.0.1", show_default=True, help="Address to bind (loopback by default)")(f)
-
-
 @main.group("daemon")
 def daemon_() -> None:
     """cl9d: the web UI for all projects and the scheduled prompts of ~/.cl9/cron.toml."""
 
 
 @daemon_.command("run")
-@_daemon_options
-def daemon_run(host: str, port: int) -> None:
-    """Serve the UI and send what is due, in the foreground."""
-    daemon.run(host, port)
+def daemon_run() -> None:
+    """Serve the UI, where ~/.cl9/daemon.toml says, and send what is due, in the foreground."""
+    daemon.run()
 
 
 def _own_path() -> str:
@@ -380,18 +374,19 @@ def _own_path() -> str:
 
 
 @daemon_.command("install")
-@_daemon_options
-def daemon_install(host: str, port: int) -> None:
+def daemon_install() -> None:
     """Run `cl9 daemon run` as a launchd agent (macOS): now, at every login, and again when it ends."""
     if not launchd.supported():
         raise click.ClickException("`install` needs launchd (macOS); run `cl9 daemon run` under your own supervisor")
+    where = listen.load()
     try:
-        busy = launchd.install(_own_path(), host, port)
+        busy = launchd.install(_own_path(), where, daemon.log_file())
     except PartError as e:
         raise click.ClickException(str(e)) from None
-    click.echo(f"installed {launchd.agent_file()}; log: {env.home() / 'daemon.log'}")
-    if busy:
-        click.echo(f"port {port} on {host} is taken: prompts are sent, the UI is served once the port is free")
+    click.echo(f"installed {launchd.agent_file()}; log: {daemon.log_file()}")
+    click.echo(f"web UI: {' '.join(where.urls())}")
+    for address in busy:
+        click.echo(f"port {where.port} on {address} is taken: prompts are sent, the UI is served there once the port is free")
 
 
 @daemon_.command("uninstall")
@@ -412,12 +407,16 @@ def daemon_status() -> None:
     running = daemon.running()
     click.echo(f"daemon: {'running' if running else 'not running'}")
     try:
+        click.echo(f"web UI: {' '.join(listen.load().urls())}")
+    except click.ClickException as e:
+        click.echo(f"web UI: wrong configuration, {e.message}")
+    try:
         state = schedule.load_state()
     except schedule.ScheduleError as e:
         click.echo(f"last round: unknown, {e.message}")
         return
     old = running and schedule.stale(state, datetime.now(schedule.local_zone()))
-    click.echo(f"last round: {_local(state.last_round) if state.last_round else 'never'}" + (" (too long ago; see daemon.log)" if old else ""))
+    click.echo(f"last round: {_local(state.last_round) if state.last_round else 'never'}" + (f" (too long ago; see {daemon.log_file()})" if old else ""))
 
 
 @main.group("cron")
@@ -442,7 +441,9 @@ def cron_list(as_json: bool) -> None:
     if not data["daemon"]:
         click.echo("warning: no daemon runs, nothing will be sent (`cl9 daemon run` or `cl9 daemon install`)", err=True)
     if data["stale"]:
-        click.echo(f"warning: the daemon's last round was {_local(data['last_round'])}, see daemon.log", err=True)
+        click.echo(f"warning: the daemon's last round was {_local(data['last_round'])}, see {daemon.log_file()}", err=True)
+    if data["daemon"] and not data["last_round"]:
+        click.echo(f"warning: the daemon has not finished a round yet, see {daemon.log_file()}", err=True)
     if not data["entries"]:
         click.echo(f"no entries in {data['file']}")
     for e in data["entries"]:

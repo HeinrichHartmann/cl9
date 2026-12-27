@@ -42,7 +42,8 @@ def snapshot(path: Path):
     if path.is_file():
         s = path.stat()
         return ("file", s.st_size, s.st_mtime_ns)
-    return tuple(sorted((str(p.relative_to(path)), snapshot(p)) for p in path.rglob("*")))
+    # not `state`: an installed cl9d writes there every 30 s
+    return tuple(sorted((str(p.relative_to(path)), snapshot(p)) for p in path.rglob("*") if p.relative_to(path).parts[0] != "state"))
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -91,7 +92,7 @@ class Sandbox:
         assert full.get("CL9_TMUX", "").startswith("cl9-test-") and full.get("CL9_HC") == str(FAKE_HC), "unsafe sandbox env"
         assert full.get("CL9_LAUNCHCTL") == str(FAKE_LAUNCHCTL) and full.get("CL9_LAUNCH_AGENTS") == str(self.launch_agents), "unsafe sandbox env"
         r = subprocess.run([str(a) for a in argv], cwd=cwd, env=full, input=input,
-                           capture_output=True, text=True, check=False)
+                           capture_output=True, text=True, check=False, timeout=300)
         if check and r.returncode != 0:
             raise AssertionError(f"{argv} exited {r.returncode}\n{r.stdout}\n{r.stderr}")
         return r

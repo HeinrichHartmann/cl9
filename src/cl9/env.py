@@ -11,6 +11,13 @@ def home() -> Path:
     return Path(os.environ.get("CL9_HOME") or Path.home() / ".cl9")
 
 
+def cache() -> Path:
+    """What may be lost, such as logs: `cache` in CL9_HOME when that is set, else cl9's folder in the XDG cache."""
+    if os.environ.get("CL9_HOME"):
+        return home() / "cache"
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "cl9"
+
+
 def skill_home() -> Path:
     """Base under which skills are installed (CL9_SKILL_HOME, default HOME)."""
     return Path(os.environ.get("CL9_SKILL_HOME") or Path.home())

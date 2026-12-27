@@ -35,39 +35,58 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+def configure(mac, port: int, *addresses: str) -> None:
+    (mac / "home").mkdir(exist_ok=True)
+    (mac / "home/daemon.toml").write_text(f"port = {port}\nlisten = {list(addresses or ('127.0.0.1',))}\n")
+
+
 def agent(mac) -> dict:
     return plistlib.loads((mac / "agents/cl9d.plist").read_bytes())
 
 
 def test_the_agent_file(mac):
     port = free_port()
-    r = cl9("install", "--port", str(port))
-    assert r.exit_code == 0, r.output
+    configure(mac, port)
+    r = cl9("install")
+    assert r.exit_code == 0 and f"http://127.0.0.1:{port}/" in r.output, r.output
     a = agent(mac)
     assert a["Label"] == "cl9d" and a["RunAtLoad"] and a["KeepAlive"] and a["ThrottleInterval"] == 60
-    assert a["StandardOutPath"] == a["StandardErrorPath"] == str(mac / "home/daemon.log")
-    assert a["EnvironmentVariables"] == {"CL9_HOME": str(mac / "home")}
+    assert a["SoftResourceLimits"] == {"NumberOfFiles": 4096}
+    assert a["EnvironmentVariables"] == {"CL9_HOME": str((mac / "home").resolve())}
     shell, flags, line = a["ProgramArguments"]
-    words = shlex.split(line)
-    assert (shell, flags, words[0]) == ("/bin/zsh", "-lc", "exec") and Path(words[1]).is_absolute() and Path(words[1]).name == "cl9"
-    assert words[2:] == ["daemon", "run", "--host", "127.0.0.1", "--port", str(port)]
+    make, run = line.split("; ")
+    cache = (mac / "home/cache").resolve()
+    assert (shell, flags, shlex.split(make)) == ("/bin/zsh", "-lc", ["mkdir", "-p", str(cache)])
+    words = shlex.split(run)
+    assert words[0] == "exec" and Path(words[1]).is_absolute() and Path(words[1]).name == "cl9"
+    assert words[2:] == ["daemon", "run", ">>", str(cache / "daemon.log"), "2>&1"]
 
 
 def test_a_taken_port_is_installed_and_said(mac):
     with socket.socket() as other:
-        other.bind(("127.0.0.1", 0))
+        other.bind(("0.0.0.0", 0))  # a UI on all addresses
         other.listen(8)
-        port = str(other.getsockname()[1])
-        for host in ("127.0.0.1", "0.0.0.0"):  # taken on this or on all addresses
-            r = cl9("install", "--host", host, "--port", port)
-            assert r.exit_code == 0 and "the UI is served once the port is free" in r.output, r.output
-    assert agent(mac)["ProgramArguments"][-1].endswith(f"--port {port}") and (mac / "launchd/loaded").exists()
-    assert "once the port is free" not in cl9("install", "--port", port).output
+        port = other.getsockname()[1]
+        configure(mac, port)
+        r = cl9("install")
+        assert r.exit_code == 0 and "the UI is served there once the port is free" in r.output, r.output
+    assert (mac / "launchd/loaded").exists()
+    assert "once the port is free" not in cl9("install").output
+
+
+def test_a_wrong_configuration_is_refused(mac):
+    configure(mac, 8790, "127.0.0.1", "0.0.0.0")
+    for command in ("install", "run"):
+        r = cl9(command)
+        assert r.exit_code == 1 and "means every network" in r.output
+    assert not (mac / "agents").exists()
+    assert "wrong configuration" in cl9("status").output
 
 
 def test_status_and_uninstall(mac):
     assert "not installed" in cl9("status").output
-    cl9("install", "--port", str(free_port()))
+    configure(mac, free_port())
+    cl9("install")
     out = cl9("status").output
     assert "launchd agent: installed" in out and "daemon: not running" in out
     assert cl9("uninstall").output == "uninstalled\n"

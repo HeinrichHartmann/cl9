@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import queue
+import socket
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -139,12 +140,23 @@ def serve(project: Project, host: str = "127.0.0.1", port: int = 0) -> Threading
     return _server(Hub(lambda: [("local", project)]), "local", host, port)
 
 
-def serve_global(host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
-    """`cl9 global ui`: every live project in the index (never a folder scan), each loaded lazily."""
-    return _server(Hub(index_projects), None, host, port)
+def global_hub() -> Hub:
+    return Hub(index_projects)
+
+
+def serve_global(host: str = "127.0.0.1", port: int = 0, hub: Hub | None = None) -> ThreadingHTTPServer:
+    """`cl9 global ui`: every live project in the index (never a folder scan), each loaded lazily. Servers on several
+    addresses share one `hub`."""
+    return _server(hub or global_hub(), None, host, port)
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, host: str, port: int, handler: type[BaseHTTPRequestHandler]):
+        self.address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        super().__init__((host, port), handler)
 
 
 def _server(hub: Hub, single: str | None, host: str, port: int) -> ThreadingHTTPServer:
-    srv = ThreadingHTTPServer((host, port), make_handler(hub, single))
-    srv.daemon_threads = True
-    return srv
+    return _Server(host, port, make_handler(hub, single))

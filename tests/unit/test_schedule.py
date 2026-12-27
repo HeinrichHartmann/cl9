@@ -3,6 +3,8 @@ The rounds are the daemon's, `cl9 send` is the real one; only the terminal is no
 
 import json
 import os
+import subprocess
+import sys
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,10 +13,11 @@ from zoneinfo import ZoneInfo
 import pytest
 from click.testing import CliRunner
 
-from cl9 import daemon, index, schedule, sending
+from cl9 import audit, daemon, index, schedule
 from cl9.cli import main
 from cl9.manifest import Main, Manifest
 from cl9.parts import ScreenError
+from cl9.project import Project
 from cl9.providers import claude, process, terminals
 from cl9.providers.claude import ClaudeCode
 from cl9.providers.tmux import Tmux
@@ -64,6 +67,9 @@ class Fleet:
 
     def result(self, entry: str, project: int) -> str | None:
         return schedule.load_state().results.get(entry, {}).get(str(project), {}).get("result")
+
+    def audit(self) -> list[dict]:
+        return [json.loads(ln) for ln in audit.file().read_text().splitlines()]
 
     def sent_to(self) -> list[str]:
         return [name for name, _ in self.typed]
@@ -189,23 +195,21 @@ def test_a_clock_that_is_set_back_repeats_nothing(fleet):
     assert fleet.sent_to() == ["alpha"]
 
 
-@pytest.mark.parametrize("content", ["{", '{"handled": [], "waiting": [], "results": {}}'])
+@pytest.mark.parametrize("content", ["{", '{"handled": [], "waiting": [], "results": {}}',
+                                     '{"handled": {"morning": {}}, "waiting": [], "results": {}}'])
 def test_an_unreadable_state_file_is_set_aside(fleet, capsys, content):
     fleet.cron(morning="30 7 * * * | 1")
+    schedule.state_file().parent.mkdir()
     schedule.state_file().write_text(content)
     rounds(BEFORE, DUE)
-    assert fleet.sent_to() == ["alpha"] and "set aside as cron-state.unreadable" in capsys.readouterr().out
+    assert fleet.sent_to() == ["alpha"] and "set aside as cron.unreadable" in capsys.readouterr().out
     assert schedule.state_file().with_suffix(".unreadable").read_text() == content
 
 
-def test_just_started(fleet):
+def test_started_counts_as_ready(fleet):
     fleet.cron(morning="30 7 * * * | 1")
-    record = fleet.root / "alpha/.cl9/master.pid"
-    since = schedule.stamp(DUE - timedelta(seconds=10))
-    record.write_text(record.read_text().replace("state=idle", "state=started").replace("since=x", f"since={since}"))
-    s = rounds(BEFORE, DUE, DUE + timedelta(seconds=40))
-    assert fleet.typed == [] and fleet.result("morning", 1) == "waiting"
-    rounds(DUE + timedelta(seconds=50), scheduler=s)
+    fleet.agent("alpha", "started")
+    rounds(BEFORE, DUE)
     assert fleet.sent_to() == ["alpha"]
 
 
@@ -217,7 +221,7 @@ def test_just_started(fleet):
 ], ids=["to", "cron", "removed", "unreadable"])
 def test_a_waiting_prompt_follows_the_schedule(fleet, capsys, then, kept):
     fleet.cron(morning="30 7 * * * | 1")
-    fleet.agent("alpha", "working")
+    fleet.agent("alpha", None)
     s = rounds(BEFORE, DUE)
     schedule.file().write_text(then)
     fleet.agent("alpha")
@@ -227,8 +231,7 @@ def test_a_waiting_prompt_follows_the_schedule(fleet, capsys, then, kept):
     assert ("dropped morning-20270104-0630" in capsys.readouterr().out) is not kept
 
 
-@pytest.mark.parametrize("breaks", ["status", "manifest"])
-def test_a_broken_project(fleet, monkeypatch, capsys, breaks):
+def test_a_broken_project(fleet, monkeypatch):
     status = ClaudeCode.status
 
     def broken(self):
@@ -237,15 +240,37 @@ def test_a_broken_project(fleet, monkeypatch, capsys, breaks):
         return status(self)
 
     fleet.cron(morning="30 7 * * * | 1,2")
-    s = rounds(BEFORE)
-    if breaks == "status":
-        monkeypatch.setattr(ClaudeCode, "status", broken)
-    else:
-        (fleet.root / "alpha/.cl9/project.toml").write_bytes(b"\xff\xfe")
-    rounds(DUE, scheduler=s)
+    monkeypatch.setattr(ClaudeCode, "status", broken)
+    rounds(BEFORE, DUE)
     assert fleet.sent_to() == ["beta"] and fleet.result("morning", 1) == "failed"
-    lines = [ln for ln in capsys.readouterr().out.splitlines() if "morning: project" in ln]
-    assert len(lines) == 2  # one for each outcome
+    assert [(e["event"], e["project"]) for e in fleet.audit()] == [("due", 1), ("due", 2), ("failed", 1), ("sent", 2)]
+
+
+@pytest.mark.parametrize("to", ["1,2", "routine=daily"])
+def test_an_unreadable_manifest_keeps_the_prompt(fleet, to):
+    fleet.cron(morning=f"30 7 * * * | {to}")
+    fleet.agent("alpha", None)
+    s = rounds(BEFORE, DUE)
+    manifest = fleet.root / "alpha/.cl9/project.toml"
+    good = manifest.read_bytes()
+    manifest.write_bytes(b"\xff\xfe")
+    fleet.agent("alpha")
+    rounds(DUE + timedelta(minutes=1), scheduler=s)
+    assert fleet.sent_to() == ["beta"] and fleet.result("morning", 1) == "waiting"
+    assert "manifest missing or unreadable" in CliRunner().invoke(main, ["cron", "list"]).output
+    manifest.write_bytes(good)
+    rounds(DUE + timedelta(minutes=2), scheduler=s)
+    assert fleet.sent_to() == ["beta", "alpha"]
+
+
+def test_an_unexpected_error_after_recording_is_uncertain(fleet, monkeypatch):
+    def fail(self, terminal, text):
+        raise RuntimeError("boom")
+
+    fleet.cron(morning="30 7 * * * | 1")
+    monkeypatch.setattr(Tmux, "send", fail)
+    rounds(BEFORE, DUE, DUE + timedelta(seconds=30))
+    assert fleet.result("morning", 1) == "uncertain" and schedule.load_state().waiting == []
 
 
 def test_every_command_of_a_round_has_a_timeout(fleet, monkeypatch):
@@ -262,15 +287,12 @@ def test_every_command_of_a_round_has_a_timeout(fleet, monkeypatch):
     assert claude.started_of(os.getpid()) == ""
 
 
-def test_an_agent_that_does_not_run_could_be_waited_for(fleet, monkeypatch):
-    """The owner's open question is one line in daemon.py."""
-    monkeypatch.setattr(daemon, "KEEPS_WAITING", (sending.Busy, sending.NotRunning))
-    fleet.cron(morning="30 7 * * * | 1")
-    fleet.agent("alpha", None)
-    s = rounds(BEFORE, DUE)
-    fleet.agent("alpha")
-    rounds(DUE + timedelta(hours=1), scheduler=s)
-    assert fleet.sent_to() == ["alpha"]
+def test_launching_an_agent_has_no_timeout(fleet, monkeypatch):
+    """`cl9 start` would take a slow launch for a failed one and forget the agent."""
+    seen = []
+    monkeypatch.setattr(terminals, "capture", lambda argv, **kw: seen.append(kw["timeout"]) or subprocess.CompletedProcess(argv, 0, "", ""))
+    Tmux(Project.load(fleet.root / "alpha")).run(["claude"])
+    assert seen == [None]
 
 
 def test_a_stale_last_round_is_told(fleet):
@@ -321,8 +343,8 @@ def test_asleep_over_the_weekend(fleet):
 
 def test_too_late(fleet):
     fleet.cron(morning="30 7 * * *")
-    rounds(BEFORE, at(2027, 1, 4, 11, 31))
-    assert fleet.typed == [] and fleet.result("morning", 1) == fleet.result("morning", 2) == "missed"
+    rounds(BEFORE, at(2027, 1, 4, 10, 31))
+    assert fleet.typed == [] and fleet.result("morning", 1) == fleet.result("morning", 2) == "outdated"
 
 
 @pytest.mark.parametrize("day", [at(2027, 3, 28), at(2027, 10, 31)], ids=["forward", "back"])
@@ -331,7 +353,7 @@ def test_clock_change(fleet, day, step):
     entries = schedule.parse('[night]\ncron = "30 2 * * *"\nto = "1"\ntext = "x"\n')
     state, t, due = schedule.State(), (day - timedelta(hours=2)).astimezone(UTC), []
     while t < day.astimezone(UTC) + timedelta(hours=8):
-        schedule.advance(state, entries, t.astimezone(BERLIN), lambda to: ([1], []))
+        schedule.advance(state, entries, t.astimezone(BERLIN), lambda to: ([1], [], []))
         due += [w.due for w in state.waiting]
         state.waiting = []
         t += timedelta(seconds=step)
@@ -345,22 +367,40 @@ def test_idle(fleet):
     assert json.loads((CliRunner().invoke(main, ["broadcast", "--json", "1", "msg", "show", MSG])).stdout)[0]["result"]["sent"]
 
 
-def test_busy_then_idle(fleet):
+def test_working(fleet):
     fleet.cron(morning="30 7 * * * | 1")
     fleet.agent("alpha", "working")
-    s = rounds(BEFORE, DUE, DUE + timedelta(seconds=30))
-    assert fleet.typed == [] and fleet.msgs("alpha") == [] and fleet.result("morning", 1) == "waiting"
+    rounds(BEFORE, DUE)
+    assert fleet.sent_to() == ["alpha"] and fleet.result("morning", 1) == "sent"
+
+
+def test_a_question_is_open(fleet):
+    fleet.cron(morning="30 7 * * * | 1")
     fleet.agent("alpha", "blocked")
-    rounds(DUE + timedelta(minutes=5), scheduler=s)
-    assert fleet.typed == []
-    fleet.agent("alpha", "idle")
+    s = rounds(BEFORE, DUE, DUE + timedelta(minutes=5))
+    assert fleet.typed == [] and fleet.msgs("alpha") == [] and fleet.result("morning", 1) == "waiting"
+    fleet.agent("alpha")
     rounds(DUE + timedelta(minutes=10), DUE + timedelta(minutes=11), scheduler=s)
     assert fleet.sent_to() == ["alpha"] and fleet.result("morning", 1) == "sent"
 
 
+@pytest.mark.parametrize("record", [None, "session=S-alpha\npid={pid}\nstarted=another time\nterminal=tmux:%alpha\nstate=idle\n"],
+                         ids=["no report yet", "record of an earlier process"])
+def test_not_ready_then_ready(fleet, record):
+    fleet.cron(morning="30 7 * * *")
+    fleet.agent("alpha", None)
+    if record:
+        (fleet.root / "alpha/.cl9/master.pid").write_text(record.format(pid=os.getpid()))
+    s = rounds(BEFORE, DUE, DUE + timedelta(seconds=30))
+    assert fleet.sent_to() == ["beta"] and fleet.msgs("alpha") == [] and fleet.result("morning", 1) == "waiting"
+    fleet.agent("alpha")  # its hook reports
+    rounds(DUE + timedelta(minutes=1), DUE + timedelta(minutes=2), scheduler=s)
+    assert fleet.sent_to() == ["beta", "alpha"]
+
+
 def test_a_newer_prompt_replaces_a_waiting_one(fleet):
     fleet.cron(hourly="0 * * * * | 1")
-    fleet.agent("alpha", "working")
+    fleet.agent("alpha", None)
     s = rounds(at(2027, 1, 4, 6, 30), at(2027, 1, 4, 7, 0), at(2027, 1, 4, 8, 0))
     assert [w.msg for w in schedule.load_state().waiting] == ["hourly-20270104-0700"]
     fleet.agent("alpha")
@@ -368,36 +408,23 @@ def test_a_newer_prompt_replaces_a_waiting_one(fleet):
     assert fleet.msgs("alpha") == ["hourly-20270104-0700.sent"]
 
 
-def test_busy_for_hours(fleet):
+def test_outdated(fleet):
     fleet.cron(morning="30 7 * * * | 1")
-    fleet.agent("alpha", "working")
-    s = rounds(BEFORE, DUE, at(2027, 1, 4, 11, 31))
-    assert fleet.result("morning", 1) == "missed" and schedule.load_state().waiting == []
-    fleet.agent("alpha")
-    rounds(at(2027, 1, 4, 11, 32), scheduler=s)
-    assert fleet.typed == []
-
-
-def test_not_running(fleet):
-    fleet.cron(morning="30 7 * * *")
     fleet.agent("alpha", None)
-    rounds(BEFORE, DUE)
-    assert fleet.msgs("alpha") == [] and fleet.result("morning", 1) == "not running"
-    assert fleet.sent_to() == ["beta"]
+    s = rounds(BEFORE, DUE, at(2027, 1, 4, 10, 30))
+    assert fleet.result("morning", 1) == "waiting"  # 3 hours: still in time
     fleet.agent("alpha")
-    rounds(DUE + timedelta(minutes=1))
-    assert fleet.sent_to() == ["beta"]  # skipped, not waiting
+    rounds(at(2027, 1, 4, 10, 30, 1), at(2027, 1, 4, 10, 31), scheduler=s)
+    assert fleet.typed == [] and fleet.msgs("alpha") == []
+    assert fleet.result("morning", 1) == "outdated" and schedule.load_state().waiting == []
 
 
 def test_two_entries_at_the_same_time(fleet):
     fleet.cron(one="30 7 * * * | 1", two="30 7 * * * | 1")
     s = rounds(BEFORE, DUE)
     assert [t for _, t in fleet.typed] == ["do one (reply with `cl9 msg reply one-20270104-0630`)"]
-    fleet.agent("alpha", "working")
+    assert fleet.result("two", 1) == "waiting"
     rounds(DUE + timedelta(seconds=30), scheduler=s)
-    assert len(fleet.typed) == 1 and fleet.result("two", 1) == "waiting"
-    fleet.agent("alpha")
-    rounds(DUE + timedelta(seconds=60), scheduler=s)
     assert len(fleet.typed) == 2 and fleet.result("two", 1) == "sent"
 
 
@@ -419,21 +446,24 @@ def test_killed_while_sending(fleet, monkeypatch):
     assert fleet.result("morning", 1) == "uncertain" and fleet.typed == []
 
 
-@pytest.mark.parametrize(("reached", "result", "kept"), [(False, "failed", []), (True, "uncertain", [f"{MSG}.sent"])])
+@pytest.mark.parametrize(("reached", "result", "kept"), [(False, "waiting", []), (True, "uncertain", [f"{MSG}.sent"])])
 def test_the_screen_fails(fleet, monkeypatch, reached, result, kept):
     def fail(self, terminal, text):
         raise ScreenError("no such pane", reached=reached)
 
     fleet.cron(morning="30 7 * * * | 1")
-    monkeypatch.setattr(Tmux, "send", fail)
-    rounds(BEFORE, DUE, DUE + timedelta(seconds=30))
-    assert fleet.result("morning", 1) == result and fleet.msgs("alpha") == kept and schedule.load_state().waiting == []
+    with monkeypatch.context() as m:
+        m.setattr(Tmux, "send", fail)
+        s = rounds(BEFORE, DUE, DUE + timedelta(seconds=30))
+    assert fleet.result("morning", 1) == result and fleet.msgs("alpha") == kept
+    rounds(DUE + timedelta(minutes=1), scheduler=s)
+    assert fleet.sent_to() == ([] if reached else ["alpha"])  # what surely did not arrive is tried again
 
 
 def test_waiting_prompts_use_the_entry_as_it_is_now(fleet):
     fleet.cron(morning="30 7 * * * | 1", other="30 7 * * * | 2")
-    fleet.agent("alpha", "working")
-    fleet.agent("beta", "working")
+    fleet.agent("alpha", None)
+    fleet.agent("beta", None)
     s = rounds(BEFORE, DUE)
     schedule.file().write_text('[morning]\ncron = "30 7 * * *"\nto = "1"\ntext = "changed"\n')  # `other` is gone
     fleet.agent("alpha")
@@ -461,7 +491,7 @@ def test_cron_list_tells_what_happened(fleet):
     [entry] = data["entries"]
     assert (entry["cron"], entry["to"]) == ("30 7 * * *", "routine=daily") and entry["next"]
     assert [(p["name"], p["result"], p["msg"], p["time"]) for p in entry["projects"]] == [
-        ("alpha", "sent", MSG, "2027-01-04T06:30:00Z"), ("beta", "not running", MSG, "2027-01-04T06:30:00Z")]
+        ("alpha", "sent", MSG, "2027-01-04T06:30:00Z"), ("beta", "waiting", MSG, "2027-01-04T06:30:00Z")]
 
 
 def test_one_daemon_holds_the_lock(fleet):
@@ -471,3 +501,104 @@ def test_one_daemon_holds_the_lock(fleet):
         with pytest.raises(Exception, match="a daemon already runs"), daemon.locked():
             pass
     assert not daemon.running()
+
+
+# ---- what must not end the scheduler, and the logs --------------------------------------------------
+
+def test_a_failing_round_does_not_end_later_rounds(fleet, monkeypatch):
+    """Neither the state nor the log can be written, as on a full disk; then there is space again."""
+    done, seen = threading.Event(), []
+
+    def full(*a, **kw):
+        raise OSError(28, "No space left on device")
+
+    def round_(self, now, stop):
+        seen.append(now)
+        if len(seen) == 1:
+            schedule.save_state(schedule.State())
+        done.set()
+        stop.set()
+
+    monkeypatch.setattr(daemon.Scheduler, "round", round_)
+    monkeypatch.setattr(schedule, "save_state", full)
+    monkeypatch.setattr("builtins.print", full)
+    t = threading.Thread(target=daemon._schedule, args=(threading.Event(), 0.01), daemon=True)
+    t.start()
+    t.join(10)
+    assert done.is_set() and len(seen) == 2
+
+
+def test_a_system_error_keeps_the_state(fleet, monkeypatch):
+    fleet.cron(morning="30 7 * * * | 1")
+    fleet.agent("alpha", None)
+    s = rounds(BEFORE, DUE)
+    before = schedule.state_file().read_text()
+    read = Path.read_text
+
+    def too_many(self, *a, **kw):
+        if self == schedule.state_file():
+            raise OSError(24, "Too many open files")
+        return read(self, *a, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "read_text", too_many)
+        with pytest.raises(schedule.ScheduleError):
+            rounds(DUE + timedelta(seconds=30), scheduler=s)
+    assert schedule.state_file().read_text() == before
+    fleet.agent("alpha")
+    rounds(DUE + timedelta(minutes=1), scheduler=s)
+    assert fleet.sent_to() == ["alpha"]
+
+
+def test_the_history_of_a_prompt(fleet):
+    fleet.cron(morning="30 7 * * * | 1")
+    fleet.agent("alpha", None)
+    s = rounds(BEFORE, DUE, DUE + timedelta(seconds=30), DUE + timedelta(minutes=1))
+    fleet.agent("alpha")
+    rounds(DUE + timedelta(hours=1), scheduler=s)
+    assert [(e["event"], e["detail"], e["time"]) for e in fleet.audit()] == [
+        ("due", "", "2027-01-04T06:30:00Z"), ("waiting", "the agent is not ready", "2027-01-04T06:30:00Z"),
+        ("sent", "", "2027-01-04T07:30:00Z")]
+    assert {(e["entry"], e["project"], e["msg"]) for e in fleet.audit()} == {("morning", 1, MSG)}
+    assert "do morning" not in audit.file().read_text()
+
+
+def event(n: int = 0, detail: str = "") -> schedule.Event:
+    return schedule.Event("sent", "morning", n, MSG, detail)
+
+
+def test_the_audit_log_is_bounded(fleet):
+    audit.record([event(n) for n in range(10_000)], DUE)
+    audit.record([event(10_000, "x" * 9999)], DUE)
+    log = fleet.audit()
+    assert len(log) == 10_000 and (log[0]["project"], log[-1]["project"]) == (1, 10_000) and len(log[-1]["detail"]) == 500
+    audit.record([], DUE + timedelta(days=29))
+    assert len(fleet.audit()) == 10_000
+    rounds(DUE + timedelta(days=31))  # nothing is due
+    assert fleet.audit() == []
+
+
+def test_an_audit_log_that_cannot_be_written(fleet, capsys):
+    env_cache = audit.file().parent
+    env_cache.parent.mkdir(exist_ok=True)
+    env_cache.write_text("a file where the folder should be")
+    fleet.cron(morning="30 7 * * * | 1")
+    rounds(BEFORE, DUE)
+    assert fleet.sent_to() == ["alpha"] and "cannot write the audit log" in capsys.readouterr().out
+
+
+def test_no_round_finished_yet(fleet):
+    fleet.cron(morning="30 7 * * *")
+    with daemon.locked():
+        assert "has not finished a round yet" in CliRunner().invoke(main, ["cron", "list"]).stderr
+
+
+def test_the_daemons_log_starts_anew_when_it_is_full(fleet):
+    log = daemon.log_file()
+    log.parent.mkdir(parents=True)
+    log.write_text("x" * (daemon.LOG_SIZE + 1))
+    code = "from cl9 import daemon; daemon.trim_log(); daemon.say('next')"
+    with log.open("a") as out:
+        subprocess.run([sys.executable, "-c", code], stdout=out, check=True)
+    assert log.read_text().endswith(" next\n") and log.stat().st_size < 100
+    assert log.with_suffix(".log.1").stat().st_size == daemon.LOG_SIZE + 1

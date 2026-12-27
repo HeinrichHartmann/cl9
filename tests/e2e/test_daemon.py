@@ -27,11 +27,20 @@ def free_port() -> str:
         return str(s.getsockname()[1])
 
 
+def configure(sandbox, port: str, *addresses: str) -> None:
+    sandbox.cl9_home.mkdir(exist_ok=True)
+    (sandbox.cl9_home / "daemon.toml").write_text(f"port = {port}\nlisten = {json.dumps(addresses or ['127.0.0.1'])}\n")
+
+
 class Daemon:
-    def __init__(self, sandbox, *args, command=("daemon", "run"), log="daemon.out", at="0", env=None):
+    def __init__(self, sandbox, *args, command=("daemon", "run"), log="daemon.out", at="0", listen=("127.0.0.1",), env=None):
         self.log = sandbox.root / log
+        if command == ("daemon", "run"):
+            configure(sandbox, at, *listen)
+        else:
+            args = ("--port", at, *args)
         with self.log.open("w") as out:
-            self.proc = subprocess.Popen([str(DEV_CL9), *command, "--port", at, *args], stdout=out, stderr=subprocess.STDOUT,
+            self.proc = subprocess.Popen([str(DEV_CL9), *command, *args], stdout=out, stderr=subprocess.STDOUT,
                                          env={**sandbox.env, "CL9_DAEMON_ROUND": "0.2", "PYTHONUNBUFFERED": "1", **(env or {})})
 
     def url(self) -> str:
@@ -80,7 +89,6 @@ def labelled(sandbox, name, running=True):
     if running:
         start(sandbox, p)
         wait_for(lambda: pid_record(p).get("state") == "started", timeout=30)
-        mark(p, "idle")  # one that just started gets a minute
     return p
 
 
@@ -91,8 +99,9 @@ def due_now(sandbox, name: str) -> str:
     sandbox.cl9_home.mkdir(exist_ok=True)
     with (sandbox.cl9_home / "cron.toml").open("a") as f:
         f.write(f'[{name}]\ncron = "{cron}"\nto = "routine=daily"\ntext = "do {name}"\n')
-    path = sandbox.cl9_home / "cron-state.json"
+    path = sandbox.cl9_home / "state/cron.json"
     state = json.loads(path.read_text()) if path.exists() else {"handled": {}, "waiting": [], "results": {}}
+    path.parent.mkdir(exist_ok=True)
     state["handled"][name] = {"cron": cron, "at": f"{(due - timedelta(minutes=10)).astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}"}
     path.write_text(json.dumps(state))
     return f"{name}-{due.astimezone(UTC):%Y%m%d-%H%M}"
@@ -120,31 +129,33 @@ def test_a_due_prompt_reaches_the_labelled_projects(sandbox, tmux, daemons):
     assert "daemon: not running" in sandbox.cl9("daemon", "status").stdout
 
 
-def test_busy_then_idle_not_running_and_restart(sandbox, tmux, daemons):
-    a = labelled(sandbox, "a")
-    b = labelled(sandbox, "b", running=False)
-    mark(a, "working")
+def test_working_blocked_started_later_and_restart(sandbox, tmux, daemons):
+    a, b, c = labelled(sandbox, "a"), labelled(sandbox, "b", running=False), labelled(sandbox, "c")
+    mark(a, "blocked")
+    mark(c, "working")
     msg = due_now(sandbox, "morning")
     d = daemons()
-    wait_for(lambda: results(sandbox, "morning") == {"a": "waiting", "b": "not running"}, timeout=30)
+    wait_for(lambda: show(sandbox, c, msg)["replied"], timeout=30)  # during a turn: sent at once
+    assert results(sandbox, "morning") == {"a": "waiting", "b": "waiting", "c": "sent"}
     assert not (a / ".cl9/msgs").exists() and not (b / ".cl9/msgs").exists()
     mark(a, "idle")
-    wait_for(lambda: show(sandbox, a, msg)["replied"], timeout=30)
+    start(sandbox, b)  # its hook reports: ready
+    wait_for(lambda: show(sandbox, a, msg)["replied"] and show(sandbox, b, msg)["replied"], timeout=30)
     assert d.stop() == 0
 
-    wait_for(lambda: pid_record(a).get("state") == "idle", timeout=30)
     second = due_now(sandbox, "second")  # something to send shows that the new daemon has had its rounds
     daemons(log="again.out")
     wait_for(lambda: show(sandbox, a, second)["replied"], timeout=30)
-    assert sorted(f.name for f in (a / ".cl9/msgs").glob("*.sent")) == sorted([f"{msg}.sent", f"{second}.sent"])
-    assert show(sandbox, a, msg)["reply"] == "reply from a: done"  # once
-    assert results(sandbox, "morning") == {"a": "sent", "b": "not running"}
+    assert sorted(f.name for f in (a / ".cl9/msgs").glob("*.sent")) == sorted([f"{msg}.sent", f"{second}.sent"])  # once
+    assert results(sandbox, "morning") == {"a": "sent", "b": "sent", "c": "sent"}
+    log = [json.loads(ln) for ln in (sandbox.cl9_home / "cache/audit.jsonl").read_text().splitlines()]
+    assert [e["event"] for e in log if e["entry"] == "morning" and e["project"] == 2] == ["due", "waiting", "sent"]
 
 
 def test_a_second_daemon_refuses(sandbox, daemons):
     first = daemons()
     first.url()
-    r = sandbox.cl9("daemon", "run", "--port", "0", check=False)
+    r = sandbox.cl9("daemon", "run", check=False)
     assert r.returncode == 1 and "a daemon already runs" in r.stderr
     assert first.get("api/project")["mode"] == "global"
     ui = daemons("--no-open", command=("global", "ui"), log="ui.out")  # the UI alone needs no lock
@@ -167,6 +178,23 @@ def test_a_taken_port_holds_up_only_the_ui(sandbox, tmux, daemons):
     other.proc.wait(timeout=20)
     assert d.port() == port
     assert d.get("api/cron")["entries"][0]["name"] == "morning"
+    assert d.stop() == 0
+
+
+def test_two_addresses_and_one_that_is_not_there(sandbox, daemons):
+    """192.0.2.1 is for documentation, so no machine has it: like the address of a VPN that is not up."""
+    try:
+        with socket.socket(socket.AF_INET6) as s:
+            s.bind(("::1", 0))
+    except OSError:
+        pytest.skip("no IPv6 here")
+    port = free_port()
+    d = daemons(at=port, listen=("192.0.2.1", "127.0.0.1", "::1"))
+    wait_for(lambda: f"http://[::1]:{port}/" in d.log.read_text(), timeout=30)
+    assert d.get("api/project")["mode"] == "global"
+    with urllib.request.urlopen(f"http://[::1]:{port}/api/project", timeout=30) as r:
+        assert json.load(r)["mode"] == "global"
+    assert d.log.read_text().count("cannot serve on 192.0.2.1") == 1
     assert d.stop() == 0
 
 
@@ -195,13 +223,13 @@ def test_install_twice_port_in_use_uninstall(sandbox, daemons):
     assert r.stdout == "not installed\n"
     other = daemons("--no-open", command=("global", "ui"), log="ui.out")
     port = other.port()
-    r = sandbox.cl9("daemon", "install", "--port", port)
-    assert "the UI is served once the port is free" in r.stdout and (sandbox.launchd / "loaded").exists()
-    first, second = free_port(), free_port()
-    sandbox.cl9("daemon", "install", "--port", first)
-    sandbox.cl9("daemon", "install", "--port", second)
+    configure(sandbox, port)
+    r = sandbox.cl9("daemon", "install")
+    assert "the UI is served there once the port is free" in r.stdout and (sandbox.launchd / "loaded").exists()
+    configure(sandbox, free_port())
+    sandbox.cl9("daemon", "install")
     [agent] = sandbox.launch_agents.iterdir()
-    assert f"--port {second}<" in agent.read_text() and (sandbox.launchd / "loaded").read_text().strip() == str(agent)
+    assert (sandbox.launchd / "loaded").read_text().strip() == str(agent)
     assert "launchd agent: installed" in sandbox.cl9("daemon", "status").stdout
     assert sandbox.cl9("daemon", "uninstall").stdout == "uninstalled\n"
     assert not agent.exists() and not (sandbox.launchd / "loaded").exists()

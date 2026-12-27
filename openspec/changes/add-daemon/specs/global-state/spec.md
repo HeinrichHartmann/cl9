@@ -1,9 +1,9 @@
 ## MODIFIED Requirements
 
 ### Requirement: Global state lives in CL9_HOME
-cl9 SHALL keep its own state that belongs to no single project (the project index, the schedule, the daemon's state,
-lock and log) under one directory: `$CL9_HOME` when set, otherwise `~/.cl9`, and MUST NOT write its own global state
-anywhere else. Skill installs are separate (next requirement). The launchd agent of `cl9 daemon install` SHALL be
+cl9 SHALL keep its own state that belongs to no single project (the project index, the owner's `cron.toml` and
+`daemon.toml`, and in `state/` the daemon's state and lock) under one directory: `$CL9_HOME` when set, otherwise `~/.cl9`, and MUST
+NOT write its own global state anywhere else. Skill installs are separate (next requirement). The launchd agent of `cl9 daemon install` SHALL be
 written to `$CL9_LAUNCH_AGENTS`, by default `~/Library/LaunchAgents`, where launchd looks for it.
 
 #### Scenario: Default location
@@ -26,3 +26,13 @@ its reply command.
 #### Scenario: Many projects, one process
 - **WHEN** `cl9 broadcast info` runs over three projects
 - **THEN** no further cl9 process is started
+
+## ADDED Requirements
+
+### Requirement: Logs are in the cache folder
+Logs, which may be lost, SHALL be in the cache folder: `$CL9_HOME/cache` when `CL9_HOME` is set, otherwise
+`$XDG_CACHE_HOME/cl9`, by default `~/.cache/cl9`.
+
+#### Scenario: Cache deleted
+- **WHEN** the cache folder is deleted while the daemon is stopped
+- **THEN** nothing is sent twice, and the logs start anew
