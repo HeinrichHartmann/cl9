@@ -46,13 +46,15 @@ the profile comes from. A changed profile applies at the next start; a running s
 | the host: `~/.cl9/harness.toml` | what this machine's projects share |
 | cl9 itself | `claude`, `opencode`, `claude-yolo`; `claude-nono-yolo` once it is tested |
 
-The nearest one wins as a whole: project, then host, then cl9. Nothing is merged. An unknown name is an error:
+Between project and host, the project's definition wins as a whole; nothing is merged. Names cl9 ships are taken (section 4). An unknown name is an error:
 `start` refuses and `doctor` reports it. There is no fallback, because it could run an agent with more rights than
 was asked for.
 
-### 4. Every project declares its profile
-There is no default, neither per host nor in cl9. `cl9 init` requires `--profile NAME` and writes it into the
-manifest; without it, it stops and lists the profiles there are. A host only defines profiles, it never chooses one.
+### 4. The default is `claude`, on every machine
+`cl9 init` writes `profile = "claude"` into the manifest unless `--profile NAME` says otherwise. So every project
+declares its profile, and the same command gives the same result everywhere. A host only defines profiles, it never
+chooses one. No surprises: the names cl9 ships (`claude`, `claude-yolo`, ...) cannot be redefined by a host or a
+project; doing so is an error. A profile of one's own gets a name of its own.
 
 ### 5. Existing projects
 - They already declare `harness`; until `profile` is there, that is the name. `harness = "claude"` is the plain profile `claude`,
@@ -73,7 +75,7 @@ manifest; without it, it stops and lists the profiles there are. A host only def
 
 ## Considered and rejected
 - **A switch per machine, read at every start**: treats the project as a program, not as a process.
-- **A default profile per host, copied by `cl9 init`**: a project would get its rights, possibly yolo, without anyone
+- **A default profile per host**: a project would get its rights, possibly yolo, without anyone
   having said so.
 - **Only `args` in the project**: every project repeats the same list, and a sandbox needs a second mechanism.
 - **Inheritance between profiles**: they are three lines long.
