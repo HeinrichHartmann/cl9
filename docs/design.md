@@ -50,11 +50,11 @@ not install per-harness settings, hooks or rules.
   find, version and replace its block and detect hand edits. Its problem is multiple tools and
   recipes each adding their own; cl9 fixes that by owning one section only.
 
-## 4. Tasks (ADR 0002)
+## 4. Tasks (ADR 0002, 0019)
 
 ### 4.1 Decision
-Tasks use **beads** by default (`tasks.provider = "beads"`), a Todoist project (ADR 0014) or a Linear project (ADR 0017); this section is about beads. No TODO files, no
-second tracker. Other providers stay possible through the manifest field, not built.
+A project on GitHub has its tasks in the **issues** of its repository (`tasks.provider = "github"`, ADR 0019); one without has them in **beads**. A Todoist project (ADR 0014) or a Linear project (ADR 0017) can be chosen; the rest of this section is about beads. No TODO files, no
+second tracker. `cl9 task create --to PROJECT` leaves a task for another project.
 
 ### 4.2 Responsibilities
 | Job | Who | How |

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-READS = {"gh": ("api repos/", "api user", "auth status"), "td": ("project list", "project view", "task list", "completed list", "comment list", "auth status"),
+READS = {"gh": ("api repos/", "api graphql", "api user", "auth status"), "td": ("project list", "project view", "task list", "completed list", "comment list", "auth status"),
          "linear": ("api query", "team id")}
 
 
@@ -92,13 +92,23 @@ def unlinked_at_linear(sandbox) -> Path:
     return p
 
 
+def unlabelled(sandbox) -> Path:
+    """Tasks in GitHub issues, and one of the labels is there already."""
+    p = sandbox.project("unlabelled")
+    sandbox.run([sandbox.env["CL9_GH"], "repo", "create", "unlabelled", "--private", "--source", p, "--remote", "origin", "--push"])
+    f = sandbox.github / "unlabelled.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "labels": ["P1"]}))
+    edit(p, 'provider = "none"', 'provider = "github"')
+    return p
+
+
 def moved(sandbox) -> Path:
     """The index still has the old place."""
     p = sandbox.project("moved")
     return p.rename(p.with_name("moved-here"))
 
 
-@pytest.mark.parametrize("make", [bare, drifted, unlinked, unlinked_at_linear, moved])
+@pytest.mark.parametrize("make", [bare, drifted, unlinked, unlinked_at_linear, unlabelled, moved])
 def test_doctor_changes_nothing_and_fix_is_done_after_once(sandbox, make):
     p = make(sandbox)
     before, seen = state(sandbox), len(calls(sandbox))

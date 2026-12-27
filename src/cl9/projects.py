@@ -33,6 +33,16 @@ def registered(removed: bool = False) -> Registered:
     return out
 
 
+def named(which: str) -> index.Entry:
+    """The indexed project with this id or name; LookupError says why there is none."""
+    found = [e for e, m in registered() if (str(e.id) == which if which.isdecimal() else m is not None and m.name == which)]
+    if len(found) > 1:
+        raise LookupError(f"several projects are named {which!r}: use an id, {' or '.join(str(e.id) for e in found)}")
+    if not found:
+        raise LookupError(f"no project {which!r} in the index (`cl9 list`)")
+    return found[0]
+
+
 def identity_state(project: Project, idx: index.Index) -> tuple[str, index.Entry | None]:
     """How this folder relates to the index, by uuid: unregistered | ok | moved | copy."""
     e = idx.by_uuid(project.spec.uuid)

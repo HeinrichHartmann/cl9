@@ -19,8 +19,14 @@ case $cmd in
     fi ;;
   create)
     [ -d .beads ] || { echo "no .beads here" >&2; exit 1; }
+    body=
+    while [ $# -gt 1 ]; do  # options come first, as cl9 gives them; the tests give the title alone or before --json
+      case $1 in --body-file) body=$(cat); shift 2 ;; --json) json=1; shift ;; --) shift; break ;; -*) shift ;; *) break ;; esac
+    done
+    [ -z "$json" ] || set -- "$1" --json
     title=$1; n=$(( $(wc -l < "$store") + 1 )); id="$(basename "$PWD")-$n"
     printf '{"id":"%s","title":"%s","status":"open"}\n' "$id" "$title" >> "$store"
+    [ -z "$body" ] || printf '%s' "$body" > ".beads/$id.txt"
     case " $* " in *" --json "*) printf '{"id":"%s","title":"%s","status":"open"}\n' "$id" "$title" ;;
                    *) echo "Created issue: $id" ;; esac ;;
   list)

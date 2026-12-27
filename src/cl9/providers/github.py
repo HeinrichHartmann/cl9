@@ -3,21 +3,14 @@
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass
-from pathlib import Path
 
 from .. import env
 from ..parts import Difference, PartError
 from . import website
-from .git import Git, git, origin
+from .git import Git
 from .process import capture, found
-
-SLUG = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
-
-
-class GhError(PartError):
-    pass
+from .repo import GhError, call, foreign_top, git, origin, slug
 
 
 @dataclass
@@ -27,18 +20,6 @@ class Repo:
     pages: bool
     branch: str  # the default branch
     by_workflow: bool = True  # Pages are deployed by a workflow, not from a branch
-
-
-def slug(url: str) -> str:
-    """owner/name when the URL is a GitHub one, else empty."""
-    m = SLUG.search(url)
-    return m.group(1) if m else ""
-
-
-def foreign_top(root: Path) -> str:
-    """The enclosing repository when the project is only a folder in it, else empty."""
-    top = git(root, "rev-parse", "--show-toplevel")
-    return top if top and Path(top).resolve() != root.resolve() else ""
 
 
 class GitHub(Git):
@@ -174,8 +155,4 @@ class GitHub(Git):
             raise GhError(f"could not check GitHub: {e}") from None
 
     def _gh(self, *args: str) -> str:
-        r = capture([env.gh(), *args], env=self.project.environment.vars())
-        if r.returncode != 0:
-            lines = (r.stderr or r.stdout).strip().splitlines()
-            raise GhError(f"gh {' '.join(args[:2])}: {lines[-1] if lines else 'failed'}")
-        return r.stdout
+        return call(self.project.environment.vars(), *args)

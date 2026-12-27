@@ -59,3 +59,8 @@ def split_frontmatter(text: str) -> tuple[dict, str]:
 
 def day(v: object) -> str:
     return str(v)[:10] if v else ""
+
+
+def signed(text: str, sender: str) -> str:
+    """A task's text, with the project that left it."""
+    return "\n\n".join(filter(None, (text.strip(), f"Left by the agent of the cl9 project {sender}." if sender else "")))

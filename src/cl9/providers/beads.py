@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .. import env
 from ..parts import Comment, Difference, PartError, Task
+from .items import signed
 from .listed import Listed
 from .process import Timeout, capture, found
 
@@ -63,6 +64,15 @@ class Beads(Listed):
         out = self._bd("comments", self.get(id).id)
         return [Comment(c.get("author") or "", c.get("created_at") or "", c.get("text") or "", str(c.get("id", ""))) for c in out]
 
+    def create(self, title: str, text: str, sender: str = "", public: bool = False) -> str:
+        """Never public: beads' data is not in the repository's files."""
+        if not self._exists():
+            raise PartError("beads not initialized: run `cl9 doctor --fix` there")
+        out = self._ask("create", "--body-file", "-", "--allow-empty-description", "--", title, input=signed(text, sender))
+        if not isinstance(out, dict) or not out.get("id"):
+            raise PartError("bd did not say which task it created")
+        return out["id"]
+
     def _exists(self) -> bool:
         return (self.project.path / ".beads").is_dir()
 
@@ -83,9 +93,13 @@ class Beads(Listed):
         return out
 
     def _bd(self, *args: str) -> list[dict]:
+        out = self._ask(*args)
+        return [x for x in out if isinstance(x, dict)] if isinstance(out, list) else []
+
+    def _ask(self, command: str, *args: str, input: str | None = None) -> object:
         with _lock:
             try:
-                r = capture([env.bd(), *args, "--json"], cwd=self.project.path, timeout=20,
+                r = capture([env.bd(), command, "--json", *args], cwd=self.project.path, timeout=20, input=input,
                             env={**self.project.environment.vars(), "NO_COLOR": "1"})
             except FileNotFoundError:
                 raise PartError("bd is not installed") from None
@@ -94,10 +108,9 @@ class Beads(Listed):
         if r.returncode != 0:
             raise PartError((r.stderr or r.stdout).strip().split("\n")[0] or "bd failed")
         try:
-            out = json.loads(r.stdout) if r.stdout.strip() else None
+            return json.loads(r.stdout) if r.stdout.strip() else None
         except ValueError:
             raise PartError("bd printed something that is not JSON") from None
-        return [x for x in out if isinstance(x, dict)] if isinstance(out, list) else []
 
     def _read(self) -> list[Task]:
         """All issues, newest first. `status` is the board's column: an open one that waits for another is blocked."""

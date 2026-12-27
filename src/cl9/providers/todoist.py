@@ -76,6 +76,9 @@ class Todoist(Listed):
         listed = self._td("comment", "list", f"id:{self.get(id).id}", "--all", "--full")["results"]
         return [Comment("", c.get("postedAt") or "", c.get("content") or "", c["id"]) for c in listed]
 
+    def create(self, title: str, text: str, sender: str = "", public: bool = False) -> str:
+        raise PartError("cl9 cannot create tasks in Todoist yet: use `td task add`")
+
     def _taken(self) -> str:
         """The id of a Todoist project that has this project's name (any case), else empty."""
         name = self.project.spec.name.casefold()

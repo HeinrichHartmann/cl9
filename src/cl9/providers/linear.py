@@ -111,6 +111,9 @@ class Linear(Listed):
         by = lambda c: next((c[k]["name"] for k in ("user", "botActor", "externalUser") if c.get(k)), None) or ""
         return sorted((Comment(by(c), c["createdAt"], c["body"], c["id"]) for c in nodes), key=lambda c: c.created)
 
+    def create(self, title: str, text: str, sender: str = "", public: bool = False) -> str:
+        raise PartError("cl9 cannot create tasks in Linear yet: use `linear issue create`")
+
     def _team(self) -> tuple[str, str]:
         """The team a new project goes to, or why none can be created: every Linear project belongs to a team."""
         name = self.project.spec.name

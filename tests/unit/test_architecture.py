@@ -20,7 +20,7 @@ PARTS = {
     "Storage": ({"changes"}, {"GitHub", "Git", "Fs"}),
     "Environment": ({"vars", "argv", "run"}, {"Direnv"}),
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
-    "Tasks": ({"list", "get", "comments"}, {"Beads", "Todoist", "Linear", "NoTasks"}),
+    "Tasks": ({"list", "get", "comments", "create"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
     "Screen": ({"run", "send"}, {"Herdr", "Tmux", "NoScreen"}),
     "Agent": ({"status", "start", "command"}, {"ClaudeCode", "OpenCode"}),

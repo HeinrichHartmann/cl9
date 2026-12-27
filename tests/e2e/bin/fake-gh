@@ -3,6 +3,7 @@
 <name>.json (what GitHub knows) and <name>.git (bare). Only what cl9 uses."""
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +13,10 @@ DIR.mkdir(exist_ok=True)
 a = sys.argv[1:]
 with (DIR / "calls").open("a") as f:
     f.write(" ".join(a) + "\n")
+
+
+if (DIR / "logged-out").exists():
+    sys.exit("gh: To get started with GitHub CLI, please run: gh auth login")
 
 
 def die(msg):
@@ -37,6 +42,38 @@ if a[:2] == ["repo", "create"]:
 elif a[:2] == ["repo", "edit"]:
     p = repo(a[2])
     p.write_text(json.dumps({**json.loads(p.read_text()), "visibility": a[a.index("--visibility") + 1]}))
+elif a[:2] == ["api", "graphql"]:  # issues live in <name>.json: "issues" as GraphQL gives them, "labels", "comments" by number
+    given = dict(x.split("=", 1) for flag, x in zip(a, a[1:]) if flag == "-f")
+    q = given["query"]
+    d = json.loads(repo(f"{given['owner']}/{given['name']}").read_text())
+    issues = sorted(d.get("issues", []), key=lambda i: i["updatedAt"], reverse=True)
+    if "hasIssuesEnabled" in q:
+        out = {k: {"name": n} if n in d.get("labels", []) else None for k, n in re.findall(r'(\w+): label\(name: "(\w+)"\)', q)}
+        out["hasIssuesEnabled"] = d.get("has_issues", True)
+    elif "totalCount nodes" in q:
+        out = {"issues": {"totalCount": len(issues), "nodes": [{k: i[k] for k in ("number", "updatedAt")} for i in issues[:1]]}}
+    else:
+        wanted = [i for i in issues if f"[{i['state']}]" in q and i["updatedAt"] >= given.get("since", "")]
+        parts = [wanted[:1], wanted[1:]]  # two pages
+        print(json.dumps([{"data": {"repository": {"issues": {"nodes": p}}}} for p in parts]))
+        sys.exit()
+    print(json.dumps({"data": {"repository": out}}))
+elif a[:3] == ["api", "-X", "POST"] and a[3].endswith(("/labels", "/issues")):
+    slug, what = a[3].removeprefix("repos/").rsplit("/", 1)
+    p = repo(slug)
+    d = json.loads(p.read_text())
+    if what == "labels":
+        d.setdefault("labels", []).append(a[a.index("-f") + 1].removeprefix("name="))
+        print("{}")
+    else:
+        d.setdefault("issues", []).append({"number": len(d.get("issues", [])) + 1, **json.load(sys.stdin), "state": "OPEN", "createdAt": "2026-12-27T00:00:00Z",
+                                           "updatedAt": "2026-12-27T00:00:00Z", "closedAt": None, "comments": {"totalCount": 0}, "parent": None,
+                                           "issueType": None, "labels": {"nodes": []}, "blockedBy": {"nodes": []}})
+        print(json.dumps({"html_url": f"https://github.com/{slug}/issues/{len(d['issues'])}"}))
+    p.write_text(json.dumps(d))
+elif a[0] == "api" and "/comments" in a[1]:
+    slug, _, rest = a[1].removeprefix("repos/").partition("/issues/")
+    print(json.dumps([json.loads(repo(slug).read_text()).get("comments", {}).get(rest.split("/")[0], [])]))
 elif a[0] == "api" and a[1] == "-X":
     p = repo(a[3].removeprefix("repos/").removesuffix("/pages"))
     d = json.loads(p.read_text())

@@ -14,10 +14,11 @@ LOCAL_DIR = Path(".cl9") / "local"
 TYPES = ("development", "project", "domain", "operations", "research", "publishing")
 HARNESSES = ("claude", "opencode")
 SCREEN_MANAGERS = ("herdr", "tmux", "none")
-TASK_PROVIDERS = ("beads", "todoist", "linear", "none")
+TASK_PROVIDERS = ("github", "beads", "todoist", "linear", "none")
 STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
 DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
+TASKS_WITH = {"github": "github"}  # the task provider `init` takes unasked, by storage provider; else beads
 STANDARD = 3  # bump only together with a migration (ADR 0004)
 
 
