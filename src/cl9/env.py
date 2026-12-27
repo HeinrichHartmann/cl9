@@ -11,6 +11,13 @@ def home() -> Path:
     return Path(os.environ.get("CL9_HOME") or Path.home() / ".cl9")
 
 
+def cache() -> Path:
+    """What may be lost, such as logs: `cache` in CL9_HOME when that is set, else cl9's folder in the XDG cache."""
+    if os.environ.get("CL9_HOME"):
+        return home() / "cache"
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "cl9"
+
+
 def skill_home() -> Path:
     """Base under which skills are installed (CL9_SKILL_HOME, default HOME)."""
     return Path(os.environ.get("CL9_SKILL_HOME") or Path.home())
@@ -55,3 +62,18 @@ def tmux_server() -> str:
 def tmux_conf() -> str:
     """tmux config file for `tmux -f` (CL9_TMUX_CONF); empty = tmux's own default."""
     return os.environ.get("CL9_TMUX_CONF") or ""
+
+
+def launchctl() -> str:
+    """The launchd control program (CL9_LAUNCHCTL, default launchctl)."""
+    return os.environ.get("CL9_LAUNCHCTL") or "launchctl"
+
+
+def launch_agents() -> Path:
+    """Where launchd looks for the user's agents (CL9_LAUNCH_AGENTS, default ~/Library/LaunchAgents)."""
+    return Path(os.environ.get("CL9_LAUNCH_AGENTS") or Path.home() / "Library" / "LaunchAgents")
+
+
+def daemon_round() -> float:
+    """Seconds between two rounds of the scheduler (CL9_DAEMON_ROUND, default 30). Only the tests set it."""
+    return float(os.environ.get("CL9_DAEMON_ROUND") or 30)

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 from .. import env
 from ..parts import ScreenError
-from .terminals import Terminals
+from .terminals import TIMEOUT, Terminals
 
 
 class Tmux(Terminals):
@@ -30,6 +30,6 @@ class Tmux(Terminals):
 
     def send(self, terminal: str, text: str) -> None:
         for i, argv in enumerate(self._send_argvs(terminal)):
-            ok, err = self._call(argv, text if i == 0 else None)
+            ok, err = self._call(argv, text if i == 0 else None, TIMEOUT)
             if not ok:
                 raise ScreenError(f"tmux send step {i + 1} of 3 failed: {err}", reached=i >= 2)

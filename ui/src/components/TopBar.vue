@@ -18,6 +18,7 @@ const pick = (id) => { open.value = false; location.hash = '#/p/' + encodeURICom
     <a class="logo" :href="hp('tasks')" title="cl9" @click="toggle">cl9 <span>{{ store.project }}<b v-if="mode === 'global'" class="caret">▾</b></span><i class="dot" :class="{ on: store.live }" :title="store.live ? 'live' : 'offline'" /></a>
     <nav>
       <a v-for="[k, name] in NAV" :key="k" :href="hp(k)" :class="{ on: route.top === k }" @click="open = false">{{ name }}</a>
+      <a v-if="mode === 'global'" :href="hp('cron')" :class="{ on: route.top === 'cron' }" @click="open = false">Cron</a>
     </nav>
   </header>
   <div v-if="open" class="picker-bg" @click="open = false">

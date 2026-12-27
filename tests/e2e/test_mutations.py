@@ -113,3 +113,19 @@ def test_doctor_changes_nothing_and_fix_is_done_after_once(sandbox, make):
     assert changed(before, fixed), "nothing to fix: this project proves nothing"
     sandbox.cl9("doctor", p, "--fix", check=False, input="y\n")
     assert changed(fixed, state(sandbox)) == []
+
+
+def test_looking_at_the_daemon_changes_nothing(sandbox):
+    """Before there is a state or a lock, and with a state from an earlier daemon."""
+    sandbox.project("p")
+    sandbox.cl9_home.mkdir(exist_ok=True)
+    (sandbox.cl9_home / "cron.toml").write_text('[morning]\ncron = "30 7 * * *"\nto = "all"\ntext = "hello"\n')
+    for _ in range(2):
+        before = state(sandbox)
+        for args in (["cron", "list"], ["cron", "list", "--json"], ["daemon", "status"]):
+            sandbox.cl9(*args)
+        assert changed(before, state(sandbox)) == []
+        (sandbox.cl9_home / "state").mkdir(exist_ok=True)
+        (sandbox.cl9_home / "state/daemon.lock").write_text("")
+        (sandbox.cl9_home / "state/cron.json").write_text(json.dumps({"handled": {}, "waiting": [], "results": {"morning": {
+            "1": {"result": "sending", "time": "2027-01-04T06:30:00Z", "msg": "morning-20270104-0630", "detail": ""}}}}))

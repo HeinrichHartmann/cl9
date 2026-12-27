@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 from .. import env
 from ..parts import ScreenError
-from .terminals import Terminals
+from .terminals import TIMEOUT, Terminals
 
 
 class Herdr(Terminals):
@@ -30,6 +30,6 @@ class Herdr(Terminals):
 
     def send(self, terminal: str, text: str) -> None:
         """`hc send` pastes the text and presses enter itself."""
-        ok, err = self._call(self._send_argv(terminal, text))
+        ok, err = self._call(self._send_argv(terminal, text), timeout=TIMEOUT)
         if not ok:
             raise ScreenError(f"hc send failed: {err}")

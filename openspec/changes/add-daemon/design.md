@@ -35,7 +35,7 @@
   `cl9 send` still refuses a working agent without `--force`; for cl9d only `blocked` holds a prompt up.
 - **Not ready, no terminal, blocked, refused by the screen manager:** nothing was sent, so the prompt goes (back) to waiting.
 - **Audit log:** `audit.py`, append and prune; pruning rewrites the file atomically.
-- **`daemon.log`:** launchd holds it open, so the daemon copies it to `daemon.log.1` and truncates it in place, and only when its
+- **`daemon.log`:** the login shell opens it for appending (launchd would not start the job without the folder); the daemon copies it to `daemon.log.1` and truncates it in place, and only when its
   output is that file. Writing to the log never raises.
 - **Timeouts** of 10 s when sending and in `started_of`, not when an agent is launched: `cl9 start` would forget one that comes
   up late; `TimeoutExpired` is no `OSError`. In `send` it means uncertain.

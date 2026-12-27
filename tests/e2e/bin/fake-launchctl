@@ -1,0 +1,21 @@
+#!/bin/sh
+# Fake launchctl for the tests (selected via CL9_LAUNCHCTL); no test reaches launchd, and nothing is ever started.
+# $FAKE_LAUNCHCTL_DIR: `loaded` holds the path of the loaded agent file; `calls` every call.
+set -e
+dir=${FAKE_LAUNCHCTL_DIR:?}
+mkdir -p "$dir"
+echo "$*" >> "$dir/calls"
+case $1 in
+  print)
+    [ -f "$dir/loaded" ] || { echo "Could not find service \"$2\"" >&2; exit 113; }
+    echo "$2 = {"
+    echo "}" ;;
+  bootstrap)
+    [ ! -f "$dir/loaded" ] || { echo "Bootstrap failed: 37: Operation already in progress" >&2; exit 37; }
+    [ -f "$3" ] || { echo "Bootstrap failed: 2: No such file or directory" >&2; exit 2; }
+    echo "$3" > "$dir/loaded" ;;
+  bootout)
+    [ -f "$dir/loaded" ] || { echo "Boot-out failed: 3: No such process" >&2; exit 3; }
+    rm "$dir/loaded" ;;
+  *) echo "fake-launchctl: unsupported: $*" >&2; exit 2 ;;
+esac

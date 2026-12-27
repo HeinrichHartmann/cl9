@@ -13,13 +13,13 @@ from pathlib import Path
 from .. import env
 from ..manifest import MANIFEST, default_resume
 from ..parts import Agent, Difference, PartError, Running
-from .process import capture
+from .process import Timeout, capture
 
 SCRIPT = Path(".cl9/hooks/status.sh")
 SETTINGS = Path(".claude/settings.local.json")
 SESSIONS = Path(".cl9/sessions")  # retired
 MASTER_PID = Path(".cl9/master.pid")
-EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "Notification", "SessionEnd")
+EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "Notification", "SessionEnd")
 SUFFIX = '.cl9/hooks/status.sh"'  # recognises cl9's entries whatever root they point at
 
 
@@ -107,8 +107,9 @@ def read_master_pid(root: Path) -> tuple[Running, str] | None:
 def started_of(pid: int) -> str:
     """The process start time as `ps` prints it (same command as the hook); empty when ps cannot say."""
     try:
-        r = capture(["ps", "-o", "lstart=", "-p", str(pid)], env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
-    except OSError:
+        r = capture(["ps", "-o", "lstart=", "-p", str(pid)], env={**os.environ, "LC_ALL": "C", "TZ": "UTC"},
+                    timeout=10)
+    except (OSError, Timeout):
         return ""
     return r.stdout.strip()
 

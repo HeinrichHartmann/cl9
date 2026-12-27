@@ -8,9 +8,11 @@ input=$(cat)
 sid=$(printf '%s' "$input" | sed -n 's/.*"session_id" *: *"\([^"]*\)".*/\1/p' | head -n 1)
 ev=$(printf '%s' "$input" | sed -n 's/.*"hook_event_name" *: *"\([^"]*\)".*/\1/p' | head -n 1)
 case "$ev" in
-  SessionStart) state=started ;;
+  SessionStart)  # a compaction happens during a turn as well as between turns: it says nothing
+    case "$(printf '%s' "$input" | sed -n 's/.*"source" *: *"\([^"]*\)".*/\1/p' | head -n 1)" in compact) exit 0 ;; esac
+    state=started ;;
   UserPromptSubmit) state=working ;;
-  Stop) state=idle ;;
+  Stop|StopFailure|Interrupt) state=idle ;;  # done, broken off by an API error, interrupted by the user
   Notification)  # only a question for the user blocks; idle_prompt, auth_success etc. change nothing
     nt=$(printf '%s' "$input" | sed -n 's/.*"notification_type" *: *"\([^"]*\)".*/\1/p' | head -n 1)
     case "$nt" in permission_prompt|elicitation_dialog) state=blocked ;; *) exit 0 ;; esac ;;
