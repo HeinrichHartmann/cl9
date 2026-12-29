@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-harness-profiles. Update Purpose after archive.
+Named ways to run a project's agent, where they are defined, and how a project gets one (ADR 0020).
 
 ## Requirements
 

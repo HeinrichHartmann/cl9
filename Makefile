@@ -1,15 +1,17 @@
-.PHONY: test typecheck e2e e2e-real e2e-sudo vm-test vm-clean lint install ui ui-check ui-dev
+.PHONY: test typecheck e2e e2e-real e2e-sudo e2e-nono vm-test vm-clean lint install ui ui-check ui-dev
 UV ?= uv
 test: typecheck
 	$(UV) run pytest -q
 typecheck:
 	$(UV) run pyright
 e2e:
-	$(UV) run pytest -q -m 'e2e and not real_bd and not real_sudo'
+	$(UV) run pytest -q -m 'e2e and not real_bd and not real_sudo and not real_nono'
 e2e-real:
 	$(UV) run pytest -q -m real_bd
 e2e-sudo:  # creates and removes Unix accounts: for CI and the VM, never on your own machine
 	CL9_TEST_SUDO=1 $(UV) run pytest -q -m real_sudo tests/e2e/test_unix_user.py
+e2e-nono:
+	$(UV) run pytest -q -m real_nono
 vm-test:  # the same in a Debian VM on this machine (needs Lima)
 	tests/vm/run.sh make e2e-sudo
 vm-clean:

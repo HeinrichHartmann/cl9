@@ -2,12 +2,12 @@
 
 ## Purpose
 
-TBD - created by archiving change add-unix-user-isolation. Update Purpose after archive.
+What keeps a project's processes away from the rest of the machine: nono or a Unix user of its own, how it is set up, and what the owner agrees to (ADR 0021).
 
 ## Requirements
 
 ### Requirement: Isolation is declared and never weaker than declared
-The manifest's `[isolation] provider` SHALL be `none` (default) or `unix-user`. When the declared isolation is not in place, or
+The manifest's `[isolation] provider` SHALL be `none` (default), `nono`, `nono-global-read` or `unix-user`. When the declared isolation is not in place, or
 unknown, cl9 SHALL NOT start the agent. A project whose folder belongs to a cl9 account SHALL NOT run without that account,
 whatever its manifest says.
 
@@ -64,3 +64,25 @@ password from it to act as a project user, setup SHALL offer, among the commands
 #### Scenario: Rule not needed
 - **WHEN** the operator may use sudo for everything without a password
 - **THEN** no rule is offered
+
+### Requirement: nono limits writing to the project
+With `nono` or `nono-global-read` the agent and `cl9 run` SHALL run inside nono with write access to the project and to what nono's
+profile for Claude Code opens. `nono` SHALL read the project and installed tools; `nono-global-read` SHALL read everything and exist
+on macOS only. When nono, its profile or the agreed rules are missing, nothing SHALL start.
+
+#### Scenario: Neighbour
+- **WHEN** a command run with `cl9 run` in a `nono` project tries to change or delete files of another project
+- **THEN** it fails and the files are unchanged
+
+#### Scenario: Agent works as before
+- **WHEN** the agent was started inside nono
+- **THEN** its state is recognised and `cl9 send` from outside reaches it
+
+### Requirement: The project keeps its rules, the owner agrees to changes
+`doctor --fix` SHALL write `.cl9/nono.json` once and SHALL NOT change an edited one. `start` SHALL show what changed since the owner last
+agreed and ask on a terminal; not agreed to, or without a terminal, the rules from before SHALL apply. Going from nono to `none`
+SHALL need the same agreement.
+
+#### Scenario: Agent asks for more
+- **WHEN** a line was added to `.cl9/nono.json` and `cl9 start` runs without a terminal
+- **THEN** the line is shown and nono gets the rules from before

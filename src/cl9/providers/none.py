@@ -48,7 +48,7 @@ class NoIsolation(Isolation):
         return [Difference("error", why)] if (why := self._leaving()) else []
 
     def fix(self) -> None:
-        if why := self._leaving():
+        if why := self._foreign():
             raise PartError(why)
 
     def help(self) -> str:
@@ -65,7 +65,21 @@ class NoIsolation(Isolation):
     def settle(self, approve: Callable[[list[str]], bool]) -> Path:
         return self.project.path
 
+    def waiting(self) -> list[str]:
+        return ["- nono: the project would run without isolation"] if self._agreed().exists() else []
+
+    def agree(self) -> None:
+        self._agreed().unlink(missing_ok=True)
+
+    def _agreed(self) -> Path:
+        return self.project.path / ".cl9/nono.approved.json"
+
     def _leaving(self) -> str:
+        if self.waiting():
+            return "the project ran inside nono, and the manifest asks for no isolation now: `cl9 start` on a terminal asks whether to go on without"
+        return self._foreign()
+
+    def _foreign(self) -> str:
         user = account.other(self.project.path)
         return f"the project belongs to the user {user}, but the manifest asks for no isolation: set [isolation] provider = \"unix-user\"" if user else ""
 
@@ -73,8 +87,11 @@ class NoIsolation(Isolation):
 class UnknownIsolation(NoIsolation):
     """The manifest asks for something this cl9 does not know. Nothing starts: it would have less isolation than meant."""
 
-    def _leaving(self) -> str:
+    def _foreign(self) -> str:
         return "the manifest asks for an isolation this cl9 does not have, nothing is started or changed"
+
+    def waiting(self) -> list[str]:
+        return []
 
 
 class NoScreen(Screen):

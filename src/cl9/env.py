@@ -64,6 +64,11 @@ def tmux_conf() -> str:
     return os.environ.get("CL9_TMUX_CONF") or ""
 
 
+def nono() -> str:
+    """The sandbox program (CL9_NONO, default nono)."""
+    return os.environ.get("CL9_NONO") or "nono"
+
+
 def launchctl() -> str:
     """The launchd control program (CL9_LAUNCHCTL, default launchctl)."""
     return os.environ.get("CL9_LAUNCHCTL") or "launchctl"

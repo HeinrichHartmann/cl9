@@ -63,8 +63,20 @@ wrap = ["caffeinate", "-i"]        # optional: put in front of the harness
 
 ### Isolation
 
-With `provider = "unix-user"` under `[isolation]` in `.cl9/project.toml`, a project runs as a Linux user of its own in
-`/home/cl9-NAME/project` ([`adr/0021-isolation.md`](adr/0021-isolation.md)). The host needs `sudo` and `acl`.
+`provider` under `[isolation]` in `.cl9/project.toml` ([`adr/0021-isolation.md`](adr/0021-isolation.md)):
+
+| | Writes | Reads | On |
+|---|---|---|---|
+| `none` (default) | everything | everything | |
+| `nono` | the project | the project and the tools | macOS, Linux |
+| `nono-global-read` | the project | everything, also secrets | macOS |
+| `unix-user` | its own home | what is open to all users | Linux |
+
+**nono** ([nono.sh](https://nono.sh)) prevents accidents, not sabotage. It needs `nono` and `nono pull nolabs-ai/claude`. Then
+`cl9 doctor --fix` writes `.cl9/nono.json`, a plain nono file that is yours to edit; `cl9 start` shows changes to it and asks.
+
+**A Unix user of its own.** With `provider = "unix-user"` under `[isolation]` in `.cl9/project.toml`, a project runs as a Linux user of its own in
+`/home/cl9-NAME/project`. The host needs `sudo` and `acl`.
 
 ```bash
 cl9 doctor --fix --yes          # shows the commands that need root, asks, moves the project, sets it up
@@ -142,7 +154,7 @@ make e2e-real  # the one test against the real bd (slow, marked real_bd; not in 
 
 End-to-end tests run the working tree's `cl9` as a subprocess against throw-away projects, with real
 git, a fake Claude (`tests/e2e/bin/fake-claude`), a fake bd (`tests/e2e/bin/fake-bd`) and a private
-tmux server. They are isolated only through `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE`, `CL9_BD`,
+tmux server. They are isolated only through `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE`, `CL9_BD`, `CL9_NONO`,
 `CL9_BIN` (the cl9 the fake Claude replies with), `CL9_LAUNCHCTL` (a fake), `CL9_LAUNCH_AGENTS` (a folder in the sandbox), `CL9_DAEMON_ROUND` (seconds between two rounds of the daemon), `CL9_TMUX` (the private tmux socket), `CL9_TMUX_CONF` (`/dev/null`: tmux `-f`) and `CL9_HC` (a stub that fails) (never `HOME`), and are skipped when `tmux` is missing. `make e2e-real` builds the
 playground with the real `bd` (skipped without it). To extend the harness, use the `sandbox` fixture
 (`sandbox.project(...)`, `playground(sandbox)`, `old_project(sandbox)`, `sandbox.cl9(...)`, the `tmux`

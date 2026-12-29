@@ -101,6 +101,11 @@ class UnixUser(Isolation):
                 raise PartError(f"exit {code}: {shlex.join(c)}; what was done before stays, run the command again to go on")
         return self._home / "project"
 
+    def waiting(self) -> list[str]:
+        return []
+
+    def agree(self) -> None: ...
+
     # ---- how it is --------------------------------------------------------------------------------
 
     def _settled(self) -> bool:

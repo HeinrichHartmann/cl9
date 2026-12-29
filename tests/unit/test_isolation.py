@@ -47,7 +47,7 @@ def test_nothing_starts_before_it_is_isolated(linux):
 
 def test_an_unknown_provider_starts_and_changes_nothing(linux):
     m = spec()
-    m.isolation = "nono"
+    m.isolation = "jail"
     p = Project(linux, m)
     assert "isolation.provider" in "\n".join(m.problems())
     for act in (p.agent.command, p.isolation.fix):

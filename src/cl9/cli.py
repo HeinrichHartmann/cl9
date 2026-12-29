@@ -131,6 +131,12 @@ def start(project: Project) -> None:
     if rec := project.agent.status():
         click.echo(f"{m.name}: already running in {rec.terminal}")
         return
+    if lines := project.isolation.waiting():
+        click.echo("the isolation rules have changed:\n" + "\n".join(f"  {ln}" for ln in lines))
+        if sys.stdin.isatty() and click.confirm("start with these?"):
+            project.isolation.agree()
+        else:
+            click.echo("not agreed to: the rules from before apply")
     try:
         project.agent.start()
     except PartError as e:
