@@ -102,7 +102,7 @@ class UnixUser(Isolation):
 
     def _settled(self) -> bool:
         who = account.owner(self.project.path)
-        return who is not None and (who.pw_name, who.pw_gecos) == (self._user, self._mark) and self.project.path == self._home / "project"
+        return who is not None and (who.pw_name, account.full_name(who)) == (self._user, self._mark) and self.project.path == self._home / "project"
 
     def _impossible(self) -> str:
         if sys.platform != "linux":
@@ -114,7 +114,7 @@ class UnixUser(Isolation):
         if not 4 < len(self._user) <= 32:
             return f"no user name can be made of the project's name ({self._user!r}: 5 to 32 characters)"
         who = account.named(self._user)
-        if who and who.pw_gecos != self._mark:
+        if who and account.full_name(who) != self._mark:
             return f"the user {self._user} exists and is not this project's; rename the project or remove that user"
         there = account.owner(self.project.path)
         if there and there.pw_name != self._user:

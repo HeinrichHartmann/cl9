@@ -9,13 +9,18 @@ from collections.abc import Sequence
 from pathlib import Path
 
 GROUP = "cl9-agents"
-MARK = "cl9:"  # comment field: cl9:<uuid of the project>
+MARK = "cl9 "  # comment field: `cl9 <uuid of the project>`; a colon is not allowed there
 KEEP = "TMUX_PANE,HC_TERMINAL_ID,TERM"  # the status hook records the terminal; sudo would drop it
 ENTER = 'cd "$0" && exec "$@"'
 
 
 def is_ours(who: pwd.struct_passwd) -> bool:
     return who.pw_name.startswith("cl9-") and who.pw_gecos.startswith(MARK)
+
+
+def full_name(who: pwd.struct_passwd) -> str:
+    """The part of the comment only root can change; what follows a comma is the user's own (`chfn`)."""
+    return who.pw_gecos.partition(",")[0]
 
 
 def named(name: str) -> pwd.struct_passwd | None:

@@ -44,7 +44,7 @@ def calls(sandbox) -> list[tuple[str, str]]:
 def edit(p: Path, old: str, new: str) -> None:
     m = p / ".cl9/project.toml"
     assert old in m.read_text()
-    m.write_text(m.read_text().replace(old, new))
+    m.write_text(m.read_text().replace(old, new, 1))
 
 
 def bare(sandbox) -> Path:

@@ -542,7 +542,7 @@ def test_providers_none_round_trip(repo, monkeypatch):
     assert (m.tasks_provider, m.screen_manager) == ("none", "tmux")
     assert not (repo / ".beads").exists()
     assert not sev(repo, "tasks")
-    assert 'provider = "none"' in (repo / ".cl9/project.toml").read_text()
+    assert '[tasks]\nprovider = "none"' in (repo / ".cl9/project.toml").read_text()
     Project(repo, m).tasks.fix()  # bd does not run here either
 
 

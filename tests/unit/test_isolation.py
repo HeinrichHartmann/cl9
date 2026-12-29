@@ -20,7 +20,7 @@ def spec(**more):
     return Manifest(name="My App", type="research", uuid=UUID, main=Main(profile="claude-yolo", session="S"), isolation="unix-user", **more)
 
 
-def entry(name="cl9-my-app", uid=4242, gecos=f"cl9:{UUID}"):
+def entry(name="cl9-my-app", uid=4242, gecos=f"cl9 {UUID},room 1"):
     return pwd.struct_passwd((name, "x", uid, uid, gecos, f"/home/{name}", "/bin/bash"))
 
 
@@ -64,7 +64,7 @@ def test_the_commands_are_shown_and_need_a_terminal(linux, monkeypatch):
     assert r.exit_code == 1 and not ran and linux.exists()
     lines = [ln.split()[0] for ln in r.output.split("as root:\n")[1].splitlines() if ln.startswith("  ") and "failed" not in ln]
     assert lines == ["groupadd", "useradd", "chmod", "setfacl", "mv", "setfacl", "chown"]
-    assert f"--comment cl9:{UUID} cl9-my-app" in r.output and "sudo cl9 doctor --fix --yes" in r.output
+    assert f"--comment 'cl9 {UUID}' cl9-my-app" in r.output and "sudo cl9 doctor --fix --yes" in r.output
     ran.clear()
     CliRunner().invoke(main, ["doctor", str(linux), "--fix"])  # without --yes nobody is asked
     assert not ran
@@ -85,7 +85,7 @@ def test_a_project_that_must_not_move(linux, monkeypatch):
 
 
 def test_an_account_of_somebody_else_is_never_taken(linux, monkeypatch):
-    monkeypatch.setattr(account, "named", lambda n: entry(gecos="cl9:another"))
+    monkeypatch.setattr(account, "named", lambda n: entry(gecos="cl9 another"))
     with pytest.raises(PartError, match="is not this project's"):
         Project.load(linux).isolation.settle(lambda _: True)
 
