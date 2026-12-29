@@ -218,6 +218,7 @@ class ClaudeCode(Agent):
     def start(self) -> None:
         """A fresh conversation gets its id here, recorded before the launch: the hook knows the agent by it."""
         p, main = self.project, self.project.spec.main
+        self.command()  # refuses without the isolation asked for: before anything is installed
         p.environment.ready()
         if main.session:
             return self._launch(self.command())

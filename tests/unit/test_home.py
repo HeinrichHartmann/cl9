@@ -79,6 +79,7 @@ def test_start_needs_a_ready_environment(project, monkeypatch):
         return process.CompletedProcess(argv, 0, "claude\n" if "sh" in argv else "", "")
     monkeypatch.setattr(mise, "capture", capture)
     monkeypatch.setattr(mise, "found", lambda *a: True)
+    monkeypatch.setattr(project.isolation, "argv", lambda command: [*command])
     monkeypatch.setattr(claude.ClaudeCode, "_launch", lambda *a: pytest.fail("launched"))
     with pytest.raises(PartError, match="not in the project's environment: claude"):
         project.agent.start()

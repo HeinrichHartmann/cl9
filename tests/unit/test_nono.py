@@ -69,6 +69,7 @@ def test_only_doctor_asks_and_start_only_starts(make, monkeypatch):
 def test_start_moves_nothing(make, monkeypatch):
     p = make("unix-user")
     monkeypatch.setattr("cl9.providers.unix_user.as_root", lambda c: pytest.fail("ran as root"))
+    monkeypatch.setattr("cl9.providers.mise.Mise.ready", lambda self: pytest.fail("installed something"))
     monkeypatch.setattr(cli.doctor.click, "confirm", lambda q: pytest.fail("asked"))
     monkeypatch.setattr(cli.doctor.sys, "stdin", type("T", (), {"isatty": lambda s: True})())
     with pytest.raises(cli.click.ClickException, match="not isolated yet, nothing started: `cl9 doctor --fix --yes`"):
