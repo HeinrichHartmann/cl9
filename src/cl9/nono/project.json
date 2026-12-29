@@ -1,11 +1,11 @@
 {
   "extends": "nolabs-ai/claude",
-  "meta": { "name": "cl9-project", "version": "1.1.0" },
+  "meta": { "name": "cl9-project", "version": "1.2.0" },
   "groups": {
     "include": ["mise_manager"]
   },
   "filesystem": {
-    "allow": ["$HOME/.npm"],
+    "allow": ["$HOME/.npm", "$HOME/.dolt"],
     "read": ["$HOME/.agents", "$HOME/.config/gh", "$HOME/.config/direnv", "$HOME/.local/share/direnv"]
   },
   "environment": {
@@ -18,5 +18,8 @@
       "MOZ_DISABLE_CONTENT_SANDBOX": "1"
     }
   },
-  "unsafe_macos_seatbelt_rules": ["(allow mach-register (global-name-regex #\"^org[.](chromium|mozilla)[.]\"))"]
+  "unsafe_macos_seatbelt_rules": [
+    "(allow mach-register (global-name-regex #\"^org[.](chromium|mozilla)[.]\"))",
+    "(allow iokit-open (iokit-user-client-class \"RootDomainUserClient\"))"
+  ]
 }

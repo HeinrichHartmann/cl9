@@ -97,7 +97,7 @@ the file and run `cl9 doctor --fix`.
 | Systems | macOS, Linux | macOS |
 
 Both start from nono's own profile for Claude Code (`nolabs-ai/claude`) and stay close to it. It also lets programs write in
-`~/.claude`, which all projects share, in caches and in temporary folders; we add `~/.npm`. The network is open.
+`~/.claude`, which all projects share, in caches and in temporary folders; we add `~/.npm`, and `~/.dolt` for beads. The network is open.
 `~/.ssh` stays closed, so `project` lets git reach GitHub over HTTPS with the login of `gh`, also for remotes given as `git@github.com:`.
 
 - **The rules are a plain nono file in the project**, `.cl9/nono.json`. `cl9 doctor --fix` writes the default once and never touches a
@@ -109,7 +109,8 @@ Both start from nono's own profile for Claude Code (`nolabs-ai/claude`) and stay
   in the file, a missing profile, or rules this system cannot enforce, such as `global-read` on Linux.
 - **cl9's own `git` and `bd` calls stay outside**: they are the operator's, and this is not about sabotage.
 - **Browser tests** (found with the first real project): Chromium and Firefox talk to their own processes through names they register with
-  macOS; both presets allow names beginning with `org.chromium.` and `org.mozilla.`, and nothing else. Firefox and WebKit bring a sandbox of
+  macOS; both presets allow names beginning with `org.chromium.` and `org.mozilla.`, and nothing else. Older Chromium also crashes without one
+  power management interface (`RootDomainUserClient`). Firefox and WebKit bring a sandbox of
   their own, which macOS does not allow inside another. Firefox can do without (`MOZ_DISABLE_CONTENT_SANDBOX`), WebKit cannot: those tests run
   outside, or in CI.
 - Servers for MCP that keep files elsewhere in the home are closed in `project`. A project that needs one adds its folder.

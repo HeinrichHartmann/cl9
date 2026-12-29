@@ -6,6 +6,7 @@ cl9 does not judge the rules: whether they work, on this system too, nono says i
 from __future__ import annotations
 
 import difflib
+import json
 import os
 from collections.abc import Sequence
 from importlib import resources
@@ -19,6 +20,14 @@ RULES = Path(".cl9/nono.json")
 MARK = "NONO_CAP_FILE"  # nono sets it for what it runs
 PRESETS = resources.files("cl9").joinpath("nono")  # files to start from
 DEFAULT = "project"
+
+
+def _lines(rules: str) -> list[str]:
+    """One value on each line, however the file is laid out: only what the rules say is a change."""
+    try:
+        return json.dumps(json.loads(rules), indent=2).splitlines()
+    except ValueError:  # comments, or a mistake
+        return rules.splitlines()
 
 
 class Nono(Isolation):
@@ -69,8 +78,8 @@ class Nono(Isolation):
         if self.inside() or not rules.exists():
             return []
         self._shown = rules.read_text()
-        old = agreed.read_text().splitlines() if agreed.exists() else []
-        return [ln for ln in difflib.ndiff(old, self._shown.splitlines()) if ln[0] in "+-" and ln[1:].strip()]
+        old = _lines(agreed.read_text()) if agreed.exists() else []
+        return [ln for ln in difflib.ndiff(old, _lines(self._shown)) if ln[0] in "+-" and ln[1:].strip()]
 
     def apply(self) -> Path:
         if self._shown:

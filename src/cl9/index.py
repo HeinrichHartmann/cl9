@@ -71,7 +71,7 @@ def file() -> Path:
 def load() -> Index:
     try:
         data = tomllib.loads(file().read_text())
-    except FileNotFoundError:
+    except (FileNotFoundError, PermissionError):  # the second: an isolated agent; the index is the operator's
         return Index()
     except tomllib.TOMLDecodeError as e:
         raise IndexCorrupt(f"invalid TOML in {file()}: {e}") from None

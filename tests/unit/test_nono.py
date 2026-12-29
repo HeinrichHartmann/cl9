@@ -47,7 +47,7 @@ def test_the_preset_is_written_once_and_used(make, preset):
     rules.write_text(rules.read_text().replace('"$HOME/.npm"', '"$HOME/.npm", "$HOME/more"'))
     p.isolation.fix()
     assert "$HOME/more" in rules.read_text() and "$HOME/more" not in approved.read_text()
-    assert [ln[0] for ln in p.isolation.pending()] == ["-", "+"] and "has changed" in p.isolation.diff()[0].text
+    assert [ln.split() for ln in p.isolation.pending()] == [["+", '"$HOME/more",']] and "has changed" in p.isolation.diff()[0].text
 
 
 def test_only_doctor_asks_and_start_only_starts(make, monkeypatch):
