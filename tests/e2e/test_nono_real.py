@@ -24,24 +24,29 @@ def projects(sandbox):
     shutil.rmtree(root)
 
 
-@pytest.mark.parametrize("provider", ["nono", pytest.param("nono-global-read", marks=pytest.mark.skipif(sys.platform != "darwin", reason="macOS only"))])
-def test_agent_in_nono(sandbox, tmux, projects, provider):
+@pytest.mark.parametrize("preset", ["project", "global-read"])
+def test_agent_in_nono(sandbox, tmux, projects, preset):
     p, other = sandbox.project("one"), sandbox.project("two")
     shutil.copy(FAKE_CLAUDE, p / "fake-claude")
     env = {"CL9_CLAUDE": str(p / "fake-claude")}
     f = p / ".cl9/project.toml"
-    f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', f'[isolation]\nprovider = "{provider}"').replace('manager = "herdr"', 'manager = "tmux"')
+    f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', f'[isolation]\nprovider = "nono"\npreset = "{preset}"').replace('manager = "herdr"', 'manager = "tmux"')
                  + '\n[labels]\nstatus = "active"\n')
     assert "agreed" in sandbox.cl9("start", cwd=p, check=False, env=env).stderr
     sandbox.cl9("doctor", p, "--fix", check=False)
     r = sandbox.cl9("doctor", p, check=False)
+    if preset == "global-read" and sys.platform != "darwin":  # nono cannot do it there, and says so itself
+        assert "Refusing to grant '/'" in r.stdout
+        r = sandbox.cl9("start", cwd=p, check=False, env=env)
+        assert r.returncode == 1 and "Refusing to grant '/'" in r.stderr
+        return
     assert "isolation" not in r.stdout, r.stdout
 
     inside = lambda script: sandbox.cl9("run", "--", "sh", "-c", script, cwd=p, check=False).returncode == 0
     assert inside("echo x > mine") and (p / "mine").exists()
     assert not inside(f"echo x > {other}/theirs") and not inside(f"rm -rf {other}/wiki") and (other / "wiki").is_dir()
     assert not inside("touch ~/.cl9-nono-test-file") and not (Path.home() / ".cl9-nono-test-file").exists()
-    assert inside(f"ls {other}") is (provider == "nono-global-read")
+    assert inside(f"ls {other}") is (preset == "global-read")
 
     sandbox.cl9("start", cwd=p, env=env)
     master = lambda: json.loads(sandbox.cl9("info", "--json", cwd=p, env=env).stdout)["master"]

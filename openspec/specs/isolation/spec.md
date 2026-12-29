@@ -7,7 +7,7 @@ What keeps a project's processes away from the rest of the machine: nono or a Un
 ## Requirements
 
 ### Requirement: Isolation is declared and never weaker than declared
-The manifest's `[isolation] provider` SHALL be `none` (default), `nono`, `nono-global-read` or `unix-user`. When the declared isolation is not in place, or
+The manifest's `[isolation] provider` SHALL be `none` (default), `nono` or `unix-user`. When the declared isolation is not in place, or
 unknown, cl9 SHALL NOT start the agent. A project whose folder belongs to a cl9 account SHALL NOT run without that account,
 whatever its manifest says.
 
@@ -66,9 +66,13 @@ password from it to act as a project user, setup SHALL offer, among the commands
 - **THEN** no rule is offered
 
 ### Requirement: nono limits writing to the project
-With `nono` or `nono-global-read` the agent and `cl9 run` SHALL run inside nono with write access to the project and to what nono's
-profile for Claude Code opens. `nono` SHALL read the project and installed tools; `nono-global-read` SHALL read everything and exist
-on macOS only. When nono, its profile or the agreed rules are missing, nothing SHALL start.
+With `nono` the agent and `cl9 run` SHALL run inside nono. Both presets SHALL give write access to the project and to what nono's profile
+for Claude Code opens; `project` (default) SHALL read the project and installed tools, `global-read` everything. When no rules were
+agreed to, or a dry run of nono refuses them on this system, nothing SHALL start and cl9 SHALL pass on what nono says.
+
+#### Scenario: Not possible on this system
+- **WHEN** a project with the preset `global-read` is started on Linux
+- **THEN** `cl9 start` exits 1 with nono's own message
 
 #### Scenario: Neighbour
 - **WHEN** a command run with `cl9 run` in a `nono` project tries to change or delete files of another project
@@ -79,7 +83,7 @@ on macOS only. When nono, its profile or the agreed rules are missing, nothing S
 - **THEN** its state is recognised and `cl9 send` from outside reaches it
 
 ### Requirement: The project keeps its rules, the owner agrees to changes
-`doctor --fix` SHALL write `.cl9/nono.json` once and SHALL NOT change an edited one. `start` SHALL show what changed since the owner last
+`doctor --fix` SHALL write `.cl9/nono.json` from `[isolation] preset` when it is missing and SHALL NOT change an existing one. `start` SHALL show what changed since the owner last
 agreed and ask on a terminal; not agreed to, or without a terminal, the rules from before SHALL apply. Going from nono to `none`
 SHALL need the same agreement.
 

@@ -1,6 +1,6 @@
 {
   "extends": "nolabs-ai/claude",
-  "meta": { "name": "cl9-nono-global-read", "version": "1.0.0" },
+  "meta": { "name": "cl9-global-read", "version": "1.0.0" },
   "allow_parent_of_protected": true,
   "filesystem": {
     "allow": ["$HOME/.npm"],

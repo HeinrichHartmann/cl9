@@ -69,11 +69,12 @@ wrap = ["caffeinate", "-i"]        # optional: put in front of the harness
 |---|---|---|---|
 | `none` (default) | everything | everything | |
 | `nono` | the project | the project and the tools | macOS, Linux |
-| `nono-global-read` | the project | everything, also secrets | macOS |
+| `nono` with `preset = "global-read"` | the project | everything, also secrets | macOS |
 | `unix-user` | its own home | what is open to all users | Linux |
 
 **nono** ([nono.sh](https://nono.sh)) prevents accidents, not sabotage. It needs `nono` and `nono pull nolabs-ai/claude`. Then
 `cl9 doctor --fix` writes `.cl9/nono.json`, a plain nono file that is yours to edit; `cl9 start` shows changes to it and asks.
+`preset` only chooses the file to start from; for another one, delete `.cl9/nono.json` and run `cl9 doctor --fix` again.
 
 **A Unix user of its own.** With `provider = "unix-user"` under `[isolation]` in `.cl9/project.toml`, a project runs as a Linux user of its own in
 `/home/cl9-NAME/project`. The host needs `sudo` and `acl`.
