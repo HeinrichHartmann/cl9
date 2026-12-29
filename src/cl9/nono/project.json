@@ -1,10 +1,12 @@
 {
   "extends": "nolabs-ai/claude",
-  "meta": { "name": "cl9-project", "version": "1.0.0" },
-  "groups": { "include": ["mise_manager"] },
+  "meta": { "name": "cl9-project", "version": "1.1.0" },
+  "groups": {
+    "include": ["mise_manager"]
+  },
   "filesystem": {
     "allow": ["$HOME/.npm"],
-    "read": ["$HOME/.config/gh", "$HOME/.config/direnv", "$HOME/.local/share/direnv"]
+    "read": ["$HOME/.agents", "$HOME/.config/gh", "$HOME/.config/direnv", "$HOME/.local/share/direnv"]
   },
   "environment": {
     "set_vars": {
@@ -12,7 +14,9 @@
       "GIT_CONFIG_KEY_0": "url.https://github.com/.insteadOf",
       "GIT_CONFIG_VALUE_0": "git@github.com:",
       "GIT_CONFIG_KEY_1": "credential.https://github.com.helper",
-      "GIT_CONFIG_VALUE_1": "!gh auth git-credential"
+      "GIT_CONFIG_VALUE_1": "!gh auth git-credential",
+      "MOZ_DISABLE_CONTENT_SANDBOX": "1"
     }
-  }
+  },
+  "unsafe_macos_seatbelt_rules": ["(allow mach-register (global-name-regex #\"^org[.](chromium|mozilla)[.]\"))"]
 }

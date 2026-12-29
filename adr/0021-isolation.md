@@ -108,6 +108,11 @@ Both start from nono's own profile for Claude Code (`nolabs-ai/claude`) and stay
 - **nono judges the rules, not cl9.** Before a start and in `doctor`, cl9 asks nono for a dry run and passes on what it says: a mistake
   in the file, a missing profile, or rules this system cannot enforce, such as `global-read` on Linux.
 - **cl9's own `git` and `bd` calls stay outside**: they are the operator's, and this is not about sabotage.
+- **Browser tests** (found with the first real project): Chromium and Firefox talk to their own processes through names they register with
+  macOS; both presets allow names beginning with `org.chromium.` and `org.mozilla.`, and nothing else. Firefox and WebKit bring a sandbox of
+  their own, which macOS does not allow inside another. Firefox can do without (`MOZ_DISABLE_CONTENT_SANDBOX`), WebKit cannot: those tests run
+  outside, or in CI.
+- Servers for MCP that keep files elsewhere in the home are closed in `project`. A project that needs one adds its folder.
 - To close a folder in `global-read`, remove `bypass_protection` first: it wins over `deny`. On Linux nono refuses a `deny`
   inside a folder that is open, so there is no `global-read`.
 
