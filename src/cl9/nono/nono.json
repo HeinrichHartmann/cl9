@@ -1,0 +1,9 @@
+{
+  "extends": "nolabs-ai/claude",
+  "meta": { "name": "cl9-nono", "version": "1.0.0" },
+  "groups": { "include": ["mise_manager"] },
+  "filesystem": {
+    "allow": ["$HOME/.npm"],
+    "read": ["$HOME/.config/gh", "$HOME/.config/direnv", "$HOME/.local/share/direnv"]
+  }
+}

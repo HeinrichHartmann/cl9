@@ -1,7 +1,7 @@
 # ADR 0021: Isolation, and a Unix user per project
 
 **Date**: 2026-12-29
-**Status**: Accepted; `unix-user` built 2026-12-29, `nono` and the inbox not built
+**Status**: Accepted; `unix-user` built 2026-12-29, `nono` 2026-12-30; the inbox not built
 **Changes**: ADR 0016 (a new part `Isolation`), 0020 (a sandbox is no harness profile)
 **Related**: issues #48 (secrets), #49 (gopass), #50 (Unix users), #51 (nono)
 
@@ -14,7 +14,7 @@ is only a rule: each can read the others' files and credentials and type into th
 ### 1. Isolation is a part of the project, with one provider
 ```toml
 [isolation]
-provider = "unix-user"     # none (default) | unix-user; nono to come (#51)
+provider = "nono"     # none (default) | nono | nono-global-read | unix-user
 ```
 Everything that runs project code runs inside it: the agent, its environment (`.envrc`), `[screen] wrap`, `cl9 run`, and the
 programs cl9 itself starts in the project's folder, such as git, whose config is code too. When the isolation asked for is
@@ -64,7 +64,32 @@ No agent runs as the operator, also not one that looks after the host: it would 
 
 The operator's cl9 reads and writes files in a folder the agent controls. It does not write where a link leads out of the project.
 
+### 6. `nono` and `nono-global-read`: the same user, writing only in the project
+**They prevent accidents, not sabotage.** We trust our agents; they shall not be able to wipe another project by mistake. An agent
+that wants out gets out. Where that matters, use `unix-user`.
+
+| | `nono` | `nono-global-read` |
+|---|---|---|
+| Writes | the project | the project |
+| Reads | the project; tools from the system, Homebrew, Nix, mise; the logins of `gh` | everything, also keys and secrets |
+| Systems | macOS, Linux | macOS |
+
+Both start from nono's own profile for Claude Code (`nolabs-ai/claude`) and stay close to it. It also lets programs write in
+`~/.claude`, which all projects share, in caches and in temporary folders; we add `~/.npm`. The network is open.
+
+- **The rules are a plain nono file in the project**, `.cl9/nono.json`. `cl9 doctor --fix` writes the default once and never touches a
+  file somebody has edited. cl9 has no policy language and no commands for it; `nono why` explains a refusal.
+- **The agent may edit it.** To get more access it agrees on it with the owner, edits the file and asks for a restart. `cl9 start`
+  shows the changed lines and asks. What nono gets is the copy last agreed to, `.cl9/nono.approved.json`; without a terminal, as after
+  a reboot or from another agent, that copy applies. Switching isolation off is such a change too.
+- **cl9's own `git` and `bd` calls stay outside**: they are the operator's, and this is not about sabotage.
+- To close a folder in `nono-global-read`, remove `bypass_protection` first: it wins over `deny`. On Linux nono refuses a `deny`
+  inside a folder that is open, so there is no `nono-global-read`.
+
 ## Considered and rejected
+- **Rules for nono outside the project, protected from the agent**: against sabotage, which is not the aim, and the project would no
+  longer be complete in its folder.
+- **A list of all folders in the home as readable**: unreadable, different on each host, and against nono's own model.
 - **A `cl9-admin` account without root**: it could still act as every agent, and each new project would need a second account.
 - **A user name in the manifest**: the agent could name another project's.
 - **The operator in every project's group, instead of ACLs**: takes effect only at the next login, and depends on each umask.
@@ -83,5 +108,5 @@ The operator's cl9 reads and writes files in a folder the agent controls. It doe
   the operator's in the operator's own web UI. The inbox has to end the first, reading as the project's user the second.
 - With Herdr, sudo's own terminal has to be switched off for the operator (`Defaults:OPERATOR !use_pty`, see #50). Tested so far
   with tmux and a stand-in for Claude.
-- Inbox (#50), `nono` (#51), gopass (#49), logins for new users, start after a reboot.
+- Inbox (#50), gopass (#49), logins for new users, start after a reboot.
 - Absolute paths outside of cl9's own files are the owner's to correct after the move.

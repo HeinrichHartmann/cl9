@@ -81,6 +81,14 @@ class Isolation(Part):
         """Do what needs root, after `approve` has seen the commands, and return the project's folder, which may be another
         one now. PartError when it fails or is not approved."""
 
+    @abstractmethod
+    def waiting(self) -> list[str]:
+        """Changes to the project's rules the owner has not agreed to, as lines to show; until then the old rules apply."""
+
+    @abstractmethod
+    def agree(self) -> None:
+        """The owner has seen them and agrees."""
+
 
 class Environment(Part):
     """The variables and tools the project's commands run with."""

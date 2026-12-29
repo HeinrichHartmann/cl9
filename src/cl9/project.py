@@ -38,6 +38,7 @@ from .providers.github_issues import GitHubIssues
 from .providers.herdr import Herdr
 from .providers.linear import Linear
 from .providers.none import NoIsolation, NoScreen, NoTasks, UnknownIsolation
+from .providers.nono import Nono, NonoGlobalRead
 from .providers.opencode import OpenCode
 from .providers.slides import SlidesFolder
 from .providers.tmux import Tmux
@@ -47,7 +48,8 @@ from .providers.wiki import WikiFolder
 
 # As the spec names them. Any other name is a difference (`Manifest.problems`, `profiles.problems`), and until it is corrected
 # cl9 does the least: nothing. An agent without a usable profile does not start.
-ISOLATION: dict[str, type[Isolation]] = {"none": NoIsolation, "unix-user": UnixUser}
+ISOLATION: dict[str, type[Isolation]] = {"none": NoIsolation, "nono": Nono, "nono-global-read": NonoGlobalRead,
+                                         "unix-user": UnixUser}
 STORAGE: dict[str, type[Storage]] = {"github": GitHub, "git": Git, "none": Fs}
 TASKS: dict[str, type[Tasks]] = {"github": GitHubIssues, "beads": Beads, "todoist": Todoist, "linear": Linear, "none": NoTasks}
 SCREENS: dict[str, type[Screen]] = {"herdr": Herdr, "tmux": Tmux, "none": NoScreen}
