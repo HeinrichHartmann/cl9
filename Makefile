@@ -1,13 +1,15 @@
-.PHONY: test typecheck e2e e2e-real lint install ui ui-check ui-dev
+.PHONY: test typecheck e2e e2e-real e2e-sudo lint install ui ui-check ui-dev
 UV ?= uv
 test: typecheck
 	$(UV) run pytest -q
 typecheck:
 	$(UV) run pyright
 e2e:
-	$(UV) run pytest -q -m 'e2e and not real_bd'
+	$(UV) run pytest -q -m 'e2e and not real_bd and not real_sudo'
 e2e-real:
 	$(UV) run pytest -q -m real_bd
+e2e-sudo:  # creates and removes Unix accounts: CI only
+	CL9_TEST_SUDO=1 $(UV) run pytest -q -m real_sudo
 lint:
 	$(UV) run ruff check .
 install:

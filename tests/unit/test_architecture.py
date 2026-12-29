@@ -18,6 +18,7 @@ SRC = Path(__file__).parents[2] / "src" / "cl9"
 # interface -> (what it has besides COMMON, its providers). Exact: a method more is a decision, made here and in the ADR.
 PARTS = {
     "Storage": ({"changes"}, {"GitHub", "Git", "Fs"}),
+    "Isolation": ({"argv", "inside", "settle"}, {"NoIsolation", "UnknownIsolation", "UnixUser"}),
     "Environment": ({"vars", "argv", "run"}, {"Direnv"}),
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
     "Tasks": ({"list", "get", "comments", "create"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
@@ -27,8 +28,8 @@ PARTS = {
 }
 COMMON = {"diff", "fix", "help"}  # every provider has these three
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
-PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode"}  # as written in the spec
-PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "provider", "manager"}
+PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode", "unix-user"}  # as written in the spec
+PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "isolation", "provider", "manager"}
 TOOLS = {"bd", "gh", "td", "linear", "hc", "launchctl", "tmux_server", "tmux_conf", "claude_cmd"}  # cl9.env: how to call each tool
 
 

@@ -1,0 +1,174 @@
+"""Isolation by a Unix user of the project's own (ADR 0021): the kernel keeps the projects apart. Linux only."""
+
+from __future__ import annotations
+
+import os
+import pwd
+import re
+import shlex
+import shutil
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from .. import index, privileges
+from ..manifest import MANIFEST
+from ..parts import Difference, Isolation, PartError
+from . import account
+from .process import as_root, capture
+
+HOMES = Path("/home")
+NEEDS = {"sudo": "sudo", "useradd": "passwd", "setfacl": "acl"}  # program -> Debian package
+WRITTEN = (".cl9", ".cl9/project.toml", ".cl9/AGENTS.md", ".cl9/hooks", ".cl9/hooks/status.sh", ".cl9/local", ".cl9/msgs", ".claude",
+           ".claude/settings.local.json", ".gitignore", "AGENTS.md", "CLAUDE.md", "wiki", ".github", ".github/workflows")
+
+
+class UnixUser(Isolation):
+    # ---- what should be ---------------------------------------------------------------------------
+
+    @property
+    def _user(self) -> str:
+        return "cl9-" + re.sub(r"[^a-z0-9]+", "-", self.project.spec.name.lower()).strip("-")
+
+    @property
+    def _home(self) -> Path:
+        return HOMES / self._user
+
+    @property
+    def _mark(self) -> str:
+        return account.MARK + self.project.spec.uuid
+
+    # ---- Part -------------------------------------------------------------------------------------
+
+    def diff(self) -> list[Difference]:
+        if self.inside():
+            return []
+        if why := self._impossible():
+            return [Difference("error", why)]
+        if todo := self._todo():
+            return [Difference("error", f"not isolated as {self._user} in {self._home}/project ({len(todo)} commands as root): "
+                                        "`cl9 doctor --fix --yes` shows them and asks")]
+        out = [Difference("error", f"{p} leads out of the project; cl9 writes nothing here until it is gone") for p in self._links()]
+        if not privileges.is_root() and capture(["sudo", "-n", "-u", self._user, "--", "true"]).returncode != 0:
+            me = pwd.getpwuid(os.geteuid()).pw_name
+            out.append(Difference("warn", f"sudo wants a password to act as {self._user}; to allow it for all project users, `sudo visudo "
+                                          f"-f /etc/sudoers.d/cl9`: {me} ALL=(%{account.GROUP}) NOPASSWD:SETENV: ALL"))
+        return out
+
+    def fix(self) -> None:
+        """Only checks: what needs root is done by `settle`. Nothing is written through a link the agent may have placed."""
+        if not self.inside() and self._settled() and (links := self._links()):
+            raise PartError(f"leads out of the project: {', '.join(links)}")
+
+    def help(self) -> str:
+        return (f"- You run as the Linux user `{self._user}`, home `{self._home}`. Other projects' files and terminals are closed to you, "
+                "and you have no sudo. Do not work around it; ask the owner for what is missing.")
+
+    # ---- Isolation --------------------------------------------------------------------------------
+
+    def argv(self, command: Sequence[str]) -> list[str]:
+        if self.inside():
+            return [*command]
+        if not self._settled():
+            raise PartError(f"not isolated yet, nothing started: `cl9 doctor --fix --yes` sets up {self._user}")
+        if links := self._links():
+            raise PartError(f"leads out of the project, nothing started: {', '.join(links)}")
+        return account.argv(self._user, self.project.path, command)
+
+    def inside(self) -> bool:
+        who = account.owner(self.project.path)
+        return who is not None and who.pw_uid == os.geteuid()
+
+    def settle(self, approve: Callable[[list[str]], bool]) -> Path:
+        path = self.project.path
+        if self.inside():
+            return path
+        if why := self._impossible():
+            raise PartError(why)
+        todo = self._todo()
+        if not todo:
+            return path
+        moves = path != self._home / "project"
+        if moves and (why := self._stays()):
+            raise PartError(f"not moved: {why}")
+        if not approve([shlex.join(c) for c in todo]):
+            raise PartError("not approved, nothing changed")
+        for c in todo:
+            if (code := as_root(c)) != 0:
+                raise PartError(f"exit {code}: {shlex.join(c)}; what was done before stays, run the command again to go on")
+        return self._home / "project"
+
+    # ---- how it is --------------------------------------------------------------------------------
+
+    def _settled(self) -> bool:
+        who = account.owner(self.project.path)
+        return who is not None and (who.pw_name, who.pw_gecos) == (self._user, self._mark) and self.project.path == self._home / "project"
+
+    def _impossible(self) -> str:
+        if sys.platform != "linux":
+            return "isolation by `unix-user` needs Linux"
+        if missing := [p for p in NEEDS if not shutil.which(p, path=f"{os.environ.get('PATH', '')}:/usr/sbin:/sbin")]:
+            return f"not installed: {', '.join(missing)}: sudo apt-get install {' '.join(NEEDS[p] for p in missing)}"
+        if not self.project.spec.uuid:
+            return "the project has no uuid yet: run `cl9 doctor --fix` first"
+        if not 4 < len(self._user) <= 32:
+            return f"no user name can be made of the project's name ({self._user!r}: 5 to 32 characters)"
+        who = account.named(self._user)
+        if who and who.pw_gecos != self._mark:
+            return f"the user {self._user} exists and is not this project's; rename the project or remove that user"
+        there = account.owner(self.project.path)
+        if there and there.pw_name != self._user:
+            return f"the project belongs to {there.pw_name}, but its name asks for {self._user}: change `name` back in {MANIFEST}"
+        return ""
+
+    def _todo(self) -> list[list[str]]:
+        """The commands that are missing, all for root. None follows a link."""
+        path, user, home, new = self.project.path, self._user, str(self._home), str(self._home / "project")
+        me, out = pwd.getpwuid(os.geteuid()), []
+        if self._settled():
+            return []
+        if capture(["getent", "group", account.GROUP]).returncode != 0:
+            out.append(["groupadd", "--system", account.GROUP])
+        if not account.named(user):
+            out.append(["useradd", "--create-home", "--home-dir", home, "--shell", "/bin/bash", "--user-group", "--groups", account.GROUP,
+                        "--comment", self._mark, user])
+        out.append(["chmod", "700", home])
+        if me.pw_uid:
+            out.append(["setfacl", "-m", f"u:{me.pw_name}:x", home])
+        if str(path) != new:
+            out.append(["mv", "--no-target-directory", "--", str(path), new])
+        if me.pw_uid:  # files that either of the two creates later are open to both
+            out.append(["setfacl", "-R", "-P", "-m", f"u:{me.pw_name}:rwX,u:{user}:rwX,d:u:{me.pw_name}:rwX,d:u:{user}:rwX", new])
+        out.append(["chown", "-R", "--no-dereference", f"{user}:{user}", new])  # last: the owner says that all of it is done
+        return out
+
+    def _stays(self) -> str:
+        """Why the folder must not be moved."""
+        path = self.project.path
+        if self.project.agent.status():
+            return "its agent is running; end the session first"
+        if path.is_mount() or path == Path.home() or path in Path.home().parents:
+            return f"{path} is a mount point or holds your home"
+        if path.is_symlink() or path.stat().st_uid != os.geteuid():
+            return f"{path} does not belong to you"
+        if (path / ".git").is_file():
+            return "it is a git worktree or submodule of another repository"
+        if any((d / ".git").exists() for d in path.parents):
+            return "it is a folder in another git repository"
+        if (path / ".git/worktrees").is_dir() and any((path / ".git/worktrees").iterdir()):
+            return "it has git worktrees, which would lose their place: `git worktree list`, then `git worktree remove`"
+        if inner := [e.path for e in index.load().projects if not e.removed and path in Path(e.path).parents]:
+            return f"other projects are inside: {', '.join(inner)}"
+        try:
+            if any((self._home / "project").iterdir()):
+                return f"{self._home}/project is there already and not empty"
+        except FileNotFoundError:
+            pass
+        except PermissionError:
+            return f"cannot look into {self._home}"
+        return ""
+
+    def _links(self) -> list[str]:
+        """What cl9 writes with the operator's rights must be in the project, wherever the agent has put links."""
+        root = self.project.path.resolve()
+        return [p for p in WRITTEN if (self.project.path / p).is_symlink() and not (self.project.path / p).resolve().is_relative_to(root)]

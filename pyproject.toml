@@ -40,5 +40,6 @@ testpaths = ["tests"]
 markers = [
     "e2e: end-to-end tests (real cl9 subprocesses, sandboxed; select with -m e2e)",
     "real_bd: runs the real bd (slow); excluded by default, run with make e2e-real",
+    "real_sudo: creates Unix accounts; only with CL9_TEST_SUDO=1 on a throwaway Linux machine, make e2e-sudo",
 ]
-addopts = "-m 'not real_bd'"
+addopts = "-m 'not real_bd and not real_sudo'"

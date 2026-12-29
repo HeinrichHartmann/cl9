@@ -21,6 +21,7 @@ from .parts import (
     Agent,
     Difference,
     Environment,
+    Isolation,
     Part,
     Presentations,
     Screen,
@@ -36,15 +37,17 @@ from .providers.github import GitHub
 from .providers.github_issues import GitHubIssues
 from .providers.herdr import Herdr
 from .providers.linear import Linear
-from .providers.none import NoScreen, NoTasks
+from .providers.none import NoIsolation, NoScreen, NoTasks, UnknownIsolation
 from .providers.opencode import OpenCode
 from .providers.slides import SlidesFolder
 from .providers.tmux import Tmux
 from .providers.todoist import Todoist
+from .providers.unix_user import UnixUser
 from .providers.wiki import WikiFolder
 
 # As the spec names them. Any other name is a difference (`Manifest.problems`, `profiles.problems`), and until it is corrected
 # cl9 does the least: nothing. An agent without a usable profile does not start.
+ISOLATION: dict[str, type[Isolation]] = {"none": NoIsolation, "unix-user": UnixUser}
 STORAGE: dict[str, type[Storage]] = {"github": GitHub, "git": Git, "none": Fs}
 TASKS: dict[str, type[Tasks]] = {"github": GitHubIssues, "beads": Beads, "todoist": Todoist, "linear": Linear, "none": NoTasks}
 SCREENS: dict[str, type[Screen]] = {"herdr": Herdr, "tmux": Tmux, "none": NoScreen}
@@ -59,6 +62,7 @@ class Project:
 
     def _use(self, spec: Manifest) -> None:
         self.spec = spec
+        self.isolation: Isolation = ISOLATION.get(spec.isolation, UnknownIsolation)(self)
         self.storage: Storage = STORAGE.get(str(spec.storage), Fs)(self)
         self.environment: Environment = Direnv(self)
         self.wiki: Wiki = WikiFolder(self)
@@ -66,8 +70,8 @@ class Project:
         self.presentations: Presentations = SlidesFolder(self)
         self.screen: Screen = SCREENS.get(str(spec.screen_manager), NoScreen)(self)
         self.agent: Agent = AGENTS[self._harness()](self)
-        # by name, in the order they are compared and fixed: the others need the repository, the agent its screen
-        self.parts: dict[str, Part] = {"storage": self.storage, "environment": self.environment, "wiki": self.wiki, "tasks": self.tasks,
+        # by name, in the order they are compared and fixed: nothing is written before the isolation agrees, the others need the repository, the agent its screen
+        self.parts: dict[str, Part] = {"isolation": self.isolation, "storage": self.storage, "environment": self.environment, "wiki": self.wiki, "tasks": self.tasks,
                                        "presentations": self.presentations, "screen": self.screen, "agent": self.agent}
 
     def _harness(self) -> str:
@@ -113,6 +117,7 @@ class Project:
             self._backup()
             migrations.run(self.path, self.spec.standard)
             self._use(Manifest.load(self.path))
+        self.isolation.fix()
         projects.fix(self)
         for part in self.parts.values():
             part.fix()

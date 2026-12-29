@@ -14,7 +14,7 @@ This file is the contract, and it is exact: a public method more is a decision, 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -62,6 +62,24 @@ class Storage(Part):
     def changes(self, *paths: str, prepared: bool = False) -> list[str] | None:
         """New and changed files that are not saved in the history, below these paths or all; `prepared`: only those set
         aside for the next save. None: there is no history, so there is no answer, which is not the same as clean."""
+
+
+class Isolation(Part):
+    """What keeps the project's processes away from everything else on the host (ADR 0021)."""
+
+    @abstractmethod
+    def argv(self, command: Sequence[str]) -> list[str]:
+        """A command line that runs `command` isolated, for somebody else to start. PartError when it cannot: nothing of the
+        project ever runs with less isolation than asked for."""
+
+    @abstractmethod
+    def inside(self) -> bool:
+        """Is cl9 itself running isolated, called by the project's agent? The index of the host is then out of reach."""
+
+    @abstractmethod
+    def settle(self, approve: Callable[[list[str]], bool]) -> Path:
+        """Do what needs root, after `approve` has seen the commands, and return the project's folder, which may be another
+        one now. PartError when it fails or is not approved."""
 
 
 class Environment(Part):

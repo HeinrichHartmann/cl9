@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from ..manifest import MANIFEST
 from ..parts import Difference, Environment, PartError
+from . import account
 from .process import attach, capture, found
 
 if TYPE_CHECKING:
@@ -41,7 +42,7 @@ class Direnv(Environment):
     def vars(self) -> Mapping[str, str]:
         if self._loaded is None:
             self._loaded = {**os.environ}
-            if self._used():
+            if self._used() and not account.other(self.project.path):  # an isolated project says nothing about the operator's programs
                 r = capture(["direnv", "export", "json"], cwd=self.project.path)
                 if r.returncode != 0:
                     self._refused = re.sub(r"\x1b\[[\d;]*m", "", r.stderr).strip().split("\n")[-1] or "it failed"
@@ -57,6 +58,8 @@ class Direnv(Environment):
 
     def run(self, command: Sequence[str]) -> int:
         """PartError when direnv refuses the .envrc: the command never runs in another environment than it was meant for."""
+        if account.other(self.project.path):
+            return attach(self.project.isolation.argv(self.argv(command)), self.project.path, os.environ)
         env = self.vars()
         if self._refused:
             raise PartError(f"direnv did not load .envrc, nothing ran: {self._refused}")

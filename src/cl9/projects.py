@@ -79,6 +79,8 @@ def children_of(m: Manifest) -> list[Manifest]:
 
 
 def diff(project: Project) -> list[Difference]:
+    if project.isolation.inside():
+        return []  # the index is the operator's
     m = project.spec
     state, entry = identity_state(project, index.load())
     out = []
@@ -113,6 +115,8 @@ def diff(project: Project) -> list[Difference]:
 def fix(project: Project) -> None:
     """Register the project, or record its new place; mirror the id into the manifest and record `parent_uuid`. A copy is
     only reported."""
+    if project.isolation.inside():
+        return
     m, idx = project.spec, index.load()
     state, entry = identity_state(project, idx)
     if state == "copy":

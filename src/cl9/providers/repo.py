@@ -26,7 +26,7 @@ def git(root: Path, *args: str) -> str | None:
     """What git prints; None when it fails or there is no repository."""
     if not in_repo(root):
         return None
-    r = capture(["git", "-C", str(root), *args])
+    r = capture(["git", "-C", str(root), *args], cwd=root)
     return r.stdout.strip() if r.returncode == 0 else None
 
 

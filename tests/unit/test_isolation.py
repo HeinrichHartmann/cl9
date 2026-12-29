@@ -1,0 +1,134 @@
+"""Isolation without root: what is refused, asked and built. The real thing runs in tests/e2e/test_isolation.py."""
+
+import pwd
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from cl9 import doctor, privileges
+from cl9.cli import main
+from cl9.manifest import Main, Manifest
+from cl9.parts import PartError
+from cl9.project import Project
+from cl9.providers import account, process, unix_user
+
+UUID = "11111111-1111-1111-1111-111111111111"
+
+
+def spec(**more):
+    return Manifest(name="My App", type="research", uuid=UUID, main=Main(profile="claude-yolo", session="S"), isolation="unix-user", **more)
+
+
+def entry(name="cl9-my-app", uid=4242, gecos=f"cl9:{UUID}"):
+    return pwd.struct_passwd((name, "x", uid, uid, gecos, f"/home/{name}", "/bin/bash"))
+
+
+@pytest.fixture
+def linux(monkeypatch, tmp_path):
+    """Linux with all programs, no cl9 account, homes in a temporary folder."""
+    monkeypatch.setenv("CL9_HOME", str(tmp_path / "cl9"))
+    monkeypatch.delenv("CL9_CLAUDE", raising=False)
+    monkeypatch.setattr(unix_user.sys, "platform", "linux")
+    monkeypatch.setattr(unix_user, "HOMES", tmp_path / "home")
+    monkeypatch.setattr(unix_user.shutil, "which", lambda *a, **k: "/bin/x")
+    monkeypatch.setattr(unix_user, "capture", lambda *a, **k: process.subprocess.CompletedProcess(a, 1, "", ""))
+    p = tmp_path / "My App"
+    (p / ".cl9").mkdir(parents=True)
+    spec().save(p)
+    return p
+
+
+def test_nothing_starts_before_it_is_isolated(linux):
+    p = Project.load(linux)
+    with pytest.raises(PartError, match="not isolated yet"):
+        p.agent.command()
+    assert "cl9 doctor --fix --yes" in p.isolation.diff()[0].text and p.isolation.diff()[0].severity == "error"
+
+
+def test_an_unknown_provider_starts_and_changes_nothing(linux):
+    m = spec()
+    m.isolation = "nono"
+    p = Project(linux, m)
+    assert "isolation.provider" in "\n".join(m.problems())
+    for act in (p.agent.command, p.isolation.fix):
+        with pytest.raises(PartError, match="does not have"):
+            act()
+
+
+def test_the_commands_are_shown_and_need_a_terminal(linux, monkeypatch):
+    ran = []
+    monkeypatch.setattr(unix_user, "as_root", lambda c: ran.append(c) or 0)
+    monkeypatch.setattr(privileges, "is_root", lambda: False)
+    r = CliRunner().invoke(main, ["doctor", str(linux), "--fix", "--yes"])
+    assert r.exit_code == 1 and not ran and linux.exists()
+    lines = [ln.split()[0] for ln in r.output.split("as root:\n")[1].splitlines() if ln.startswith("  ") and "failed" not in ln]
+    assert lines == ["groupadd", "useradd", "chmod", "setfacl", "mv", "setfacl", "chown"]
+    assert f"--comment cl9:{UUID} cl9-my-app" in r.output and "sudo cl9 doctor --fix --yes" in r.output
+    ran.clear()
+    CliRunner().invoke(main, ["doctor", str(linux), "--fix"])  # without --yes nobody is asked
+    assert not ran
+
+
+def test_a_project_that_must_not_move(linux, monkeypatch):
+    monkeypatch.setattr(unix_user, "as_root", lambda c: pytest.fail("ran as root"))
+    settle = lambda: Project.load(linux).isolation.settle(lambda _: True)
+    (linux / ".git/worktrees/x").mkdir(parents=True)
+    with pytest.raises(PartError, match="worktrees"):
+        settle()
+    (linux / ".git/worktrees/x").rmdir()
+    new = unix_user.HOMES / "cl9-my-app/project"
+    new.mkdir(parents=True)
+    (new / "file").touch()
+    with pytest.raises(PartError, match="not empty"):
+        settle()
+
+
+def test_an_account_of_somebody_else_is_never_taken(linux, monkeypatch):
+    monkeypatch.setattr(account, "named", lambda n: entry(gecos="cl9:another"))
+    with pytest.raises(PartError, match="is not this project's"):
+        Project.load(linux).isolation.settle(lambda _: True)
+
+
+def test_settled_project(linux, monkeypatch):
+    home = unix_user.HOMES / "cl9-my-app"
+    home.mkdir(parents=True)
+    new = linux.rename(home / "project")
+    monkeypatch.setattr(account, "owner", lambda f: entry())
+    p = Project.load(new)
+    line = p.agent.command()
+    assert line[:1] == ["sudo"] and line[line.index("-u") + 1] == "cl9-my-app" and "TMUX_PANE" in " ".join(line)
+    assert line[-5:] == [str(new), "claude", "--resume", "S", "--dangerously-skip-permissions"]
+    assert p.isolation.settle(lambda _: pytest.fail("asked")) == new
+    # the manifest is the agent's to edit: neither no isolation nor another name gets it out
+    for change, why in (({"isolation": "none"}, "belongs to the user"), ({"name": "other"}, "not isolated yet"), ({"uuid": "x"}, "not isolated yet")):
+        m = spec()
+        for k, v in change.items():
+            setattr(m, k, v)
+        with pytest.raises(PartError, match=why):
+            Project(new, m).agent.command()
+    # and cl9 does not write through its links
+    (new / ".claude").symlink_to(home.parent)
+    for act in (p.agent.command, p.isolation.fix):
+        with pytest.raises(PartError, match="leads out of the project"):
+            act()
+
+
+def test_programs_run_as_the_projects_user_without_our_environment(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(account, "other", lambda f: "cl9-x")
+    monkeypatch.setattr(process.subprocess, "run", lambda argv, **k: seen.append((argv, k)) or process.subprocess.CompletedProcess(argv, 124, "", ""))
+    with pytest.raises(process.Timeout):
+        process.capture(["git", "status"], cwd=tmp_path, env={"SECRET": "1"}, timeout=5)
+    argv, k = seen[0]
+    assert argv[:2] == ["sudo", "-n"] and argv[-6:] == ["timeout", "-k", "2", "5", "git", "status"] and "env" not in k
+
+
+def test_yes_needs_fix_and_approval_asks(monkeypatch):
+    assert CliRunner().invoke(main, ["doctor", "--yes", str(Path(__file__).parents[2])]).exit_code == 2
+    monkeypatch.setattr(privileges, "is_root", lambda: True)
+    assert doctor.approve(["true"])
+    monkeypatch.setattr(privileges, "is_root", lambda: False)
+    monkeypatch.setattr(doctor.sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(doctor.click, "confirm", lambda q: False)
+    assert not doctor.approve(["true"])
