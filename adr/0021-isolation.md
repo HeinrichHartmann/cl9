@@ -99,6 +99,7 @@ the file and run `cl9 doctor --fix`.
 Both start from nono's own profile for Claude Code (`nolabs-ai/claude`) and stay close to it. It also lets programs write in
 `~/.claude`, which all projects share, in caches and in temporary folders; we add `~/.npm`, and `~/.dolt` for beads. The network is open.
 `~/.ssh` stays closed, so `project` lets git reach GitHub over HTTPS with the login of `gh`, also for remotes given as `git@github.com:`.
+Other credential helpers are switched off inside: the one for the macOS keychain waits forever for a keychain that is closed.
 
 - **The rules are a plain nono file in the project**, `.cl9/nono.json`. `cl9 doctor --fix` writes the default once and never touches a
   file somebody has edited. cl9 has no policy language and no commands for it; `nono why` explains a refusal.

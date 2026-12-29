@@ -494,8 +494,9 @@ def daemon_uninstall() -> None:
 @daemon_.command("status")
 def daemon_status() -> None:
     """Whether the launchd agent is installed, whether a daemon runs and when its last round was."""
-    there = launchd.agent_file().exists()
-    click.echo(f"launchd agent: {f'installed ({launchd.agent_file()})' if there else 'not installed'}")
+    if launchd.supported():  # elsewhere the host's own supervisor runs it, which cl9 does not know
+        there = launchd.agent_file().exists()
+        click.echo(f"launchd agent: {f'installed ({launchd.agent_file()})' if there else 'not installed'}")
     running = daemon.running()
     click.echo(f"daemon: {'running' if running else 'not running'}")
     try:
