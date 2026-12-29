@@ -25,6 +25,9 @@ class Repo:
 class GitHub(Git):
     _local_ok = False
 
+    def needs(self) -> list[str]:
+        return [*super().needs(), "gh"]
+
     def diff(self) -> list[Difference]:
         out = super().diff()
         try:

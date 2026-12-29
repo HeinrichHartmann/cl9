@@ -37,6 +37,7 @@ from .providers.github import GitHub
 from .providers.github_issues import GitHubIssues
 from .providers.herdr import Herdr
 from .providers.linear import Linear
+from .providers.mise import Mise
 from .providers.none import NoIsolation, NoScreen, NoTasks, UnknownIsolation
 from .providers.nono import Nono
 from .providers.opencode import OpenCode
@@ -48,6 +49,8 @@ from .providers.wiki import WikiFolder
 
 # As the spec names them. Any other name is a difference (`Manifest.problems`, `profiles.problems`), and until it is corrected
 # cl9 does the least: nothing. An agent without a usable profile does not start.
+ENVIRONMENTS: dict[str, type[Environment]] = {"direnv": Direnv, "mise": Mise}
+ENVIRONMENT_WITH = {"unix-user": "mise"}  # when the spec names none, by isolation: a new user has no tools; else direnv
 ISOLATION: dict[str, type[Isolation]] = {"none": NoIsolation, "nono": Nono, "unix-user": UnixUser}
 STORAGE: dict[str, type[Storage]] = {"github": GitHub, "git": Git, "none": Fs}
 TASKS: dict[str, type[Tasks]] = {"github": GitHubIssues, "beads": Beads, "todoist": Todoist, "linear": Linear, "none": NoTasks}
@@ -65,7 +68,7 @@ class Project:
         self.spec = spec
         self.isolation: Isolation = ISOLATION.get(spec.isolation, UnknownIsolation)(self)
         self.storage: Storage = STORAGE.get(str(spec.storage), Fs)(self)
-        self.environment: Environment = Direnv(self)
+        self.environment: Environment = ENVIRONMENTS.get(spec.environment or ENVIRONMENT_WITH.get(spec.isolation, ""), Direnv)(self)
         self.wiki: Wiki = WikiFolder(self)
         self.tasks: Tasks = TASKS.get(str(spec.tasks_provider), NoTasks)(self)
         self.presentations: Presentations = SlidesFolder(self)
@@ -103,6 +106,10 @@ class Project:
         in the spec, the agent may have been started by hand. None for `-` or unknown."""
         kind, _, ident = terminal.partition(":")
         return (SCREENS[kind](self), ident) if ident and kind in SCREENS else None
+
+    def needs(self) -> list[str]:
+        """The programs its parts need, each once."""
+        return [*dict.fromkeys(n for part in self.parts.values() for n in part.needs())]
 
     def diff(self, *names: str) -> list[Difference]:
         """What differs from the spec: `project` (what makes the folder one) and every part, or only those named."""

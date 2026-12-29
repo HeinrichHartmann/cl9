@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .. import index
 from ..manifest import MANIFEST
-from ..parts import Difference, Isolation, PartError
+from ..parts import Difference, Home, Isolation, Missing, PartError
 from . import account
 from .process import as_root, capture
 
@@ -29,6 +29,7 @@ WRITTEN = (".cl9", ".cl9/project.toml", ".cl9/AGENTS.md", ".cl9/hooks", ".cl9/ho
 
 class UnixUser(Isolation):
     _shown: Sequence[list[str]] = ()  # the commands as `pending` last showed them
+    _steps: Sequence[Missing] = ()  # and what the parts put into the home
 
     # ---- what should be ---------------------------------------------------------------------------
 
@@ -39,6 +40,12 @@ class UnixUser(Isolation):
     @property
     def _home(self) -> Path:
         return HOMES / self._user
+
+    @property
+    def _place(self) -> Path:
+        """In the home, under the folder's own name: screen managers show that name. (`project`: from before.)"""
+        name = self.project.path.name
+        return self._home / (self._user.removeprefix("cl9-") if name == "project" or name.startswith(".") else name)
 
     @property
     def _mark(self) -> str:
@@ -53,9 +60,11 @@ class UnixUser(Isolation):
             return [Difference("error", why)]
         if not self._settled():
             todo = self._todo()
-            return [Difference("error", f"not isolated as {self._user} in {self._home}/project ({len(todo)} commands as root): "
+            return [Difference("error", f"not isolated as {self._user} in {self._place} ({len(todo)} commands as root): "
                                         "`cl9 doctor --fix --yes` shows them and asks")]
         out = [Difference("error", f"{p} leads out of the project; cl9 writes nothing here until it is gone") for p in self._links()]
+        if not out and not self._rule():
+            out += [Difference("warn", f"missing in ~{self._user}: {s.text}: `cl9 doctor --fix --yes`") for s in self._missing()]
         if rule := self._rule():
             out.append(Difference("warn", f"sudo wants a password to act as {self._user}: `cl9 doctor --fix --yes` offers the rule {rule!r}"))
         return out
@@ -85,22 +94,28 @@ class UnixUser(Isolation):
         return who is not None and who.pw_uid == os.geteuid()
 
     def pending(self) -> list[str]:
-        self._shown = []
+        self._shown, self._steps = [], []
         if self.inside():
             return []
         if why := self._impossible():
             raise PartError(why)
         todo = self._todo()
-        if todo and self.project.path != self._home / "project" and (why := self._stays()):
+        if todo and self.project.path != self._place and (why := self._stays()):
             raise PartError(f"not moved: {why}")
         self._shown = todo
-        return [f"sudo {shlex.join(c)}" for c in todo]
+        if not (account.named(self._user) and self._rule()):  # else nobody can look into the home yet: the next time
+            self._steps = self._missing()
+        return [f"sudo {shlex.join(c)}" for c in todo] + [f"as {self._user}: {s.text}" for s in self._steps]
 
     def apply(self) -> Path:
         for c in self._shown:
             if (code := as_root(c)) != 0:
                 raise PartError(f"exit {code}: {shlex.join(c)}; what was done before stays, run the command again to go on")
-        return self._home / "project" if self._shown else self.project.path
+        place = self._place if self._shown else self.project.path
+        for s in self._steps:
+            if as_root(["sudo", "-H", "-u", self._user, "--", *s.argv], s.input) != 0:
+                raise PartError(f"failed: {s.text}; what was done before stays, run the command again to go on")
+        return place
 
     def trusts_env(self) -> bool:
         return self.inside()
@@ -109,7 +124,7 @@ class UnixUser(Isolation):
 
     def _settled(self) -> bool:
         who = account.owner(self.project.path)
-        return who is not None and (who.pw_name, account.full_name(who)) == (self._user, self._mark) and self.project.path == self._home / "project"
+        return who is not None and (who.pw_name, account.full_name(who)) == (self._user, self._mark) and self.project.path == self._place
 
     def _impossible(self) -> str:
         if sys.platform != "linux":
@@ -130,7 +145,7 @@ class UnixUser(Isolation):
 
     def _todo(self) -> list[list[str]]:
         """The commands that are missing, all for root. None follows a link."""
-        path, user, home, new = self.project.path, self._user, str(self._home), str(self._home / "project")
+        path, user, home, new = self.project.path, self._user, str(self._home), str(self._place)
         me, out = pwd.getpwuid(os.geteuid()), []
         rule = [["sh", "-c", ADD_RULE, f"{SUDOERS}/cl9-{me.pw_uid}", r]] if (r := self._rule()) else []
         if self._settled():
@@ -174,7 +189,8 @@ class UnixUser(Isolation):
             return "its agent is running; end the session first"
         if path.is_mount() or path == Path.home() or path in Path.home().parents:
             return f"{path} is a mount point or holds your home"
-        if path.is_symlink() or path.stat().st_uid != os.geteuid():
+        ours = account.owner(path)
+        if path.is_symlink() or path.stat().st_uid != os.geteuid() and not (ours and ours.pw_name == self._user):
             return f"{path} does not belong to you"
         if (path / ".git").is_file():
             return "it is a git worktree or submodule of another repository"
@@ -185,13 +201,28 @@ class UnixUser(Isolation):
         if inner := [e.path for e in index.load().projects if not e.removed and path in Path(e.path).parents]:
             return f"other projects are inside: {', '.join(inner)}"
         try:
-            if any((self._home / "project").iterdir()):
-                return f"{self._home}/project is there already and not empty"
+            if any(self._place.iterdir()):
+                return f"{self._place} is there already and not empty"
         except FileNotFoundError:
             pass
         except PermissionError:
             return f"cannot look into {self._home}"
         return ""
+
+    def _missing(self) -> list[Missing]:
+        """What the parts still have to put into the home."""
+        there = account.named(self._user) is not None
+
+        def read(name: str) -> str:
+            if not there:
+                return ""
+            r = capture(["sudo", "-n", "-H", "-u", self._user, "--", "sh", "-c", 'test ! -e "$HOME/$0" || cat "$HOME/$0"', name])
+            if r.returncode != 0:  # not the same as an empty file
+                raise PartError(f"cannot look into the home of {self._user}: {r.stderr.strip()}")
+            return r.stdout
+
+        home = Home(self.project.path, self._place, read)
+        return [s for part in self.project.parts.values() for s in part.home(home)]
 
     def _links(self) -> list[str]:
         """What cl9 writes with the operator's rights must be in the project, wherever the agent has put links."""

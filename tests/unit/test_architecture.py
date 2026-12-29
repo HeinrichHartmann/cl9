@@ -19,7 +19,7 @@ SRC = Path(__file__).parents[2] / "src" / "cl9"
 PARTS = {
     "Storage": ({"changes"}, {"GitHub", "Git", "Fs"}),
     "Isolation": ({"argv", "inside", "pending", "apply", "trusts_env"}, {"NoIsolation", "UnknownIsolation", "UnixUser", "Nono"}),
-    "Environment": ({"vars", "argv", "run"}, {"Direnv"}),
+    "Environment": ({"vars", "argv", "run", "has", "ready"}, {"Direnv", "Mise"}),
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
     "Tasks": ({"list", "get", "comments", "create"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
@@ -27,10 +27,11 @@ PARTS = {
     "Agent": ({"status", "start", "command"}, {"ClaudeCode", "OpenCode"}),
 }
 COMMON = {"diff", "fix", "help"}  # every provider has these three
+OPTIONAL = {"needs", "home"}  # with a default in Part: most parts have nothing to say to them
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
-PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode", "unix-user", "nono"}  # as written in the spec
+PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode", "unix-user", "nono", "direnv", "mise"}  # as written in the spec
 PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "isolation", "provider", "manager"}
-TOOLS = {"bd", "gh", "td", "linear", "hc", "launchctl", "tmux_server", "tmux_conf", "claude_cmd", "nono"}  # cl9.env: how to call each tool
+TOOLS = {"bd", "gh", "td", "linear", "hc", "launchctl", "tmux_server", "tmux_conf", "claude_cmd", "nono", "mise"}  # cl9.env: how to call each tool
 
 
 PROCESS = "providers/process.py"  # the one file that starts processes; providers go through it
@@ -179,7 +180,7 @@ def test_project_delegates_to_the_parts():
 
 def test_every_part_has_diff_fix_and_help():
     part = classes(tree_of("parts.py")).get("Part")
-    assert part and public(part) == COMMON == abstract(part)
+    assert part and public(part) - OPTIONAL == COMMON == abstract(part)
 
 
 def test_a_difference_is_only_words():
@@ -278,7 +279,7 @@ def test_each_part_has_its_providers_and_they_implement_it(part):
         assert part in bases, f"{p} does not implement {part}"
         has = public(found[p]).union(*(public(found[b]) for b in bases if b in found))
         assert has >= COMMON | verbs, f"{p} lacks {sorted((COMMON | verbs) - has)}"
-        assert has <= COMMON | verbs, f"{p} offers more than {part}: {sorted(has - COMMON - verbs)}; is that private (_name)?"
+        assert has <= COMMON | OPTIONAL | verbs, f"{p} offers more than {part}: {sorted(has - COMMON - OPTIONAL - verbs)}; is that private (_name)?"
 
 
 # ---- who may know what --------------------------------------------------------------------------
@@ -315,7 +316,8 @@ def test_cl9_does_not_call_itself():
 
 
 def test_direnv_is_known_only_to_its_provider():
-    found = {f: [n.lineno for n in ast.walk(t) if isinstance(n, ast.Constant) and n.value in ("direnv", ".envrc")]
+    named = {"project.py", "manifest.py"}  # as a value of the spec
+    found = {f: [n.lineno for n in ast.walk(t) if isinstance(n, ast.Constant) and n.value in ({".envrc"} if f in named else {"direnv", ".envrc"})]
              for f, t in sources().items() if not is_provider(f)}
     assert not report(found), f"knows direnv:\n{report(found)}"
 

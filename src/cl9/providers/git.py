@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
+
 from ..manifest import MANIFEST
-from ..parts import Difference, PartError, Storage
+from ..parts import Difference, Home, Missing, PartError, Storage
 from .process import capture
-from .repo import git, in_repo, origin
+from .repo import git, git_global, in_repo, origin
 
 
 class Fs(Storage):
@@ -77,6 +81,24 @@ class Git(Fs):
             out.append(Difference("info", f"{behind} commits behind {upstream}: git pull"))
         if dirty := self.changes():
             out.append(Difference("info", f"{len(dirty)} uncommitted changes"))
+        return out
+
+    def needs(self) -> list[str]:
+        return ["git"]
+
+    def home(self, home: Home) -> list[Missing]:
+        """The name for commits, and the key the repository names for its remote: only that one."""
+        out = []
+        if not home.read(".gitconfig"):
+            known = {k: git_global(k) for k in ("user.name", "user.email", "init.defaultBranch")}
+            text = "".join(f"[{k.split('.')[0]}]\n\t{k.split('.')[1]} = {json.dumps(v)}\n" for k, v in known.items() if v)
+            if text:
+                out.append(home.write(".gitconfig", text, f"commits as {known['user.name'] or '?'}"))
+        key = re.search(r"-i\s+~/(\S+)", git(self.project.path, "config", "--get", "core.sshCommand") or "")
+        for name in (key[1], f"{key[1]}.pub", ".ssh/known_hosts") if key else ():
+            mine = Path.home() / name
+            if mine.is_file() and not home.read(name):
+                out.append(home.write(name, mine.read_text(), "for the git remote (core.sshCommand)"))
         return out
 
     def fix(self) -> None:

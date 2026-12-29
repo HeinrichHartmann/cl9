@@ -78,19 +78,22 @@ wrap = ["caffeinate", "-i"]        # optional: put in front of the harness
 `preset` only chooses the file to start from; for another one, delete `.cl9/nono.json` and run `cl9 doctor --fix` again.
 
 **A Unix user of its own.** With `provider = "unix-user"` under `[isolation]` in `.cl9/project.toml`, a project runs as a Linux user of its own in
-`/home/cl9-NAME/project`. The host needs `sudo` and `acl`.
+`/home/cl9-NAME/FOLDER`. The host needs `sudo`, `acl`, git and [mise](https://mise.jdx.dev).
 
 ```bash
 cl9 doctor --fix --yes          # shows the commands that need root, asks, moves the project, sets it up
 sudo "$(command -v cl9)" doctor --fix --yes     # the same without asking
-cd /home/cl9-NAME/project && cl9 activate && cl9 start
+cd /home/cl9-NAME/FOLDER && cl9 activate && cl9 start
 ```
 
 Always do this from the same account of yours, a normal user with `sudo`, not root. cl9 gives that account access to the
 project and offers a sudo rule that lets it act as the project users, and only as them, without a password.
 
-The new user has no logins yet: `sudo -iu cl9-NAME`, then log in to Claude and GitHub there. End the project's session before
-the move; its conversation does not move along.
+It also fills the new home ([`adr/0022-tools-and-home-of-a-project-user.md`](adr/0022-tools-and-home-of-a-project-user.md)): answers to
+Claude's first questions, the name for commits, the key named in `core.sshCommand`, cl9's skill. The tools come from mise at the first
+`cl9 start`, which takes a moment. `CLAUDE_CODE_OAUTH_TOKEN` is passed on when the terminal has it; otherwise log in to Claude once as that
+user. GitHub is never set up: `sudo -iu cl9-NAME`, then `gh auth login`, best with a token for that one repository.
+End the project's session before the move; its conversation does not move along.
 
 ### Scheduled prompts
 

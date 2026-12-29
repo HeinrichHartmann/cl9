@@ -76,7 +76,7 @@ def test_a_project_that_must_not_move(linux, monkeypatch):
     with pytest.raises(PartError, match="worktrees"):
         settle()
     (linux / ".git/worktrees/x").rmdir()
-    new = unix_user.HOMES / "cl9-my-app/project"
+    new = unix_user.HOMES / "cl9-my-app/My App"
     new.mkdir(parents=True)
     (new / "file").touch()
     with pytest.raises(PartError, match="not empty"):
@@ -92,13 +92,14 @@ def test_an_account_of_somebody_else_is_never_taken(linux, monkeypatch):
 def test_settled_project(linux, monkeypatch):
     home = unix_user.HOMES / "cl9-my-app"
     home.mkdir(parents=True)
-    new = linux.rename(home / "project")
+    new = linux.rename(home / "My App")
     monkeypatch.setattr(account, "owner", lambda f: entry())
     monkeypatch.setattr(unix_user, "capture", lambda *a, **k: process.subprocess.CompletedProcess(a, 0, "", ""))  # sudo lets us
     p = Project.load(new)
     line = p.agent.command()
     assert line[:1] == ["sudo"] and line[line.index("-u") + 1] == "cl9-my-app" and "TMUX_PANE" in " ".join(line)
-    assert line[-5:] == [str(new), "claude", "--resume", "S", "--dangerously-skip-permissions"]
+    assert line[-8:] == [str(new), "mise", "exec", "--", "claude", "--resume", "S", "--dangerously-skip-permissions"]
+    monkeypatch.setattr(unix_user.UnixUser, "_missing", lambda self: [])
     assert p.isolation.pending() == [] and p.isolation.apply() == new
     # the manifest is the agent's to edit: neither no isolation nor another name gets it out
     for change, why in (({"isolation": "none"}, "belongs to the user"), ({"name": "other"}, "not isolated yet"), ({"uuid": "x"}, "not isolated yet")):

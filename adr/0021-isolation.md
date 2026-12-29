@@ -35,7 +35,7 @@ nothing else: with the isolation there is, or not at all.
 
 ### 2. `unix-user`: the project gets an account and lives in its home (Linux)
 - User `cl9-NAME` (the project's name in lower case, other characters as `-`), group `cl9-agents`, folder
-  `/home/cl9-NAME/project`. Not the home itself: the user's `~/.claude` and the repository's `.claude` must not collide.
+  `/home/cl9-NAME/FOLDER` (ADR 0022). Not the home itself: the user's `~/.claude` and the repository's `.claude` must not collide.
 - The project's own files are open to the operator and to the project (ACLs), and closed to everyone else.
 - **The record is `/etc/passwd`**: the account's comment names the project's uuid, and the folder's owner says where it
   applies. Only root can change either. A project that edits its manifest does not get out, it only stops starting.
