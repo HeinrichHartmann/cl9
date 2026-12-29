@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-unix-user-isolation. Update Purpose after archive.
+What keeps a project's processes away from the rest of the machine: nono or a Unix user of its own, how it is set up, and what the owner agrees to (ADR 0021).
 
 ## Requirements
 

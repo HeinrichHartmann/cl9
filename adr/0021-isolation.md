@@ -1,7 +1,7 @@
 # ADR 0021: Isolation, and a Unix user per project
 
 **Date**: 2026-12-29
-**Status**: Accepted; `unix-user` built 2026-12-29, `nono` 2026-12-30; the inbox not built
+**Status**: Accepted; `unix-user` built 2026-12-29, `nono` too; the inbox not built
 **Changes**: ADR 0016 (a new part `Isolation`), 0020 (a sandbox is no harness profile)
 **Related**: issues #48 (secrets), #49 (gopass), #50 (Unix users), #51 (nono)
 
