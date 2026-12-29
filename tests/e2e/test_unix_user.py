@@ -141,6 +141,7 @@ def test_from_a_folder_to_a_running_agent_of_its_own_user(sandbox, tmux, make):
     sandbox.cl9("send", "hello", cwd=new)
     tmux.wait_for_text(tmux.panes()[0]["id"], "fake-claude: ok")
     assert sandbox.cl9("run", "--", "id", "-un", cwd=new).stdout.strip() == "cl9-cl9test-one"
+    assert sandbox.cl9("run", "--", "mktemp", cwd=new).stdout.startswith("/home/cl9-cl9test-one/.cache/tmp/")
 
     # what the agent writes into its git config runs as the agent, not as the operator
     hook = "id -un > /tmp/cl9test-who; false"

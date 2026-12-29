@@ -32,7 +32,8 @@ Files that exist are merged or left alone, never replaced. cl9 answers Claude's 
 project's own folder, and after the owner has seen it in the list.
 
 ### 4. What the host has to provide
-git, sudo, `acl`, mise, a screen manager (Herdr or tmux) and cl9 for the operator. mise has no git. Whatever mise cannot supply cleanly is
+git, sudo, `acl`, mise, a screen manager (Herdr or tmux) and cl9 for the operator. With Herdr also `Defaults:OPERATOR !use_pty` for
+sudo, or Herdr does not recognise the agents. mise has no git. Whatever mise cannot supply cleanly is
 documented as a need of the host and left to its provisioning.
 
 ### 5. The login of Claude may live in memory only
@@ -40,6 +41,10 @@ cl9 passes `CLAUDE_CODE_OAUTH_TOKEN` on by name from the terminal it starts the 
 
 ### 6. The folder keeps its name
 `/home/cl9-NAME/FOLDER`, not `/home/cl9-NAME/project`: screen managers show the folder's name. A project from before moves once more.
+
+### 7. A temporary folder of its own
+`TMPDIR` is `~/.cache/tmp`. Programs that use a fixed name in `/tmp` failed as soon as another user had made it: seen with a test loader and a
+browser profile.
 
 ## Consequences
 + One command and one start, on a host that has the few things above.
@@ -50,4 +55,6 @@ cl9 passes `CLAUDE_CODE_OAUTH_TOKEN` on by name from the terminal it starts the 
 - **GitHub login for the project's user.** Nothing sets it up: `gh` is there, not logged in. cl9 never copies the operator's.
 - Things a project keeps outside its folder, such as a toolkit in the operator's home.
 - `.beads` is open to the operator through ACLs, and beads warns about it.
+- Task lists in beads exist only in the user's home. An export for the host's backup, whatever the task provider, was asked for.
+- Command lines of other users are visible in the process list unless the host hides them (`hidepid`).
 - mise for projects that share the operator's user, and Nix (#60).

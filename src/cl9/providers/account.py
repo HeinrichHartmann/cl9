@@ -12,7 +12,8 @@ GROUP = "cl9-agents"
 MARK = "cl9 "  # comment field: `cl9 <uuid of the project>`; a colon is not allowed there
 # the status hook records the terminal, and the login of an agent may exist only in memory; sudo would drop them
 KEEP = "TMUX_PANE,HC_TERMINAL_ID,TERM,CLAUDE_CODE_OAUTH_TOKEN"
-ENTER = 'cd "$0" && exec "$@"'
+# a temporary folder of its own: programs that use a fixed name in /tmp fail once another user has made it
+ENTER = 'export TMPDIR="$HOME/.cache/tmp" && mkdir -p "$TMPDIR" && cd "$0" && exec "$@"'
 
 
 def is_ours(who: pwd.struct_passwd) -> bool:
