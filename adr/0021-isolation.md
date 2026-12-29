@@ -57,5 +57,10 @@ The operator's cl9 reads and writes files in a folder the agent controls. It doe
 - A project's variables from `.envrc` are not used for the programs cl9 runs as the operator (`gh`, `td`).
 
 ## Open
+- The operator's cl9 believes what the project's files say. Known and accepted for now: an agent can name another terminal in
+  `.cl9/master.pid`, so that the operator's next `cl9 send` to it is typed there, and a link in `wiki/` or `slides/` shows a file of
+  the operator's in the operator's own web UI. The inbox has to end the first, reading as the project's user the second.
+- With Herdr, sudo's own terminal has to be switched off for the operator (`Defaults:OPERATOR !use_pty`, see #50). Tested so far
+  with tmux and a stand-in for Claude.
 - Inbox (#50), `nono` (#51), gopass (#49), logins for new users, start after a reboot.
 - Absolute paths outside of cl9's own files are the owner's to correct after the move.
