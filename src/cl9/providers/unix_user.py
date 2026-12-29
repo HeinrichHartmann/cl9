@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import grp
 import os
 import pwd
 import re
@@ -11,13 +12,16 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from .. import index, privileges
+from .. import index
 from ..manifest import MANIFEST
 from ..parts import Difference, Isolation, PartError
 from . import account
 from .process import as_root, capture
 
 HOMES = Path("/home")
+SUDOERS = "/etc/sudoers.d"
+# sudo ignores a file with a dot in its name: nothing half written or wrong ever counts
+ADD_RULE = 'umask 337 && echo "$1" > "$0.new" && visudo -cqf "$0.new" && mv "$0.new" "$0"'
 NEEDS = {"sudo": "sudo", "useradd": "passwd", "setfacl": "acl"}  # program -> Debian package
 WRITTEN = (".cl9", ".cl9/project.toml", ".cl9/AGENTS.md", ".cl9/hooks", ".cl9/hooks/status.sh", ".cl9/local", ".cl9/msgs", ".claude",
            ".claude/settings.local.json", ".gitignore", "AGENTS.md", "CLAUDE.md", "wiki", ".github", ".github/workflows")
@@ -45,14 +49,13 @@ class UnixUser(Isolation):
             return []
         if why := self._impossible():
             return [Difference("error", why)]
-        if todo := self._todo():
+        if not self._settled():
+            todo = self._todo()
             return [Difference("error", f"not isolated as {self._user} in {self._home}/project ({len(todo)} commands as root): "
                                         "`cl9 doctor --fix --yes` shows them and asks")]
         out = [Difference("error", f"{p} leads out of the project; cl9 writes nothing here until it is gone") for p in self._links()]
-        if not privileges.is_root() and capture(["sudo", "-n", "-u", self._user, "--", "true"]).returncode != 0:
-            me = pwd.getpwuid(os.geteuid()).pw_name
-            out.append(Difference("warn", f"sudo wants a password to act as {self._user}; to allow it for all project users, `sudo visudo "
-                                          f"-f /etc/sudoers.d/cl9`: {me} ALL=(%{account.GROUP}) NOPASSWD:SETENV: ALL"))
+        if rule := self._rule():
+            out.append(Difference("warn", f"sudo wants a password to act as {self._user}: `cl9 doctor --fix --yes` offers the rule {rule!r}"))
         return out
 
     def fix(self) -> None:
@@ -125,13 +128,15 @@ class UnixUser(Isolation):
         """The commands that are missing, all for root. None follows a link."""
         path, user, home, new = self.project.path, self._user, str(self._home), str(self._home / "project")
         me, out = pwd.getpwuid(os.geteuid()), []
+        rule = [["sh", "-c", ADD_RULE, f"{SUDOERS}/cl9-{me.pw_uid}", r]] if (r := self._rule()) else []
         if self._settled():
-            return []
+            return rule
         if capture(["getent", "group", account.GROUP]).returncode != 0:
             out.append(["groupadd", "--system", account.GROUP])
         if not account.named(user):
             out.append(["useradd", "--create-home", "--home-dir", home, "--shell", "/bin/bash", "--user-group", "--groups", account.GROUP,
                         "--comment", self._mark, user])
+        out += rule
         out.append(["chmod", "700", home])
         if me.pw_uid:
             out.append(["setfacl", "-m", f"u:{me.pw_name}:x", home])
@@ -141,6 +146,22 @@ class UnixUser(Isolation):
             out.append(["setfacl", "-R", "-P", "-m", f"u:{me.pw_name}:rwX,u:{user}:rwX,d:u:{me.pw_name}:rwX,d:u:{user}:rwX", new])
         out.append(["chown", "-R", "--no-dereference", f"{user}:{user}", new])  # last: the owner says that all of it is done
         return out
+
+    def _rule(self) -> str:
+        """The sudo rule that lets the operator act as the projects' users, and as nobody else, without a password; empty when
+        there is no need for one."""
+        me = pwd.getpwuid(os.geteuid())
+        if not me.pw_uid or not re.fullmatch(r"[A-Za-z0-9._-]+", me.pw_name):
+            return ""
+        try:
+            others = [u for u in grp.getgrnam(account.GROUP).gr_mem if (who := account.named(u)) and account.is_ours(who)]
+        except KeyError:
+            others = []
+        ask = self._user if account.named(self._user) else others[0] if others else "root"
+        # -k: a password typed a moment ago does not count
+        if capture(["sudo", "-k", "-n", "-u", ask, "--", "true"]).returncode == 0:
+            return ""
+        return f"{me.pw_name} ALL=(%{account.GROUP}) NOPASSWD:SETENV: ALL"
 
     def _stays(self) -> str:
         """Why the folder must not be moved."""

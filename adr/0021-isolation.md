@@ -37,14 +37,35 @@ not there, nothing starts. There is no fallback to less.
 - It can be run again after a failure. It never takes an account or a folder that is not this project's, and does not
   move worktrees, folders inside another repository, or a project whose agent is running.
 
-### 4. Who acts as whom
-The operator runs cl9 and owns the terminals. cl9 acts as a project's user through `sudo -u`, which the host has to allow
-without a password: `OPERATOR ALL=(%cl9-agents) NOPASSWD:SETENV: ALL`. That gives access to the projects' users, not to root.
-cl9 does not write this rule, `doctor` names it. Project users have no sudo.
+### 4. Names and groups
+| | |
+|---|---|
+| User | `cl9-` and the project's name, lower case, every other character as `-`: `HeinrichHartmann.com` is `cl9-heinrichhartmann-com`. At most 32 characters |
+| Own group | the same name, no other members |
+| `cl9-agents` | all project users, and nobody else. It gives access to nothing; it is there for the sudo rule, and later for the inbox |
+
+They are in no other group. Never add root or a person to `cl9-agents`: the rule below would then reach them too.
+
+### 5. The operator
+The operator is **the account that runs cl9**: a normal user of the owner's, with sudo. There is no `cl9-admin`. cl9 never asks for
+the name; it takes the account it runs as, under `sudo` the one that called it. That account gets the ACLs, has the index, owns
+the terminals, and is named in the sudo rule. So one host is always run from the same account.
+
+| Right | For | Password |
+|---|---|---|
+| root | setting up a project | yes, as the host has it |
+| act as the project users | everything else: `start`, `run`, git in the project | no |
+
+**Setup offers the second right as a sudo rule**, among the commands to approve, unless the operator has it already:
+`/etc/sudoers.d/cl9-UID` with `OPERATOR ALL=(%cl9-agents) NOPASSWD:SETENV: ALL`, checked with `visudo` before it counts. It reaches
+the project users, present and future, and not root. `SETENV` is for the variables that name the agent's terminal.
+
+No agent runs as the operator, also not one that looks after the host: it would reach every project. Project users have no sudo.
 
 The operator's cl9 reads and writes files in a folder the agent controls. It does not write where a link leads out of the project.
 
 ## Considered and rejected
+- **A `cl9-admin` account without root**: it could still act as every agent, and each new project would need a second account.
 - **A user name in the manifest**: the agent could name another project's.
 - **The operator in every project's group, instead of ACLs**: takes effect only at the next login, and depends on each umask.
 - **A mapping file of cl9's own**: `/etc/passwd` has the same content and the right owner.

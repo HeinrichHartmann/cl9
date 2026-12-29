@@ -62,10 +62,10 @@ def approve(commands: list[str]) -> bool:
 
 def settled(project: Project) -> Project | None:
     """The project where its isolation wants it; None when that failed, which is reported here."""
-    asked = []
     try:
-        path = project.isolation.settle(lambda commands: asked.append(True) or approve(commands))
-        if not asked:
+        owner = project.path.stat().st_uid
+        path = project.isolation.settle(approve)
+        if path.stat().st_uid == owner:  # nothing to do, or only a rule for sudo
             return project
         os.chdir(path)  # the old folder may be gone
         new = Project.load(path)

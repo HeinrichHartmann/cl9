@@ -62,7 +62,7 @@ def test_the_commands_are_shown_and_need_a_terminal(linux, monkeypatch):
     r = CliRunner().invoke(main, ["doctor", str(linux), "--fix", "--yes"])
     assert r.exit_code == 1 and not ran and linux.exists()
     lines = [ln.split()[0] for ln in r.output.split("as root:\n")[1].splitlines() if ln.startswith("  ") and "failed" not in ln]
-    assert lines == ["groupadd", "useradd", "chmod", "setfacl", "mv", "setfacl", "chown"]
+    assert lines == ["groupadd", "useradd", "sh", "chmod", "setfacl", "mv", "setfacl", "chown"]
     assert f"--comment 'cl9 {UUID}' cl9-my-app" in r.output and "sudo cl9 doctor --fix --yes" in r.output
     ran.clear()
     CliRunner().invoke(main, ["doctor", str(linux), "--fix"])  # without --yes nobody is asked
@@ -94,6 +94,7 @@ def test_settled_project(linux, monkeypatch):
     home.mkdir(parents=True)
     new = linux.rename(home / "project")
     monkeypatch.setattr(account, "owner", lambda f: entry())
+    monkeypatch.setattr(unix_user, "capture", lambda *a, **k: process.subprocess.CompletedProcess(a, 0, "", ""))  # sudo lets us
     p = Project.load(new)
     line = p.agent.command()
     assert line[:1] == ["sudo"] and line[line.index("-u") + 1] == "cl9-my-app" and "TMUX_PANE" in " ".join(line)
@@ -131,3 +132,18 @@ def test_yes_needs_fix_and_approval_asks(linux, monkeypatch):
     monkeypatch.setattr(doctor.sys.stdin, "isatty", lambda: True, raising=False)
     monkeypatch.setattr(doctor.click, "confirm", lambda q: False)
     assert not doctor.approve(["true"])
+
+
+def test_the_rule_is_for_whoever_runs_cl9_and_only_when_needed(linux, monkeypatch):
+    me = pwd.struct_passwd(("some.body", "x", 1234, 1234, "", "/home/some.body", "/bin/sh"))
+    monkeypatch.setattr(unix_user.pwd, "getpwuid", lambda uid: me)
+    isolation = Project.load(linux).isolation
+    commands = []
+    with pytest.raises(PartError, match="not approved"):
+        isolation.settle(lambda c: commands.extend(c) or False)
+    assert [c for c in commands if "/etc/sudoers.d/cl9-1234 'some.body ALL=(%cl9-agents) NOPASSWD:SETENV: ALL'" in c]
+    commands.clear()
+    monkeypatch.setattr(unix_user, "capture", lambda *a, **k: process.subprocess.CompletedProcess(a, 0, "", ""))  # sudo asks for nothing
+    with pytest.raises(PartError, match="not approved"):
+        isolation.settle(lambda c: commands.extend(c) or False)
+    assert commands and "sudoers" not in "".join(commands)
