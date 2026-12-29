@@ -128,11 +128,13 @@ def test_only_a_terminal_or_root_can_agree(linux, monkeypatch):
     assert CliRunner().invoke(main, ["doctor", "--yes", str(linux)]).exit_code == 2
     ran = []
     monkeypatch.setattr(unix_user, "as_root", lambda c: ran.append(c) or 1)  # fails at the first command
-    agreed = lambda **k: doctor.agreed(Project.load(linux), **k)
-    monkeypatch.setattr(privileges, "is_root", lambda: True)
+    agreed = lambda: doctor.agreed(Project.load(linux))
+    monkeypatch.setattr(privileges, "is_root", lambda: False)
     assert agreed() is None and not ran
+    monkeypatch.setattr(privileges, "is_root", lambda: True)
     with pytest.raises(PartError, match="exit 1: groupadd"):
-        agreed(sudo_is_yes=True)
+        agreed()
+    monkeypatch.setattr(privileges, "is_root", lambda: False)
     monkeypatch.setattr(doctor.sys, "stdin", type("T", (), {"isatty": lambda s: True})())
     monkeypatch.setattr(doctor.click, "confirm", lambda q: False)
     assert agreed() is None and len(ran) == 1

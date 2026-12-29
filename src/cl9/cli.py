@@ -132,14 +132,12 @@ def start(project: Project) -> None:
         click.echo(f"{m.name}: already running in {rec.terminal}")
         return
     try:
-        there = doctor.agreed(project) or project  # not agreed: as before, or the isolation refuses
-        if there.path != project.path and not doctor.fixed(there):
-            raise click.ClickException("the project was moved, but not everything is set up: `cl9 doctor --fix`")
-        project = there
         project.agent.start()
     except PartError as e:
         raise click.ClickException(str(e)) from None
     click.echo(f"{m.name}: started in {m.screen_manager}")
+    for d in project.isolation.diff():  # only told here: to change it is `doctor`'s
+        click.echo(f"  {d.severity} isolation: {d.text}")
 
 
 @command(BOTH, "send", changes=True, once=lambda: {"msg_id": msgs.new_id()})

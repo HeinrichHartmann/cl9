@@ -29,7 +29,9 @@ A provider answers five questions, and nobody asks which provider it is:
 | `pending()`, `apply()` | what needs the owner's yes (root commands, changed rules), and doing exactly what was shown |
 | `trusts_env()` | may cl9 load the project's `.envrc` for the programs it runs itself? Only without isolation |
 
-`cl9 start` and `cl9 doctor --fix --yes` show what is pending and ask, in the same way for every provider.
+**Only `cl9 doctor` changes anything.** A project that is not isolated as its manifest says differs from its target like any other: `doctor`
+reports it, `doctor --fix --yes` shows what is pending and asks, in the same way for every provider. `cl9 start` starts a process and
+nothing else: with the isolation there is, or not at all.
 
 ### 2. `unix-user`: the project gets an account and lives in its home (Linux)
 - User `cl9-NAME` (the project's name in lower case, other characters as `-`), group `cl9-agents`, folder
@@ -99,8 +101,8 @@ Both start from nono's own profile for Claude Code (`nolabs-ai/claude`) and stay
 
 - **The rules are a plain nono file in the project**, `.cl9/nono.json`. `cl9 doctor --fix` writes the default once and never touches a
   file somebody has edited. cl9 has no policy language and no commands for it; `nono why` explains a refusal.
-- **The agent may edit it.** To get more access it agrees on it with the owner, edits the file and asks for a restart. `cl9 start`
-  shows the changed lines and asks. What nono gets is the copy last agreed to, `.cl9/isolation.agreed.json`; without a terminal, as after
+- **The agent may edit it.** To get more access it agrees on it with the owner, edits the file and asks for a restart.
+  `cl9 doctor --fix --yes` shows the changed lines and asks. What nono gets is the copy last agreed to, `.cl9/isolation.agreed.json`; without a terminal, as after
   a reboot or from another agent, that copy applies. Switching isolation off is such a change too.
 - **nono judges the rules, not cl9.** Before a start and in `doctor`, cl9 asks nono for a dry run and passes on what it says: a mistake
   in the file, a missing profile, or rules this system cannot enforce, such as `global-read` on Linux.

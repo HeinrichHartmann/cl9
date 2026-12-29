@@ -83,10 +83,18 @@ agreed to, or a dry run of nono refuses them on this system, nothing SHALL start
 - **THEN** its state is recognised and `cl9 send` from outside reaches it
 
 ### Requirement: The project keeps its rules, the owner agrees to changes
-`doctor --fix` SHALL write `.cl9/nono.json` from `[isolation] preset` when it is missing and SHALL NOT change an existing one. `start` SHALL show what changed since the owner last
-agreed and ask on a terminal; not agreed to, or without a terminal, the rules from before SHALL apply. Going from nono to `none`
-SHALL need the same agreement.
+`doctor --fix` SHALL write `.cl9/nono.json` from `[isolation] preset` when it is missing and SHALL NOT change an existing one. `doctor --fix --yes` SHALL show what
+changed since the owner last agreed and ask on a terminal; until agreed to, the rules from before SHALL apply. Going from nono to
+`none` SHALL need the same agreement.
 
 #### Scenario: Agent asks for more
-- **WHEN** a line was added to `.cl9/nono.json` and `cl9 start` runs without a terminal
-- **THEN** the line is shown and nono gets the rules from before
+- **WHEN** a line was added to `.cl9/nono.json` and `cl9 start` runs
+- **THEN** nono gets the rules from before, and it says that `cl9 doctor --fix --yes` shows the change
+
+### Requirement: start changes nothing
+`cl9 start` SHALL NOT change the isolation, move a project, or ask about either. When the isolation is not in place it SHALL refuse and
+name `cl9 doctor --fix --yes`.
+
+#### Scenario: Not set up, on a terminal
+- **WHEN** a project declares `unix-user`, was not set up, and `cl9 start` runs on a terminal
+- **THEN** it exits 1 without a question, and no file was moved

@@ -3,7 +3,6 @@
 import json
 
 import pytest
-from click.testing import CliRunner
 
 from cl9 import cli
 from cl9.manifest import Main, Manifest
@@ -51,21 +50,29 @@ def test_the_preset_is_written_once_and_used(make, preset):
     assert [ln[0] for ln in p.isolation.pending()] == ["-", "+"] and "has changed" in p.isolation.diff()[0].text
 
 
-def test_start_shows_the_change_and_uses_it_only_when_agreed(make, monkeypatch):
+def test_only_doctor_asks_and_start_only_starts(make, monkeypatch):
     p = make("nono")
     p.isolation.fix()
-    rules, approved = p.path / nono.RULES, p.path / nono.AGREED
-    rules.write_text(rules.read_text().replace('"$HOME/.npm"', '"$HOME/.npm", "$HOME/more"'))
-    monkeypatch.chdir(p.path)
-    start = lambda: CliRunner().invoke(cli.main, ["start"]).output
-    assert "$HOME/more" in start() and "$HOME/more" not in approved.read_text()  # no terminal: nobody is asked
-    monkeypatch.setattr(cli.sys, "stdin", type("T", (), {"isatty": lambda s: True})())
-    for answer in (False, True):
-        monkeypatch.setattr(cli.click, "confirm", lambda q, answer=answer: answer)
-        with pytest.raises(cli.click.ClickException, match="no screen manager"):
-            cli.start(Project.load(p.path))
-        assert ("$HOME/more" in approved.read_text()) is answer
+    rules, agreed = p.path / nono.RULES, p.path / nono.AGREED
+    before = agreed.read_text()
+    rules.write_text(before.replace('"$HOME/.npm"', '"$HOME/.npm", "$HOME/more"'))
+    asked = []
+    monkeypatch.setattr(cli.doctor.click, "confirm", lambda q: asked.append(q) or True)
+    monkeypatch.setattr(cli.doctor.sys, "stdin", type("T", (), {"isatty": lambda s: True})())
+    launched = []
+    monkeypatch.setattr(type(p.screen), "run", lambda self, command: launched.append(command))
+    cli.start(p)
+    assert launched and not asked and agreed.read_text() == before  # the rules from before
+    assert cli.doctor.agreed(p) is p and asked and "$HOME/more" in agreed.read_text()
 
+
+def test_start_moves_nothing(make, monkeypatch):
+    p = make("unix-user")
+    monkeypatch.setattr("cl9.providers.unix_user.as_root", lambda c: pytest.fail("ran as root"))
+    monkeypatch.setattr(cli.doctor.click, "confirm", lambda q: pytest.fail("asked"))
+    monkeypatch.setattr(cli.doctor.sys, "stdin", type("T", (), {"isatty": lambda s: True})())
+    with pytest.raises(cli.click.ClickException, match="not isolated yet, nothing started: `cl9 doctor --fix --yes`"):
+        cli.start(p)
 
 def test_switching_off_is_a_change_too(make):
     make("nono").isolation.fix()
