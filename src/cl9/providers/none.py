@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 from ..parts import (
@@ -63,17 +63,18 @@ class NoIsolation(Isolation):
     def inside(self) -> bool:
         return False
 
-    def settle(self, approve: Callable[[list[str]], bool]) -> Path:
-        return self.project.path
-
-    def waiting(self) -> list[str]:
+    def pending(self) -> list[str]:
         return ["- all rules: the project would run without isolation"] if (self.project.path / AGREED).exists() else []
 
-    def agree(self) -> None:
+    def apply(self) -> Path:
         (self.project.path / AGREED).unlink(missing_ok=True)
+        return self.project.path
+
+    def trusts_env(self) -> bool:
+        return not self._foreign()
 
     def _leaving(self) -> str:
-        if self.waiting():
+        if self.pending():
             return "the project ran isolated, and its manifest asks for no isolation now: `cl9 start` on a terminal asks whether to go on without"
         return self._foreign()
 
@@ -88,7 +89,7 @@ class UnknownIsolation(NoIsolation):
     def _foreign(self) -> str:
         return "the manifest asks for an isolation this cl9 does not have, nothing is started or changed"
 
-    def waiting(self) -> list[str]:
+    def pending(self) -> list[str]:
         return []
 
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import difflib
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from importlib import resources
 from pathlib import Path
 
@@ -22,6 +22,8 @@ DEFAULT = "project"
 
 
 class Nono(Isolation):
+    _shown = ""  # the rules as `pending` last showed them
+
     def diff(self) -> list[Difference]:
         if self.inside():
             return []
@@ -29,7 +31,7 @@ class Nono(Isolation):
         if not rules.exists():
             return [Difference("warn", f"{RULES} missing")]
         out = [Difference("error", why)] if (why := self._refused(rules)) else []
-        if self.waiting():
+        if self.pending():
             out.append(Difference("warn", f"{RULES} has changed: `cl9 start` on a terminal shows what, and asks"))
         return out
 
@@ -62,18 +64,21 @@ class Nono(Isolation):
     def inside(self) -> bool:
         return MARK in os.environ
 
-    def settle(self, approve: Callable[[list[str]], bool]) -> Path:
-        return self.project.path
-
-    def waiting(self) -> list[str]:
+    def pending(self) -> list[str]:
         rules, agreed = self.project.path / RULES, self.project.path / AGREED
         if self.inside() or not rules.exists():
             return []
+        self._shown = rules.read_text()
         old = agreed.read_text().splitlines() if agreed.exists() else []
-        return [ln for ln in difflib.ndiff(old, rules.read_text().splitlines()) if ln[0] in "+-" and ln[1:].strip()]
+        return [ln for ln in difflib.ndiff(old, self._shown.splitlines()) if ln[0] in "+-" and ln[1:].strip()]
 
-    def agree(self) -> None:
-        (self.project.path / AGREED).write_text((self.project.path / RULES).read_text())
+    def apply(self) -> Path:
+        if self._shown:
+            (self.project.path / AGREED).write_text(self._shown)
+        return self.project.path
+
+    def trusts_env(self) -> bool:
+        return self.inside()
 
     def _preset(self) -> str:
         name = self.project.spec.isolation_preset or DEFAULT

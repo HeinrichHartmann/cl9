@@ -20,6 +20,17 @@ Everything that runs project code runs inside it: the agent, its environment (`.
 programs cl9 itself starts in the project's folder, such as git, whose config is code too. When the isolation asked for is
 not there, nothing starts. There is no fallback to less.
 
+A provider answers five questions, and nobody asks which provider it is:
+
+| | |
+|---|---|
+| `argv(command)` | this command, isolated; refuses rather than run it with less |
+| `inside()` | does cl9 itself run isolated already? |
+| `pending()`, `apply()` | what needs the owner's yes (root commands, changed rules), and doing exactly what was shown |
+| `trusts_env()` | may cl9 load the project's `.envrc` for the programs it runs itself? Only without isolation |
+
+`cl9 start` and `cl9 doctor --fix --yes` show what is pending and ask, in the same way for every provider.
+
 ### 2. `unix-user`: the project gets an account and lives in its home (Linux)
 - User `cl9-NAME` (the project's name in lower case, other characters as `-`), group `cl9-agents`, folder
   `/home/cl9-NAME/project`. Not the home itself: the user's `~/.claude` and the repository's `.claude` must not collide.
@@ -112,7 +123,7 @@ Both start from nono's own profile for Claude Code (`nolabs-ai/claude`) and stay
 - An isolated agent cannot use `cl9 list`, `cl9 send` or `cl9 task create --to`: the index and the other projects are out of
   its reach. That needs an inbox (#50). From the operator's side they all work.
 - Each user needs its own logins (Claude, GitHub) and its own trust (`direnv allow`). Variables of the operator do not get in.
-- A project's variables from `.envrc` are not used for the programs cl9 runs as the operator (`gh`, `td`).
+- The variables in an isolated project's `.envrc` do not reach the programs cl9 runs itself (`bd`, `gh`, `td`), such as a token of its own.
 
 ## Open
 - The operator's cl9 believes what the project's files say. Known and accepted for now: an agent can name another terminal in

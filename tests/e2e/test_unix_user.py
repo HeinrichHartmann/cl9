@@ -68,7 +68,7 @@ def in_terminal(sandbox, answer, *argv):
                 out += os.read(fd, 4096)
             except OSError:
                 break
-            if answer and b"run them with sudo?" in out:
+            if answer and b"do it?" in out:
                 os.write(fd, answer)
                 answer = b""
     return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), out.decode()
@@ -86,7 +86,7 @@ def test_from_a_folder_to_a_running_agent_of_its_own_user(sandbox, tmux, make):
     r = sandbox.cl9("doctor", old, "--fix", "--yes", check=False)
     assert r.returncode == 1 and "useradd" in r.stdout and old.exists()
     code, out = in_terminal(sandbox, b"n\n", DEV_CL9, "doctor", old, "--fix", "--yes")
-    assert code == 1 and "not approved" in out and old.exists()
+    assert code == 1 and "not agreed" in out and old.exists()
 
     # asked on a terminal, and under sudo
     code, out = in_terminal(sandbox, b"y\n", DEV_CL9, "doctor", old, "--fix", "--yes")
@@ -110,7 +110,7 @@ def test_from_a_folder_to_a_running_agent_of_its_own_user(sandbox, tmux, make):
 
     # a second time there is nothing to do, and doctor looks at git as the project's user
     r = sandbox.cl9("doctor", new, "--fix", "--yes", check=False)
-    assert "as root" not in r.stdout and "isolation" not in r.stdout and "uncommitted changes" in r.stdout, r.stdout
+    assert "needs your OK" not in r.stdout and "isolation" not in r.stdout and "uncommitted changes" in r.stdout, r.stdout
     assert "cl9-cl9test-one" in (new / ".cl9/AGENTS.md").read_text()
 
     # the agent runs as that user, is recognised, and can be written to
@@ -156,7 +156,7 @@ def test_an_operator_who_may_not_use_sudo_without_a_password(make, tmp_path):
             assert (f"{op} ALL=(%cl9-agents) NOPASSWD:SETENV: ALL" in r.stdout) == (name == "ruled"), r.stdout + r.stderr
             assert can(f"cl9-{name}") and not can("root") and not can(ME)
             r = cl9("doctor", "--fix", "--yes", cwd=f"/home/cl9-{name}/project")
-            assert "as root" not in r.stdout and "sudo wants" not in r.stdout, r.stdout + r.stderr
+            assert "needs your OK" not in r.stdout and "sudo wants" not in r.stdout, r.stdout + r.stderr
         sudo("rm", f"/etc/sudoers.d/cl9-{uid}")
         r = cl9("doctor", cwd="/home/cl9-ruled/project")
         assert "sudo wants a password" in r.stdout, r.stdout + r.stderr

@@ -47,37 +47,28 @@ def fixed(project: Project) -> bool:
     return True
 
 
-def approve(commands: list[str]) -> bool:
-    """Show what is about to run as root, and ask: always, unless cl9 was started as root. `--yes` is no answer to this."""
-    click.echo("as root:")
-    for c in commands:
-        click.echo(f"  {c}")
-    if privileges.is_root():
-        return True
-    if not sys.stdin.isatty():
-        click.echo("confirm on a terminal, or run `sudo cl9 doctor --fix --yes`")
-        return False
-    return click.confirm("run them with sudo?")
-
-
-def settled(project: Project) -> Project | None:
-    """The project where its isolation wants it; None when that failed, which is reported here."""
-    try:
-        owner = project.path.stat().st_uid
-        path = project.isolation.settle(approve)
-        if path.stat().st_uid == owner:  # nothing to do, or only a rule for sudo
-            return project
-        os.chdir(path)  # the old folder may be gone
-        new = Project.load(path)
-        if old := new.spec.main.session:
-            click.echo(f"  the conversation {old} stays with your user; the project's own begins with the next start")
-            new.spec.main.session, new.spec.main.resume = "", []
-            new.save()
-        click.echo(f"the project is now in {path}")
-        return new
-    except (OSError, RuntimeError) as e:
-        click.echo(click.style(f"failed: {e}", fg="red"))
+def agreed(project: Project, sudo_is_yes: bool = False) -> Project | None:
+    """What the isolation has pending: show it, ask, do it. The project afterwards, which may be in another folder; None when the
+    owner did not agree. PartError when it cannot be done. `--yes` is no answer to this question; being root can be."""
+    lines = project.isolation.pending()
+    if not lines:
+        return project
+    click.echo("this needs your OK:\n" + "\n".join(f"  {ln}" for ln in lines))
+    if not (sudo_is_yes and privileges.is_root()) and not (sys.stdin.isatty() and click.confirm("do it?")):
+        click.echo("not agreed to, nothing changed" + ("" if sys.stdin.isatty() else ": confirm on a terminal"))
         return None
+    owner = project.path.stat().st_uid
+    path = project.isolation.apply()
+    if path.stat().st_uid == owner:
+        return project
+    os.chdir(path)  # the old folder may be gone
+    new = Project.load(path)
+    if old := new.spec.main.session:
+        click.echo(f"  the conversation {old} stays with your user; the project's own begins with the next start")
+        new.spec.main.session, new.spec.main.resume = "", []
+        new.save()
+    click.echo(f"the project is now in {path}")
+    return new
 
 
 def run(project: Project, verbose: bool, strict: bool, fix: bool, as_json: bool, yes: bool = False) -> int:
@@ -88,7 +79,12 @@ def run(project: Project, verbose: bool, strict: bool, fix: bool, as_json: bool,
             if yes:
                 if not project.spec.uuid and not fixed(project):  # the account carries the uuid
                     return 1
-                if (there := settled(project)) is None:
+                try:
+                    there = agreed(project, sudo_is_yes=True)
+                except (OSError, RuntimeError) as e:
+                    click.echo(click.style(f"failed: {e}", fg="red"))
+                    return 1
+                if there is None:
                     return 1
                 project = there
             if not fixed(project):
