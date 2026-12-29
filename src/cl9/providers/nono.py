@@ -32,7 +32,7 @@ class Nono(Isolation):
             return [Difference("warn", f"{RULES} missing")]
         out = [Difference("error", why)] if (why := self._refused(rules)) else []
         if self.pending():
-            out.append(Difference("warn", f"{RULES} has changed: `cl9 start` on a terminal shows what, and asks"))
+            out.append(Difference("warn", f"{RULES} has changed: `cl9 doctor --fix --yes` shows what, and asks; until then the rules from before apply"))
         return out
 
     def fix(self) -> None:
@@ -49,14 +49,14 @@ class Nono(Isolation):
 
     def help(self) -> str:
         return (f"- You run inside nono: you can write in this folder, not elsewhere. Your rules are in `{RULES}`. When something is refused, look "
-                "with `nono why`; for more access, agree on it with the owner, edit that file and ask for a restart. Do not work around it.")
+                "with `nono why`; for more access, agree on it with the owner, edit that file and ask the owner for `cl9 doctor --fix --yes` and a restart. Do not work around it.")
 
     def argv(self, command: Sequence[str]) -> list[str]:
         if self.inside():
             return [*command]
         agreed = self.project.path / AGREED
         if not agreed.exists():
-            raise PartError(f"no rules for nono were agreed to yet: `cl9 doctor --fix`, then `cl9 start` on a terminal ({RULES})")
+            raise PartError(f"no rules for nono were agreed to yet: `cl9 doctor --fix --yes` ({RULES})")
         if why := self._refused(agreed):
             raise PartError(why)
         return [*self._nono(agreed), "--", *command]

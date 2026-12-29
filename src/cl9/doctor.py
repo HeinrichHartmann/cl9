@@ -47,14 +47,14 @@ def fixed(project: Project) -> bool:
     return True
 
 
-def agreed(project: Project, sudo_is_yes: bool = False) -> Project | None:
+def agreed(project: Project) -> Project | None:
     """What the isolation has pending: show it, ask, do it. The project afterwards, which may be in another folder; None when the
     owner did not agree. PartError when it cannot be done. `--yes` is no answer to this question; being root can be."""
     lines = project.isolation.pending()
     if not lines:
         return project
     click.echo("this needs your OK:\n" + "\n".join(f"  {ln}" for ln in lines))
-    if not (sudo_is_yes and privileges.is_root()) and not (sys.stdin.isatty() and click.confirm("do it?")):
+    if not privileges.is_root() and not (sys.stdin.isatty() and click.confirm("do it?")):
         click.echo("not agreed to, nothing changed" + ("" if sys.stdin.isatty() else ": confirm on a terminal"))
         return None
     owner = project.path.stat().st_uid
@@ -80,7 +80,7 @@ def run(project: Project, verbose: bool, strict: bool, fix: bool, as_json: bool,
                 if not project.spec.uuid and not fixed(project):  # the account carries the uuid
                     return 1
                 try:
-                    there = agreed(project, sudo_is_yes=True)
+                    there = agreed(project)
                 except (OSError, RuntimeError) as e:
                     click.echo(click.style(f"failed: {e}", fg="red"))
                     return 1

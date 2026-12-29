@@ -75,7 +75,7 @@ class NoIsolation(Isolation):
 
     def _leaving(self) -> str:
         if self.pending():
-            return "the project ran isolated, and its manifest asks for no isolation now: `cl9 start` on a terminal asks whether to go on without"
+            return "the project ran isolated, and its manifest asks for no isolation now: `cl9 doctor --fix --yes` asks whether to go on without"
         return self._foreign()
 
     def _foreign(self) -> str:
