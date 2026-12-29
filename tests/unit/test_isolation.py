@@ -1,7 +1,6 @@
 """Isolation without root: what is refused, asked and built. The real thing runs in tests/e2e/test_unix_user.py."""
 
 import pwd
-from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -124,8 +123,8 @@ def test_programs_run_as_the_projects_user_without_our_environment(monkeypatch, 
     assert argv[:2] == ["sudo", "-n"] and argv[-6:] == ["timeout", "-k", "2", "5", "git", "status"] and "env" not in k
 
 
-def test_yes_needs_fix_and_approval_asks(monkeypatch):
-    assert CliRunner().invoke(main, ["doctor", "--yes", str(Path(__file__).parents[2])]).exit_code == 2
+def test_yes_needs_fix_and_approval_asks(linux, monkeypatch):
+    assert CliRunner().invoke(main, ["doctor", "--yes", str(linux)]).exit_code == 2
     monkeypatch.setattr(privileges, "is_root", lambda: True)
     assert doctor.approve(["true"])
     monkeypatch.setattr(privileges, "is_root", lambda: False)

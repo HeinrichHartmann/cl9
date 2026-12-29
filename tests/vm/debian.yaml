@@ -1,0 +1,9 @@
+# A Debian 13 VM like a fresh server, for tests that need root (Lima, https://lima-vm.io; macOS and Linux). Used by run.sh.
+base:
+- template:_images/debian-13
+plain: true     # nothing of this machine gets in: no shared folders, no forwarded ports
+mounts: []
+containerd: {system: false, user: false}
+cpus: 4
+memory: 4GiB
+disk: 20GiB
