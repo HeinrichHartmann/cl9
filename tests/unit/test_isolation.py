@@ -1,4 +1,4 @@
-"""Isolation without root: what is refused, asked and built. The real thing runs in tests/e2e/test_isolation.py."""
+"""Isolation without root: what is refused, asked and built. The real thing runs in tests/e2e/test_unix_user.py."""
 
 import pwd
 from pathlib import Path

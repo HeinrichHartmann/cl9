@@ -119,8 +119,9 @@ class Project:
             self._use(Manifest.load(self.path))
         self.isolation.fix()
         projects.fix(self)
-        for part in self.parts.values():
-            part.fix()
+        for name, part in self.parts.items():
+            if name != "isolation":
+                part.fix()
         self._fix_folder()
         section.fix(self)
         self.storage.fix()

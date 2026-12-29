@@ -179,12 +179,11 @@ class Manifest:
             f"\n[tasks]\n"
             f"provider = {q(self.tasks_provider)}         # {' | '.join(TASK_PROVIDERS)}\n"
             + (f"project = {q(self.tasks_project)}      # id of the project there\n" if self.tasks_project else "") +
-            f"\n[isolation]\n"
-            f"provider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix --yes`\n"
             f"\n[storage]\n"
             f"provider = {q(self.storage)}         # {' | '.join(STORAGE_PROVIDERS)}\n"
             + (f"visibility = {q(self.visibility)}      # {' | '.join(VISIBILITIES)}; applied by `cl9 doctor --fix`\n" if self.visibility else "")
             + (f"pages = {str(self.pages).lower()}              # GitHub Pages, public even for a private repo\n" if self.pages is not None else "")
+            + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix --yes`\n"
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
             + "".join(f"\n[profiles.{q(k)}]\n" + "".join(f"{q(x)} = {_toml(y)}\n" for x, y in v.items())
                       for k, v in self.profiles.items())

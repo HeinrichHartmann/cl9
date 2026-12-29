@@ -9,7 +9,7 @@ e2e:
 e2e-real:
 	$(UV) run pytest -q -m real_bd
 e2e-sudo:  # creates and removes Unix accounts: CI only
-	CL9_TEST_SUDO=1 $(UV) run pytest -q -m real_sudo
+	CL9_TEST_SUDO=1 $(UV) run pytest -q -m real_sudo tests/e2e/test_unix_user.py
 lint:
 	$(UV) run ruff check .
 install:
