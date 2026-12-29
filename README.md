@@ -72,6 +72,9 @@ sudo "$(command -v cl9)" doctor --fix --yes     # the same without asking
 cd /home/cl9-NAME/project && cl9 activate && cl9 start
 ```
 
+Always do this from the same account of yours, a normal user with `sudo`, not root. cl9 gives that account access to the
+project and offers a sudo rule that lets it act as the project users, and only as them, without a password.
+
 The new user has no logins yet: `sudo -iu cl9-NAME`, then log in to Claude and GitHub there. End the project's session before
 the move; its conversation does not move along.
 

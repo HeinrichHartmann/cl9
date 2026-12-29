@@ -133,3 +133,39 @@ def test_from_a_folder_to_a_running_agent_of_its_own_user(sandbox, tmux, make):
     who = Path("/tmp/cl9test-who")
     assert not who.exists() or who.read_text().strip() == "cl9-cl9test-one"
     sudo("rm", "-f", who)
+
+
+def test_an_operator_who_may_not_use_sudo_without_a_password(make, tmp_path):
+    """The rule is offered, works for the project users only, and is not offered again."""
+    op, users = "cl9testop", ["cl9-ruled", "cl9-ruled-too"]
+    home = Path.home()
+    sudo("useradd", "--create-home", op)
+    uid = pwd.getpwnam(op).pw_uid
+    sudo("setfacl", "-m", f"u:{op}:rx", home)  # to reach this cl9
+    # what `sudo cl9` is for that account, which cannot call sudo itself
+    cl9 = lambda *a, cwd=f"/home/{op}": subprocess.run(["sudo", "-n", "env", "-C", cwd, f"SUDO_UID={uid}", str(DEV_CL9), *a], check=False,
+                                                       capture_output=True, text=True)
+    can = lambda who: as_user(op, f"sudo -n -u {who} true").returncode == 0
+    try:
+        for name in ("ruled", "ruled-too"):
+            assert as_user(op, f"mkdir ~/{name} && cd ~/{name} && git init -q").returncode == 0
+            r = cl9("init", ".", "-t", "project", "--tasks", "none", "-n", name, cwd=f"/home/{op}/{name}")
+            assert Path(f"/home/{op}").is_dir() and r.returncode == 0, r.stdout + r.stderr
+            sudo("sed", "-i", '/^.isolation/,$s/"none"/"unix-user"/', f"/home/{op}/{name}/.cl9/project.toml")
+            r = cl9("doctor", "--fix", "--yes", cwd=f"/home/{op}/{name}")
+            assert (f"{op} ALL=(%cl9-agents) NOPASSWD:SETENV: ALL" in r.stdout) == (name == "ruled"), r.stdout + r.stderr
+            assert can(f"cl9-{name}") and not can("root") and not can(ME)
+            r = cl9("doctor", "--fix", "--yes", cwd=f"/home/cl9-{name}/project")
+            assert "as root" not in r.stdout and "sudo wants" not in r.stdout, r.stdout + r.stderr
+        sudo("rm", f"/etc/sudoers.d/cl9-{uid}")
+        r = cl9("doctor", cwd="/home/cl9-ruled/project")
+        assert "sudo wants a password" in r.stdout, r.stdout + r.stderr
+        r = cl9("doctor", "--fix", "--yes", cwd="/home/cl9-ruled/project")  # only the rule: the project stays as it is
+        assert "sudoers.d" in r.stdout and "useradd" not in r.stdout and "conversation" not in r.stdout and can("cl9-ruled")
+        assert sudo("stat", "-c", "%a %U", f"/etc/sudoers.d/cl9-{uid}").stdout.strip() == "440 root"
+    finally:
+        sudo("setfacl", "-x", f"u:{op}", home, check=False)
+        sudo("rm", "-f", f"/etc/sudoers.d/cl9-{uid}", check=False)
+        for u in (*users, op):
+            sudo("pkill", "-9", "-u", u, check=False)
+            sudo("userdel", "--remove", u, check=False)

@@ -51,3 +51,16 @@ variables. `cl9 start`, `info` and `send` by the operator SHALL work as without 
 #### Scenario: Agent
 - **WHEN** the operator runs `cl9 start` and `cl9 send` in an isolated project
 - **THEN** the agent's process belongs to the project's user, its state is recognised, and the text arrives
+
+### Requirement: The operator may act as the project users
+The operator SHALL be the account that runs cl9, or the one that called sudo; cl9 SHALL NOT ask for a name. When sudo wants a
+password from it to act as a project user, setup SHALL offer, among the commands to approve, a sudo rule limited to the group
+`cl9-agents`, checked before it takes effect. A password typed shortly before SHALL NOT count as permission.
+
+#### Scenario: Rule needed
+- **WHEN** an operator without such a right sets up a project and approves
+- **THEN** it can act as that project's user without a password, still not as root or another person, and the next project offers no rule
+
+#### Scenario: Rule not needed
+- **WHEN** the operator may use sudo for everything without a password
+- **THEN** no rule is offered
