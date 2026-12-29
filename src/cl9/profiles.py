@@ -29,9 +29,12 @@ class ProfileError(PartError):
     """There is no such profile, or its definition is wrong."""
 
 
+YOLO = "--dangerously-skip-permissions"
+NEVER_ASK = {"claude": YOLO}  # the flag for it, by harness
+ISOLATED = ("nono", "unix-user")  # with one of these an agent runs without approval prompts
 SHIPPED = {p.name: p for p in (
     Profile("claude", "cl9", "claude"),
-    Profile("claude-yolo", "cl9", "claude", ("--dangerously-skip-permissions",)),
+    Profile("claude-yolo", "cl9", "claude", (YOLO,)),
     Profile("opencode", "cl9", "opencode"),
 )}
 
@@ -62,6 +65,35 @@ def keep_flags(spec: Manifest) -> None:
     main.profile = next((p.name for p in SHIPPED.values() if (p.harness, p.args, p.wrap) == (main.harness, args, ())), "own")
     if main.profile == "own":
         spec.profiles = {**spec.profiles, "own": {"harness": main.harness, "args": [*args]}}
+
+
+def asks(spec: Manifest) -> str:
+    """The profile of an isolated project whose agent would still ask for approval; empty when all is well. The isolation is what
+    limits such an agent; prompts on top only make it wait (ADR 0021)."""
+    try:
+        profile = of(spec)
+    except ProfileError:
+        return ""  # `problems` says so
+    hand = () if spec.main.profile else spec.main.resume
+    flag = NEVER_ASK.get(profile.harness)
+    return profile.name if spec.isolation in ISOLATED and flag and flag not in (*profile.args, *hand) else ""
+
+
+def stop_asking(spec: Manifest) -> bool:
+    """Give an isolated project a profile without prompts, keeping its other flags. False when its profile is the host's: that one
+    is for others too."""
+    if not (name := asks(spec)):
+        return False
+    keep_flags(spec)
+    name = spec.main.profile or name
+    if name in SHIPPED:
+        spec.main.profile = "claude-yolo"
+    elif name in spec.profiles:
+        own = spec.profiles[name]
+        spec.profiles = {**spec.profiles, name: {**own, "args": [*own.get("args", []), YOLO]}}
+    else:
+        return False
+    return True
 
 
 def problems(spec: Manifest) -> list[str]:

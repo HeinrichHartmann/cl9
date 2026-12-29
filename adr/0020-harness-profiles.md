@@ -49,7 +49,7 @@ was asked for.
 ### 4. The default is `claude`, on every machine
 `cl9 init` writes `profile = "claude"` into the manifest unless `--profile NAME` says otherwise. So every project
 declares its profile, and the same command gives the same result everywhere. A host only defines profiles, it never
-chooses one. No surprises: the names cl9 ships (`claude`, `claude-yolo`, ...) cannot be redefined by a host or a
+chooses one. (An isolated project always gets a profile without prompts, ADR 0021 section 7.) No surprises: the names cl9 ships (`claude`, `claude-yolo`, ...) cannot be redefined by a host or a
 project; doing so is an error. A profile of one's own gets a name of its own.
 
 ### 5. Existing projects

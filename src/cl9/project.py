@@ -135,6 +135,9 @@ class Project:
             migrations.run(self.path, self.spec.standard)
             self._use(Manifest.load(self.path))
         self.isolation.fix()
+        if profiles.stop_asking(self.spec):
+            print(f"  write {MANIFEST}: profile {self.spec.main.profile!r}, the agent is isolated and need not ask")
+            self.save()
         projects.fix(self)
         for name, part in self.parts.items():
             if name != "isolation":
@@ -156,6 +159,9 @@ class Project:
             out.append(Difference("error", f"standard {m.standard} is newer than this cl9 ({STANDARD}): upgrade cl9"))
         if not m.main.session:
             out.append(Difference("info", f"no master session recorded: `cl9 start` records one, or set [master] session in {MANIFEST}"))
+        if name := profiles.asks(m):
+            out.append(Difference("warn", f"the agent is isolated and still asks for approval (profile {name!r}): an isolated agent runs without, "
+                                          "e.g. with `claude-yolo`"))
         out += projects.diff(self)
         if not (self.path / LOCAL_DIR).is_dir():
             out.append(Difference("info", f"{LOCAL_DIR}/ missing"))

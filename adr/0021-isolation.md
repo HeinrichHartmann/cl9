@@ -118,6 +118,11 @@ Other credential helpers are switched off inside: the one for the macOS keychain
 - To close a folder in `global-read`, remove `bypass_protection` first: it wins over `deny`. On Linux nono refuses a `deny`
   inside a folder that is open, so there is no `global-read`.
 
+### 7. An isolated agent does not ask
+With `nono` or `unix-user` the agent runs without approval prompts, always (owner, 2026-12-29). The isolation limits what it can do; prompts on
+top only make it wait. `cl9 doctor` reports a profile that still asks, `--fix` changes it to `claude-yolo` or adds the flag to the project's own profile,
+keeping its other flags. Without isolation the default stays `claude`, and yolo is a choice (ADR 0020).
+
 ## Considered and rejected
 - **Rules for nono outside the project, protected from the agent**: against sabotage, which is not the aim, and the project would no
   longer be complete in its folder.

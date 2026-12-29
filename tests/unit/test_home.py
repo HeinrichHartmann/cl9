@@ -90,3 +90,28 @@ def test_start_needs_a_ready_environment(project, monkeypatch):
 def test_the_version_is_the_same_in_both_places():
     from cl9 import __version__
     assert tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())["project"]["version"] == __version__
+
+
+@pytest.mark.parametrize("isolation", ["nono", "unix-user", "none"])
+@pytest.mark.parametrize(("main", "args"), [
+    (Main(), ["--dangerously-skip-permissions"]),
+    (Main(profile="claude"), ["--dangerously-skip-permissions"]),
+    (Main(session="S", resume=["claude", "--resume", "S", "--model", "Sonnet"]), ["--model", "Sonnet", "--dangerously-skip-permissions"])])
+def test_an_isolated_agent_does_not_ask(tmp_path, monkeypatch, isolation, main, args):
+    monkeypatch.setenv("CL9_HOME", str(tmp_path))
+    m = Manifest(name="d", type="project", isolation=isolation, main=Main(**vars(main)))
+    assert bool(profiles.asks(m)) is (isolation != "none")
+    assert profiles.stop_asking(m) is (isolation != "none")
+    assert not profiles.asks(m)
+    if isolation == "none":
+        assert m.main == main
+    else:
+        assert list(profiles.of(m).args) == args and not profiles.stop_asking(m)
+
+
+def test_flags_by_hand_and_a_profile_of_the_host_are_left(tmp_path, monkeypatch):
+    monkeypatch.setenv("CL9_HOME", str(tmp_path))
+    (tmp_path / "harness.toml").write_text('[profiles.shared]\nharness = "claude"\n')
+    assert not profiles.asks(Manifest(name="d", type="project", isolation="nono", main=Main(session="S", resume=["claude", "--resume", "S", profiles.YOLO])))
+    m = Manifest(name="d", type="project", isolation="nono", main=Main(profile="shared"))
+    assert profiles.asks(m) == "shared" and not profiles.stop_asking(m)
