@@ -64,6 +64,10 @@ class Storage(Part):
         aside for the next save. None: there is no history, so there is no answer, which is not the same as clean."""
 
 
+# The rules the owner last agreed to, for an isolation that has some. While the file is there, leaving isolation is a change too.
+AGREED = Path(".cl9/isolation.agreed.json")
+
+
 class Isolation(Part):
     """What keeps the project's processes away from everything else on the host (ADR 0021)."""
 

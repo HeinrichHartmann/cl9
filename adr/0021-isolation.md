@@ -14,7 +14,7 @@ is only a rule: each can read the others' files and credentials and type into th
 ### 1. Isolation is a part of the project, with one provider
 ```toml
 [isolation]
-provider = "nono"     # none (default) | nono | nono-global-read | unix-user
+provider = "nono"     # none (default) | nono | unix-user
 ```
 Everything that runs project code runs inside it: the agent, its environment (`.envrc`), `[screen] wrap`, `cl9 run`, and the
 programs cl9 itself starts in the project's folder, such as git, whose config is code too. When the isolation asked for is
@@ -64,11 +64,20 @@ No agent runs as the operator, also not one that looks after the host: it would 
 
 The operator's cl9 reads and writes files in a folder the agent controls. It does not write where a link leads out of the project.
 
-### 6. `nono` and `nono-global-read`: the same user, writing only in the project
-**They prevent accidents, not sabotage.** We trust our agents; they shall not be able to wipe another project by mistake. An agent
+### 6. `nono`: the same user, writing only in the project
+**It prevents accidents, not sabotage.** We trust our agents; they shall not be able to wipe another project by mistake. An agent
 that wants out gets out. Where that matters, use `unix-user`.
 
-| | `nono` | `nono-global-read` |
+```toml
+[isolation]
+provider = "nono"          # the mechanism
+preset = "global-read"     # optional: the rules to start from
+```
+**Mechanism and rules are separate.** `provider` says what isolates. `preset` only chooses the file cl9 writes when there is none;
+after that `.cl9/nono.json` alone says what is allowed, so no name in the manifest can be wrong about it. For another preset, delete
+the file and run `cl9 doctor --fix`.
+
+| Preset | `project` (default) | `global-read` |
 |---|---|---|
 | Writes | the project | the project |
 | Reads | the project; tools from the system, Homebrew, Nix, mise; the logins of `gh` | everything, also keys and secrets |
@@ -80,11 +89,13 @@ Both start from nono's own profile for Claude Code (`nolabs-ai/claude`) and stay
 - **The rules are a plain nono file in the project**, `.cl9/nono.json`. `cl9 doctor --fix` writes the default once and never touches a
   file somebody has edited. cl9 has no policy language and no commands for it; `nono why` explains a refusal.
 - **The agent may edit it.** To get more access it agrees on it with the owner, edits the file and asks for a restart. `cl9 start`
-  shows the changed lines and asks. What nono gets is the copy last agreed to, `.cl9/nono.approved.json`; without a terminal, as after
+  shows the changed lines and asks. What nono gets is the copy last agreed to, `.cl9/isolation.agreed.json`; without a terminal, as after
   a reboot or from another agent, that copy applies. Switching isolation off is such a change too.
+- **nono judges the rules, not cl9.** Before a start and in `doctor`, cl9 asks nono for a dry run and passes on what it says: a mistake
+  in the file, a missing profile, or rules this system cannot enforce, such as `global-read` on Linux.
 - **cl9's own `git` and `bd` calls stay outside**: they are the operator's, and this is not about sabotage.
-- To close a folder in `nono-global-read`, remove `bypass_protection` first: it wins over `deny`. On Linux nono refuses a `deny`
-  inside a folder that is open, so there is no `nono-global-read`.
+- To close a folder in `global-read`, remove `bypass_protection` first: it wins over `deny`. On Linux nono refuses a `deny`
+  inside a folder that is open, so there is no `global-read`.
 
 ## Considered and rejected
 - **Rules for nono outside the project, protected from the agent**: against sabotage, which is not the aim, and the project would no
@@ -94,6 +105,7 @@ Both start from nono's own profile for Claude Code (`nolabs-ai/claude`) and stay
 - **A user name in the manifest**: the agent could name another project's.
 - **The operator in every project's group, instead of ACLs**: takes effect only at the next login, and depends on each umask.
 - **A mapping file of cl9's own**: `/etc/passwd` has the same content and the right owner.
+- **A provider for each set of rules (`nono-global-read`)**: one tool under two names, and wrong as soon as the file is edited.
 
 ## Consequences
 + The kernel separates the projects; a password store per project (#49) becomes a real boundary.

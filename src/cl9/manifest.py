@@ -15,7 +15,7 @@ TYPES = ("development", "project", "domain", "operations", "research", "publishi
 HARNESSES = ("claude", "opencode")
 SCREEN_MANAGERS = ("herdr", "tmux", "none")
 TASK_PROVIDERS = ("github", "beads", "todoist", "linear", "none")
-ISOLATION_PROVIDERS = ("none", "nono", "nono-global-read", "unix-user")
+ISOLATION_PROVIDERS = ("none", "nono", "unix-user")
 STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
 DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
@@ -54,6 +54,7 @@ class Manifest:
     tasks_provider: str = "beads"
     tasks_project: str = ""  # id of the project at Todoist or Linear; empty until cl9 created it
     isolation: str = "none"
+    isolation_preset: str = ""  # the rules to start from, for a provider that has some; what counts afterwards is its file
     storage: str = "git"
     visibility: str = ""  # GitHub; empty: not declared, left as it is
     pages: bool | None = None  # GitHub Pages; None: not declared, left as it is
@@ -106,6 +107,7 @@ class Manifest:
             tasks_provider=data.get("tasks", {}).get("provider", "beads"),
             tasks_project=data.get("tasks", {}).get("project", ""),
             isolation=str(data.get("isolation", {}).get("provider", "none")),
+            isolation_preset=str(data.get("isolation", {}).get("preset", "")),
             storage=data.get("storage", {}).get("provider", ""),
             visibility=data.get("storage", {}).get("visibility", ""),
             pages=data.get("storage", {}).get("pages"),
@@ -184,6 +186,7 @@ class Manifest:
             + (f"visibility = {q(self.visibility)}      # {' | '.join(VISIBILITIES)}; applied by `cl9 doctor --fix`\n" if self.visibility else "")
             + (f"pages = {str(self.pages).lower()}              # GitHub Pages, public even for a private repo\n" if self.pages is not None else "")
             + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user with --yes\n"
+            + (f"preset = {q(self.isolation_preset)}      # nono: project (default) | global-read; for the first .cl9/nono.json only\n" if self.isolation_preset else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
             + "".join(f"\n[profiles.{q(k)}]\n" + "".join(f"{q(x)} = {_toml(y)}\n" for x, y in v.items())
                       for k, v in self.profiles.items())

@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from ..parts import (
+    AGREED,
     Comment,
     Difference,
     Isolation,
@@ -66,17 +67,14 @@ class NoIsolation(Isolation):
         return self.project.path
 
     def waiting(self) -> list[str]:
-        return ["- nono: the project would run without isolation"] if self._agreed().exists() else []
+        return ["- all rules: the project would run without isolation"] if (self.project.path / AGREED).exists() else []
 
     def agree(self) -> None:
-        self._agreed().unlink(missing_ok=True)
-
-    def _agreed(self) -> Path:
-        return self.project.path / ".cl9/nono.approved.json"
+        (self.project.path / AGREED).unlink(missing_ok=True)
 
     def _leaving(self) -> str:
         if self.waiting():
-            return "the project ran inside nono, and the manifest asks for no isolation now: `cl9 start` on a terminal asks whether to go on without"
+            return "the project ran isolated, and its manifest asks for no isolation now: `cl9 start` on a terminal asks whether to go on without"
         return self._foreign()
 
     def _foreign(self) -> str:

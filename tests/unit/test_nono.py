@@ -20,25 +20,28 @@ def make(tmp_path, monkeypatch):
     for k, v in {"CL9_HOME": tmp_path / "h", "CL9_NONO": fake, "CL9_CLAUDE": "/x/claude"}.items():
         monkeypatch.setenv(k, str(v))
     monkeypatch.delenv(nono.MARK, raising=False)
-    monkeypatch.setattr(nono.sys, "platform", "darwin")
     root = tmp_path / "p"
     (root / ".cl9").mkdir(parents=True)
 
-    def project(provider):
-        Manifest(name="p", type="research", uuid="u", main=Main(profile="claude-yolo", session="S"), isolation=provider, screen_manager="none",
+    def project(provider, preset=""):
+        Manifest(name="p", type="research", uuid="u", main=Main(profile="claude-yolo", session="S"), isolation=provider, isolation_preset=preset, screen_manager="none",
                  labels={"status": "active"}).save(root)
         return Project.load(root)
     return project
 
 
-@pytest.mark.parametrize("provider", ["nono", "nono-global-read"])
-def test_the_default_is_written_once_and_used(make, provider):
-    p = make(provider)
+PRESET = {n: (nono.PRESETS / f"{n}.json").read_text() for n in ("project", "global-read")}
+
+
+@pytest.mark.parametrize("preset", ["", "project", "global-read"])
+def test_the_preset_is_written_once_and_used(make, preset):
+    p = make("nono", preset)
+    assert Project.load(p.path).spec.isolation_preset == preset
     with pytest.raises(PartError, match="agreed"):
         p.agent.command()
     p.isolation.fix()
-    rules, approved = p.path / nono.RULES, p.path / nono.APPROVED
-    assert json.loads(rules.read_text())["extends"] == nono.PACK and rules.read_text() == approved.read_text() == nono.shipped(provider)
+    rules, approved = p.path / nono.RULES, p.path / nono.AGREED
+    assert json.loads(rules.read_text()) and rules.read_text() == approved.read_text() == PRESET[preset or "project"]
     line = p.agent.command()
     assert line[1:7] == ["-s", "run", "--profile", str(approved), "--allow-cwd", "--"]
     assert line[7:] == ["/x/claude", "--resume", "S", "--dangerously-skip-permissions"]
@@ -51,7 +54,7 @@ def test_the_default_is_written_once_and_used(make, provider):
 def test_start_shows_the_change_and_uses_it_only_when_agreed(make, monkeypatch):
     p = make("nono")
     p.isolation.fix()
-    rules, approved = p.path / nono.RULES, p.path / nono.APPROVED
+    rules, approved = p.path / nono.RULES, p.path / nono.AGREED
     rules.write_text(rules.read_text().replace('"$HOME/.npm"', '"$HOME/.npm", "$HOME/more"'))
     monkeypatch.chdir(p.path)
     start = lambda: CliRunner().invoke(cli.main, ["start"]).output
@@ -64,19 +67,30 @@ def test_start_shows_the_change_and_uses_it_only_when_agreed(make, monkeypatch):
         assert ("$HOME/more" in approved.read_text()) is answer
 
 
-def test_switching_off_or_over_is_a_change_too(make):
+def test_switching_off_is_a_change_too(make):
     make("nono").isolation.fix()
     p = make("none")
-    with pytest.raises(PartError, match="ran inside nono"):
+    with pytest.raises(PartError, match="ran isolated"):
         p.agent.command()
     assert p.isolation.waiting()
     p.isolation.fix()  # nothing in the way of `doctor --fix`
-    p = make("nono-global-read")
-    p.isolation.fix()  # the unedited default of the other one is replaced, and waits
-    assert (p.path / nono.RULES).read_text() == nono.shipped("nono-global-read") and p.isolation.waiting()
-    p = make("none")
     p.isolation.agree()
     assert p.agent.command() == ["/x/claude", "--resume", "S", "--dangerously-skip-permissions"]
+
+
+def test_another_preset_only_for_a_new_file(make):
+    make("nono").isolation.fix()
+    p = make("nono", "global-read")
+    p.isolation.fix()
+    assert (p.path / nono.RULES).read_text() == PRESET["project"] and not p.isolation.waiting()
+    (p.path / nono.RULES).unlink()
+    p.isolation.fix()
+    assert (p.path / nono.RULES).read_text() == PRESET["global-read"] and p.isolation.waiting()
+    assert (p.path / nono.AGREED).read_text() == PRESET["project"]
+    p = make("nono", "everything")
+    (p.path / nono.RULES).unlink()
+    with pytest.raises(PartError, match="unknown .* 'everything'; there are: global-read, project"):
+        p.isolation.fix()
 
 
 def test_inside_nothing_is_wrapped_again(make, monkeypatch):
@@ -85,16 +99,13 @@ def test_inside_nothing_is_wrapped_again(make, monkeypatch):
     assert p.agent.command()[0] == "/x/claude" and p.isolation.diff() == []
 
 
-def test_what_is_missing_is_named_and_nothing_starts(make, monkeypatch, tmp_path):
-    p = make("nono-global-read")
-    p.isolation.fix()
-    monkeypatch.setattr(nono.sys, "platform", "linux")
-    with pytest.raises(PartError, match="only on macOS"):
-        p.agent.command()
+def test_nono_says_what_is_wrong_and_nothing_starts(make, monkeypatch, tmp_path):
     p = make("nono")
-    (tmp_path / "nono").write_text("#!/bin/sh\nexit 1\n")
-    with pytest.raises(PartError, match="nono pull nolabs-ai/claude"):
+    p.isolation.fix()
+    (tmp_path / "nono").write_text("#!/bin/sh\necho 'nono: Profile not found: nolabs-ai/claude' >&2\nexit 1\n")
+    with pytest.raises(PartError, match="Profile not found: nolabs-ai/claude .*nono pull"):
         p.agent.command()
+    assert p.isolation.diff()[0].severity == "error"
     monkeypatch.setenv("CL9_NONO", "/nonexistent/nono")
     with pytest.raises(PartError, match="not installed"):
         p.agent.command()
