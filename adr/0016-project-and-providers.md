@@ -49,7 +49,7 @@ class Part(ABC):
 | Part | Besides `diff`, `fix`, `help` | Providers |
 |---|---|---|
 | `Storage` | `changes(*paths)`: what is not saved yet; None: no history, so no answer | `Fs`, `Git`, `GitHub` |
-| `Isolation` | `argv(command)`, `inside()`, `settle(approve)` (ADR 0021) | `UnixUser`, `NoIsolation` |
+| `Isolation` | `argv(command)`, `inside()`, `pending()`, `apply()`, `trusts_env()` (ADR 0021) | `Nono`, `UnixUser`, `NoIsolation` |
 | `Environment` | `vars()`, `argv(command)`, `run(command)` | `Direnv`; with standard 4 also `Mise`, `NoEnvironment` (§6) |
 | `Wiki` | `list()`, `get(id)` | `WikiFolder` |
 | `Tasks` | `list()`, `get(id)`, `comments(id)`, `create(title, text, sender, public)` | `GitHubIssues`, `Beads`, `Todoist`, `Linear`, `NoTasks` |

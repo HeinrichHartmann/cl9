@@ -61,9 +61,9 @@ def test_the_commands_are_shown_and_need_a_terminal(linux, monkeypatch):
     monkeypatch.setattr(privileges, "is_root", lambda: False)
     r = CliRunner().invoke(main, ["doctor", str(linux), "--fix", "--yes"])
     assert r.exit_code == 1 and not ran and linux.exists()
-    lines = [ln.split()[0] for ln in r.output.split("as root:\n")[1].splitlines() if ln.startswith("  ") and "failed" not in ln]
+    lines = [ln.split()[1] for ln in r.output.splitlines() if ln.startswith("  sudo ")]
     assert lines == ["groupadd", "useradd", "sh", "chmod", "setfacl", "mv", "setfacl", "chown"]
-    assert f"--comment 'cl9 {UUID}' cl9-my-app" in r.output and "sudo cl9 doctor --fix --yes" in r.output
+    assert f"--comment 'cl9 {UUID}' cl9-my-app" in r.output and "nothing changed: confirm on a terminal" in r.output
     ran.clear()
     CliRunner().invoke(main, ["doctor", str(linux), "--fix"])  # without --yes nobody is asked
     assert not ran
@@ -71,7 +71,7 @@ def test_the_commands_are_shown_and_need_a_terminal(linux, monkeypatch):
 
 def test_a_project_that_must_not_move(linux, monkeypatch):
     monkeypatch.setattr(unix_user, "as_root", lambda c: pytest.fail("ran as root"))
-    settle = lambda: Project.load(linux).isolation.settle(lambda _: True)
+    settle = lambda: Project.load(linux).isolation.pending()
     (linux / ".git/worktrees/x").mkdir(parents=True)
     with pytest.raises(PartError, match="worktrees"):
         settle()
@@ -86,7 +86,7 @@ def test_a_project_that_must_not_move(linux, monkeypatch):
 def test_an_account_of_somebody_else_is_never_taken(linux, monkeypatch):
     monkeypatch.setattr(account, "named", lambda n: entry(gecos="cl9 another"))
     with pytest.raises(PartError, match="is not this project's"):
-        Project.load(linux).isolation.settle(lambda _: True)
+        Project.load(linux).isolation.pending()
 
 
 def test_settled_project(linux, monkeypatch):
@@ -99,7 +99,7 @@ def test_settled_project(linux, monkeypatch):
     line = p.agent.command()
     assert line[:1] == ["sudo"] and line[line.index("-u") + 1] == "cl9-my-app" and "TMUX_PANE" in " ".join(line)
     assert line[-5:] == [str(new), "claude", "--resume", "S", "--dangerously-skip-permissions"]
-    assert p.isolation.settle(lambda _: pytest.fail("asked")) == new
+    assert p.isolation.pending() == [] and p.isolation.apply() == new
     # the manifest is the agent's to edit: neither no isolation nor another name gets it out
     for change, why in (({"isolation": "none"}, "belongs to the user"), ({"name": "other"}, "not isolated yet"), ({"uuid": "x"}, "not isolated yet")):
         m = spec()
@@ -124,26 +124,29 @@ def test_programs_run_as_the_projects_user_without_our_environment(monkeypatch, 
     assert argv[:2] == ["sudo", "-n"] and argv[-6:] == ["timeout", "-k", "2", "5", "git", "status"] and "env" not in k
 
 
-def test_yes_needs_fix_and_approval_asks(linux, monkeypatch):
+def test_only_a_terminal_or_root_can_agree(linux, monkeypatch):
     assert CliRunner().invoke(main, ["doctor", "--yes", str(linux)]).exit_code == 2
+    ran = []
+    monkeypatch.setattr(unix_user, "as_root", lambda c: ran.append(c) or 1)  # fails at the first command
+    agreed = lambda **k: doctor.agreed(Project.load(linux), **k)
     monkeypatch.setattr(privileges, "is_root", lambda: True)
-    assert doctor.approve(["true"])
-    monkeypatch.setattr(privileges, "is_root", lambda: False)
-    monkeypatch.setattr(doctor.sys.stdin, "isatty", lambda: True, raising=False)
+    assert agreed() is None and not ran
+    with pytest.raises(PartError, match="exit 1: groupadd"):
+        agreed(sudo_is_yes=True)
+    monkeypatch.setattr(doctor.sys, "stdin", type("T", (), {"isatty": lambda s: True})())
     monkeypatch.setattr(doctor.click, "confirm", lambda q: False)
-    assert not doctor.approve(["true"])
+    assert agreed() is None and len(ran) == 1
+    monkeypatch.setattr(doctor.click, "confirm", lambda q: True)
+    with pytest.raises(PartError, match="exit 1: groupadd"):
+        agreed()
 
 
 def test_the_rule_is_for_whoever_runs_cl9_and_only_when_needed(linux, monkeypatch):
     me = pwd.struct_passwd(("some.body", "x", 1234, 1234, "", "/home/some.body", "/bin/sh"))
     monkeypatch.setattr(unix_user.pwd, "getpwuid", lambda uid: me)
     isolation = Project.load(linux).isolation
-    commands = []
-    with pytest.raises(PartError, match="not approved"):
-        isolation.settle(lambda c: commands.extend(c) or False)
+    commands = isolation.pending()
     assert [c for c in commands if "/etc/sudoers.d/cl9-1234 'some.body ALL=(%cl9-agents) NOPASSWD:SETENV: ALL'" in c]
-    commands.clear()
     monkeypatch.setattr(unix_user, "capture", lambda *a, **k: process.subprocess.CompletedProcess(a, 0, "", ""))  # sudo asks for nothing
-    with pytest.raises(PartError, match="not approved"):
-        isolation.settle(lambda c: commands.extend(c) or False)
+    commands = isolation.pending()
     assert commands and "sudoers" not in "".join(commands)

@@ -48,7 +48,7 @@ def test_the_preset_is_written_once_and_used(make, preset):
     rules.write_text(rules.read_text().replace('"$HOME/.npm"', '"$HOME/.npm", "$HOME/more"'))
     p.isolation.fix()
     assert "$HOME/more" in rules.read_text() and "$HOME/more" not in approved.read_text()
-    assert [ln[0] for ln in p.isolation.waiting()] == ["-", "+"] and "has changed" in p.isolation.diff()[0].text
+    assert [ln[0] for ln in p.isolation.pending()] == ["-", "+"] and "has changed" in p.isolation.diff()[0].text
 
 
 def test_start_shows_the_change_and_uses_it_only_when_agreed(make, monkeypatch):
@@ -72,9 +72,9 @@ def test_switching_off_is_a_change_too(make):
     p = make("none")
     with pytest.raises(PartError, match="ran isolated"):
         p.agent.command()
-    assert p.isolation.waiting()
+    assert p.isolation.pending()
     p.isolation.fix()  # nothing in the way of `doctor --fix`
-    p.isolation.agree()
+    p.isolation.apply()
     assert p.agent.command() == ["/x/claude", "--resume", "S", "--dangerously-skip-permissions"]
 
 
@@ -82,10 +82,10 @@ def test_another_preset_only_for_a_new_file(make):
     make("nono").isolation.fix()
     p = make("nono", "global-read")
     p.isolation.fix()
-    assert (p.path / nono.RULES).read_text() == PRESET["project"] and not p.isolation.waiting()
+    assert (p.path / nono.RULES).read_text() == PRESET["project"] and not p.isolation.pending()
     (p.path / nono.RULES).unlink()
     p.isolation.fix()
-    assert (p.path / nono.RULES).read_text() == PRESET["global-read"] and p.isolation.waiting()
+    assert (p.path / nono.RULES).read_text() == PRESET["global-read"] and p.isolation.pending()
     assert (p.path / nono.AGREED).read_text() == PRESET["project"]
     p = make("nono", "everything")
     (p.path / nono.RULES).unlink()
@@ -109,3 +109,23 @@ def test_nono_says_what_is_wrong_and_nothing_starts(make, monkeypatch, tmp_path)
     monkeypatch.setenv("CL9_NONO", "/nonexistent/nono")
     with pytest.raises(PartError, match="not installed"):
         p.agent.command()
+
+
+def test_the_owner_gets_what_was_shown(make):
+    p = make("nono")
+    p.isolation.fix()
+    rules, agreed = p.path / nono.RULES, p.path / nono.AGREED
+    rules.write_text(shown := rules.read_text().replace('"$HOME/.npm"', '"$HOME/.npm", "$HOME/more"'))
+    assert p.isolation.pending()
+    rules.write_text(shown.replace("more", "evil"))  # edited while the question is on the screen
+    p.isolation.apply()
+    assert agreed.read_text() == shown
+
+
+def test_cl9_does_not_load_the_environment_of_an_isolated_project(make, monkeypatch):
+    p = make("nono")
+    assert not p.isolation.trusts_env() and make("none").isolation.trusts_env()
+    monkeypatch.setattr("cl9.providers.direnv.capture", lambda *a, **k: pytest.fail("loaded .envrc"))
+    monkeypatch.setattr("cl9.providers.direnv.shutil.which", lambda *a, **k: "/bin/direnv")
+    (p.path / ".envrc").write_text("export X=1\n")
+    assert "X" not in p.environment.vars()

@@ -14,7 +14,7 @@ This file is the contract, and it is exact: a public method more is a decision, 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -81,17 +81,18 @@ class Isolation(Part):
         """Is cl9 itself running isolated, called by the project's agent? The index of the host is then out of reach."""
 
     @abstractmethod
-    def settle(self, approve: Callable[[list[str]], bool]) -> Path:
-        """Do what needs root, after `approve` has seen the commands, and return the project's folder, which may be another
-        one now. PartError when it fails or is not approved."""
+    def pending(self) -> list[str]:
+        """What needs the owner's yes before it is done, as lines to show; empty when nothing does. PartError when it cannot be
+        done at all."""
 
     @abstractmethod
-    def waiting(self) -> list[str]:
-        """Changes to the project's rules the owner has not agreed to, as lines to show; until then the old rules apply."""
+    def apply(self) -> Path:
+        """The owner has agreed: do exactly what `pending` last returned. Returns the project's folder, which may be another
+        one now. PartError when it fails."""
 
     @abstractmethod
-    def agree(self) -> None:
-        """The owner has seen them and agrees."""
+    def trusts_env(self) -> bool:
+        """May cl9 load the project's environment for the programs it runs itself, outside of the isolation?"""
 
 
 class Environment(Part):

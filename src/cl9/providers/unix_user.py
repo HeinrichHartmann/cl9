@@ -9,7 +9,7 @@ import re
 import shlex
 import shutil
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 from .. import index
@@ -28,6 +28,8 @@ WRITTEN = (".cl9", ".cl9/project.toml", ".cl9/AGENTS.md", ".cl9/hooks", ".cl9/ho
 
 
 class UnixUser(Isolation):
+    _shown: Sequence[list[str]] = ()  # the commands as `pending` last showed them
+
     # ---- what should be ---------------------------------------------------------------------------
 
     @property
@@ -59,7 +61,7 @@ class UnixUser(Isolation):
         return out
 
     def fix(self) -> None:
-        """Only checks: what needs root is done by `settle`. Nothing is written through a link the agent may have placed."""
+        """Only checks: what needs root is done by `apply`. Nothing is written through a link the agent may have placed."""
         if not self.inside() and self._settled() and (links := self._links()):
             raise PartError(f"leads out of the project: {', '.join(links)}")
 
@@ -82,29 +84,26 @@ class UnixUser(Isolation):
         who = account.owner(self.project.path)
         return who is not None and who.pw_uid == os.geteuid()
 
-    def settle(self, approve: Callable[[list[str]], bool]) -> Path:
-        path = self.project.path
+    def pending(self) -> list[str]:
+        self._shown = []
         if self.inside():
-            return path
+            return []
         if why := self._impossible():
             raise PartError(why)
         todo = self._todo()
-        if not todo:
-            return path
-        moves = path != self._home / "project"
-        if moves and (why := self._stays()):
+        if todo and self.project.path != self._home / "project" and (why := self._stays()):
             raise PartError(f"not moved: {why}")
-        if not approve([shlex.join(c) for c in todo]):
-            raise PartError("not approved, nothing changed")
-        for c in todo:
+        self._shown = todo
+        return [f"sudo {shlex.join(c)}" for c in todo]
+
+    def apply(self) -> Path:
+        for c in self._shown:
             if (code := as_root(c)) != 0:
                 raise PartError(f"exit {code}: {shlex.join(c)}; what was done before stays, run the command again to go on")
-        return self._home / "project"
+        return self._home / "project" if self._shown else self.project.path
 
-    def waiting(self) -> list[str]:
-        return []
-
-    def agree(self) -> None: ...
+    def trusts_env(self) -> bool:
+        return self.inside()
 
     # ---- how it is --------------------------------------------------------------------------------
 

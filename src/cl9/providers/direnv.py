@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 from ..manifest import MANIFEST
 from ..parts import Difference, Environment, PartError
-from . import account
 from .process import attach, capture, found
 
 if TYPE_CHECKING:
@@ -42,7 +41,7 @@ class Direnv(Environment):
     def vars(self) -> Mapping[str, str]:
         if self._loaded is None:
             self._loaded = {**os.environ}
-            if self._used() and not account.other(self.project.path):  # an isolated project says nothing about the operator's programs
+            if self._used() and self.project.isolation.trusts_env():
                 r = capture(["direnv", "export", "json"], cwd=self.project.path)
                 if r.returncode != 0:
                     self._refused = re.sub(r"\x1b\[[\d;]*m", "", r.stderr).strip().split("\n")[-1] or "it failed"
