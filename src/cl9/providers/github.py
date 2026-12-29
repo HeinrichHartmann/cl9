@@ -98,7 +98,7 @@ class GitHub(Git):
                 self._gh("api", "-X", "DELETE", f"repos/{repo.slug}/pages")
         if self._commits() and not git(root, "rev-parse", "--abbrev-ref", "@{u}") and git(root, "ls-remote", "--heads", "origin") == "":
             print(f"  push the current branch: {repo.slug} is empty")
-            r = capture(["git", "-C", str(root), "push", "-q", "-u", "origin", "HEAD"])
+            r = capture(["git", "-C", str(root), "push", "-q", "-u", "origin", "HEAD"], cwd=root)
             if r.returncode != 0:
                 raise PartError(f"git push: {r.stderr.strip()}")
 

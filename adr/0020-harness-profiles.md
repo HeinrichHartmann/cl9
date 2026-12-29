@@ -1,7 +1,7 @@
 # ADR 0020: Harness profiles
 
 **Date**: 2026-12-27
-**Status**: Accepted; built 2026-12-27, except `claude-nono-yolo`
+**Status**: Accepted; built 2026-12-27. A sandbox is no longer a profile but the project's isolation (ADR 0021)
 **Changes**: ADR 0015 (its field `args` becomes part of a profile), 0001 (`harness` and `sandbox` in the manifest)
 **Related**: ADR 0006 (status hook), 0016 (providers)
 
@@ -19,11 +19,6 @@ agents have to come up without approval prompts, on the first start and on every
 [profiles.claude-yolo]
 harness = "claude"                            # the program; cl9 knows how to start and resume it
 args = ["--dangerously-skip-permissions"]     # passed on unchanged
-
-[profiles.claude-nono-yolo]
-harness = "claude"
-args = ["--dangerously-skip-permissions"]
-wrap = ["nono", "run", "--profile", "nolabs-ai/claude", "--allow", ".", "--"]   # put in front of the program
 ```
 `harness` is required, `args` and `wrap` are optional. There is nothing else in a profile, and profiles do not
 inherit from each other. The harness is code in cl9 (a provider); a profile is only data.
@@ -44,7 +39,7 @@ arguments too: Claude Code otherwise restores the mode the session was in. `cl9 
 |---|---|
 | the project: `.cl9/project.toml` | what only this project needs |
 | the host: `~/.cl9/harness.toml` | what this machine's projects share |
-| cl9 itself | `claude`, `opencode`, `claude-yolo`; `claude-nono-yolo` once it is tested |
+| cl9 itself | `claude`, `opencode`, `claude-yolo` |
 
 Between project and host, the project's definition wins as a whole; nothing is merged. Names cl9 ships are taken
 (section 4). An unknown name is an error:
@@ -83,9 +78,4 @@ project; doing so is an error. A profile of one's own gets a name of its own.
 
 ## Consequences
 + Fresh start and resume are the same command apart from the session, also for `--model`.
-+ A sandbox is one more profile, not a feature of its own.
 - Changing a host profile changes all projects that use it, at their next start.
-
-## Open
-- `claude-nono-yolo` is a sketch. To be tested: the status hook, `gh`, git over SSH and `cl9 send` inside nono, on
-  macOS and Linux. The status hook has a known bug there (cl9-unc).

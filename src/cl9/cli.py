@@ -21,6 +21,7 @@ from . import (
     listen,
     lists,
     msgs,
+    privileges,
     profiles,
     projects,
     schedule,
@@ -41,7 +42,7 @@ from .manifest import (
     Main,
     Manifest,
 )
-from .parts import PartError, ScreenError
+from .parts import PartError
 from .project import Project
 from .providers import launchd
 
@@ -50,6 +51,7 @@ from .providers import launchd
 @click.version_option(__version__, prog_name="cl9")
 def main() -> None:
     """cl9: scaffold and lint projects to a common standard."""
+    privileges.drop()
 
 
 main.add_command(broadcast)
@@ -63,10 +65,14 @@ BOTH = (main, broadcast)
 @click.option("-v", "--verbose", is_flag=True, help="Also show the parts without a difference")
 @click.option("--strict", is_flag=True, help="Fail on warnings too")
 @click.option("--fix", is_flag=True, help="Fix what differs, then show what is left")
+@click.option("--yes", is_flag=True, help="With --fix: also what needs root, such as moving the project to a user of its own "
+              "([isolation]). Shows the commands and asks; does not ask when run with sudo")
 @click.option("--json", "as_json", is_flag=True, help="Print result and findings as JSON")
-def doctor_(project: Project, verbose: bool, strict: bool, fix: bool, as_json: bool) -> int:
+def doctor_(project: Project, verbose: bool, strict: bool, fix: bool, yes: bool, as_json: bool) -> int:
     """Show what differs from the standard and the manifest. Exit 1 on errors (or warnings with --strict)."""
-    return doctor.run(project, verbose, strict, fix, as_json)
+    if yes and not fix:
+        raise click.UsageError("--yes goes with --fix")
+    return doctor.run(project, verbose, strict, fix, as_json, yes)
 
 
 @command(BOTH, "info", changes=False)
@@ -79,7 +85,7 @@ def info(project: Project, as_json: bool) -> None:
     try:
         profile = profiles.of(m)
         launch = project.agent.command()
-    except profiles.ProfileError:  # `doctor` says what is wrong
+    except PartError:  # `doctor` says what is wrong
         profile, launch = None, None
     if as_json:
         click.echo(json.dumps({"id": m.id, "name": m.name, "type": m.type, "labels": m.selector_labels(),
@@ -127,7 +133,7 @@ def start(project: Project) -> None:
         return
     try:
         project.agent.start()
-    except (ScreenError, profiles.ProfileError) as e:
+    except PartError as e:
         raise click.ClickException(str(e)) from None
     click.echo(f"{m.name}: started in {m.screen_manager}")
 

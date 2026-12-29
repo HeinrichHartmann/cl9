@@ -27,7 +27,7 @@ class Fs(Storage):
             return None if out is None else out.splitlines()
         if not in_repo(root):
             return None
-        r = capture(["git", "-C", str(root), "status", "--porcelain", "-z", "--untracked-files=all", "--", *paths])
+        r = capture(["git", "-C", str(root), "status", "--porcelain", "-z", "--untracked-files=all", "--", *paths], cwd=root)
         if r.returncode != 0:
             return None
         fields, out, i = r.stdout.split("\0"), [], 0
@@ -84,6 +84,6 @@ class Git(Fs):
         if in_repo(root):
             return
         print("  run git init")
-        r = capture(["git", "-C", str(root), "init", "-q"])
+        r = capture(["git", "-C", str(root), "init", "-q"], cwd=root)
         if r.returncode != 0:
             raise PartError(f"git init failed in {root}: {r.stderr.strip()}")

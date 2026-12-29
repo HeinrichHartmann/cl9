@@ -61,6 +61,20 @@ args = ["--model", "sonnet"]       # used on the first start and on every resume
 wrap = ["caffeinate", "-i"]        # optional: put in front of the harness
 ```
 
+### Isolation
+
+With `provider = "unix-user"` under `[isolation]` in `.cl9/project.toml`, a project runs as a Linux user of its own in
+`/home/cl9-NAME/project` ([`adr/0021-isolation.md`](adr/0021-isolation.md)). The host needs `sudo` and `acl`.
+
+```bash
+cl9 doctor --fix --yes          # shows the commands that need root, asks, moves the project, sets it up
+sudo "$(command -v cl9)" doctor --fix --yes     # the same without asking
+cd /home/cl9-NAME/project && cl9 activate && cl9 start
+```
+
+The new user has no logins yet: `sudo -iu cl9-NAME`, then log in to Claude and GitHub there. End the project's session before
+the move; its conversation does not move along.
+
 ### Scheduled prompts
 
 `cl9 daemon run` sends the prompts of `$CL9_HOME/cron.toml` to the projects' master agents

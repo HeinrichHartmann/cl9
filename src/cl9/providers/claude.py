@@ -182,8 +182,8 @@ class ClaudeCode(Agent):
         return [*profile.wrap, *env.claude_cmd([profile.harness, *conversation, *profile.args])]
 
     def _line(self, harness: list[str]) -> list[str]:
-        """The screen's wrap, then the project environment, then the harness."""
-        return [*self.project.spec.screen_wrap, *self.project.environment.argv(harness)]
+        """As the project's user, if it has one: the screen's wrap, then the project environment, then the harness."""
+        return self.project.isolation.argv([*self.project.spec.screen_wrap, *self.project.environment.argv(harness)])
 
     def start(self) -> None:
         """A fresh conversation gets its id here, recorded before the launch: the hook knows the agent by it."""

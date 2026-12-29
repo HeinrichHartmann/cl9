@@ -1,0 +1,5 @@
+- [x] 1.1 Part `Isolation`, providers `none` and `unix-user`
+- [x] 1.2 `doctor --fix --yes`, approval, `sudo cl9`
+- [x] 1.3 Commands in the project's folder run as its user
+- [x] 1.4 Unit tests; end-to-end with real accounts in CI
+- [x] 1.5 ADR 0016, 0020, 0021, README

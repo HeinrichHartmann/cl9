@@ -8,14 +8,34 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from .. import privileges
+from . import account
+
 Timeout = subprocess.TimeoutExpired
 
 
 def capture(argv: list[str], cwd: Path | None = None, input: str | None = None, env: Mapping[str, str] | None = None,
             timeout: float | None = None) -> subprocess.CompletedProcess[str]:
-    """Run to the end and return what it printed. Never raises for the exit code; OSError when it cannot start."""
+    """Run to the end and return what it printed. Never raises for the exit code; OSError when it cannot start.
+
+    `cwd` is the project's folder for everything that reads its files. When that belongs to a user of its own, the program runs
+    as that user and with that user's environment, not `env`: a project's git config or .envrc is code, and never the operator's."""
+    if cwd is not None and (user := account.other(cwd)):
+        limit = ["timeout", "-k", "2", str(timeout)] if timeout else []  # from inside: we may not end a process of sudo's
+        r = subprocess.run(account.argv(user, cwd, [*limit, *argv], ask=False), input=input, check=False, capture_output=True, text=True,
+                           errors="surrogateescape", preexec_fn=privileges.regain if privileges.kept() else None)
+        if limit and r.returncode == 124:
+            raise Timeout(argv, timeout or 0)
+        return r
     return subprocess.run(argv, cwd=cwd, input=input, env=env, timeout=timeout, check=False, capture_output=True, text=True,
                           errors="surrogateescape")  # file names can be anything
+
+
+def as_root(argv: list[str]) -> int:
+    """Run in the user's terminal as root; sudo asks for the password when it wants one."""
+    if privileges.is_root():
+        return subprocess.run(argv, check=False, cwd="/", preexec_fn=privileges.regain if privileges.kept() else None).returncode
+    return subprocess.run(["sudo", "--", *argv], check=False, cwd="/").returncode
 
 
 def attach(argv: list[str], cwd: Path, env: Mapping[str, str]) -> int:

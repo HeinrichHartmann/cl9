@@ -15,6 +15,7 @@ TYPES = ("development", "project", "domain", "operations", "research", "publishi
 HARNESSES = ("claude", "opencode")
 SCREEN_MANAGERS = ("herdr", "tmux", "none")
 TASK_PROVIDERS = ("github", "beads", "todoist", "linear", "none")
+ISOLATION_PROVIDERS = ("none", "unix-user")
 STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
 DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
@@ -52,6 +53,7 @@ class Manifest:
     tools: list[str] = field(default_factory=list)
     tasks_provider: str = "beads"
     tasks_project: str = ""  # id of the project at Todoist or Linear; empty until cl9 created it
+    isolation: str = "none"
     storage: str = "git"
     visibility: str = ""  # GitHub; empty: not declared, left as it is
     pages: bool | None = None  # GitHub Pages; None: not declared, left as it is
@@ -103,6 +105,7 @@ class Manifest:
             tools=list(data.get("tools", {}).get("cli", [])),
             tasks_provider=data.get("tasks", {}).get("provider", "beads"),
             tasks_project=data.get("tasks", {}).get("project", ""),
+            isolation=str(data.get("isolation", {}).get("provider", "none")),
             storage=data.get("storage", {}).get("provider", ""),
             visibility=data.get("storage", {}).get("visibility", ""),
             pages=data.get("storage", {}).get("pages"),
@@ -131,6 +134,8 @@ class Manifest:
             out.append(f"`tasks.provider` must be one of {', '.join(TASK_PROVIDERS)}")
         if not re.fullmatch(r"[A-Za-z0-9]*", str(self.tasks_project)):
             out.append("`tasks.project` must be the id of the project at Todoist or Linear (the last part of its URL, after the last dash)")
+        if self.isolation not in ISOLATION_PROVIDERS:
+            out.append(f"`isolation.provider` must be one of {', '.join(ISOLATION_PROVIDERS)}")
         if self.standard >= 3 and self.storage not in STORAGE_PROVIDERS:
             out.append(f"`storage.provider` must be one of {', '.join(STORAGE_PROVIDERS)}")
         if self.visibility not in ("", *VISIBILITIES):
@@ -178,6 +183,7 @@ class Manifest:
             f"provider = {q(self.storage)}         # {' | '.join(STORAGE_PROVIDERS)}\n"
             + (f"visibility = {q(self.visibility)}      # {' | '.join(VISIBILITIES)}; applied by `cl9 doctor --fix`\n" if self.visibility else "")
             + (f"pages = {str(self.pages).lower()}              # GitHub Pages, public even for a private repo\n" if self.pages is not None else "")
+            + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix --yes`\n"
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
             + "".join(f"\n[profiles.{q(k)}]\n" + "".join(f"{q(x)} = {_toml(y)}\n" for x, y in v.items())
                       for k, v in self.profiles.items())

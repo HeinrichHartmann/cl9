@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from ..parts import (
     Comment,
     Difference,
+    Isolation,
     PartError,
     Screen,
     ScreenError,
@@ -14,6 +16,7 @@ from ..parts import (
     TaskRow,
     Tasks,
 )
+from . import account
 
 
 class NoTasks(Tasks):
@@ -36,6 +39,42 @@ class NoTasks(Tasks):
 
     def list(self) -> list[TaskRow]:
         raise PartError("This project has no task provider.")
+
+
+class NoIsolation(Isolation):
+    """The project runs as whoever runs cl9. A project that has a user of its own does not get out by changing its manifest."""
+
+    def diff(self) -> list[Difference]:
+        return [Difference("error", why)] if (why := self._leaving()) else []
+
+    def fix(self) -> None:
+        if why := self._leaving():
+            raise PartError(why)
+
+    def help(self) -> str:
+        return ""
+
+    def argv(self, command: Sequence[str]) -> list[str]:
+        if why := self._leaving():
+            raise PartError(why)
+        return [*command]
+
+    def inside(self) -> bool:
+        return False
+
+    def settle(self, approve: Callable[[list[str]], bool]) -> Path:
+        return self.project.path
+
+    def _leaving(self) -> str:
+        user = account.other(self.project.path)
+        return f"the project belongs to the user {user}, but the manifest asks for no isolation: set [isolation] provider = \"unix-user\"" if user else ""
+
+
+class UnknownIsolation(NoIsolation):
+    """The manifest asks for something this cl9 does not know. Nothing starts: it would have less isolation than meant."""
+
+    def _leaving(self) -> str:
+        return "the manifest asks for an isolation this cl9 does not have, nothing is started or changed"
 
 
 class NoScreen(Screen):
