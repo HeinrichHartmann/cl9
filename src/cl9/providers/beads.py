@@ -6,14 +6,14 @@ import contextlib
 import json
 import re
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .. import env
-from ..parts import Comment, Difference, PartError, Task
+from ..parts import Comment, Difference, Environment, PartError, Task
 from .items import signed
 from .listed import Listed
-from .process import Timeout, capture, found
+from .process import CompletedProcess, Timeout, capture
 
 INIT_ARGS = ["init", "--skip-agents", "--skip-hooks", "--non-interactive", "--quiet"]
 # Files `bd init` commits when they have changes, besides anything staged.
@@ -21,26 +21,34 @@ TOUCHED = (".gitignore", "AGENTS.md", "CLAUDE.md", ".claude", ".codex", ".cursor
 _lock = threading.Lock()  # embedded Dolt: one bd at a time
 
 
-def available(vars: Mapping[str, str]) -> bool:
-    return found(env.bd(), vars)
-
-
 def init_cmd() -> list[str]:
     return [env.bd(), *INIT_ARGS]
 
 
-def init(root: Path, vars: Mapping[str, str]) -> None:
-    r = capture(init_cmd(), cwd=root, env=vars)
+def available(environment: Environment) -> bool:
+    return environment.has(env.bd())
+
+
+def init(root: Path, call: Callable[[list[str]], CompletedProcess[str]]) -> None:
+    r = call(init_cmd())
     if r.returncode != 0:
-        raise PartError(f"bd init failed: {(r.stderr or r.stdout).strip()}")
+        raise PartError(f"bd init failed in {root}: {(r.stderr or r.stdout).strip()}")
 
 
 class Beads(Listed):
+    def needs(self) -> list[str]:
+        return [env.bd()]
+
+    def _call(self, argv: list[str], **more) -> CompletedProcess[str]:
+        """bd in the project's environment: loaded into it, or, when cl9 may not load it, started by it."""
+        e = self.project.environment
+        return capture(argv if self.project.isolation.trusts_env() else e.argv(argv), cwd=self.project.path, env={**e.vars(), "NO_COLOR": "1"}, **more)
+
     def diff(self) -> list[Difference]:
         out = []
         if not self._exists():
             out.append(Difference("error", f"beads not initialized (.beads/ missing){self._blocked()}"))
-        if not available(self.project.environment.vars()):
+        if not available(self.project.environment):
             out.append(Difference("error", "`bd` not on PATH: install beads"))
         for name in ("AGENTS.md", "CLAUDE.md"):
             p = self.project.path / name
@@ -49,12 +57,11 @@ class Beads(Listed):
         return out
 
     def fix(self) -> None:
-        vars = self.project.environment.vars()
-        if self._exists() or self._blocked() or not available(vars):
+        if self._exists() or self._blocked() or not available(self.project.environment):
             return
         new_repo = "" if self.project.storage.changes() is not None else "; it creates a git repo"
         print(f"  run {' '.join(init_cmd())}; bd commits its config{new_repo}")
-        init(self.project.path, vars)
+        init(self.project.path, self._call)
 
     def help(self) -> str:
         return "- Tasks: beads (`bd ready`; `bd prime` for full context). No TODO files."
@@ -99,8 +106,7 @@ class Beads(Listed):
     def _ask(self, command: str, *args: str, input: str | None = None) -> object:
         with _lock:
             try:
-                r = capture([env.bd(), command, "--json", *args], cwd=self.project.path, timeout=20, input=input,
-                            env={**self.project.environment.vars(), "NO_COLOR": "1"})
+                r = self._call([env.bd(), command, "--json", *args], timeout=20, input=input)
             except FileNotFoundError:
                 raise PartError("bd is not installed") from None
             except Timeout:

@@ -10,7 +10,7 @@ from dataclasses import asdict
 
 import click
 
-from . import privileges, skills
+from . import privileges, profiles, skills
 from .parts import Difference
 from .project import Project
 
@@ -59,12 +59,13 @@ def agreed(project: Project) -> Project | None:
         return None
     owner = project.path.stat().st_uid
     path = project.isolation.apply()
-    if path.stat().st_uid == owner:
+    if path == project.path and path.stat().st_uid == owner:
         return project
     os.chdir(path)  # the old folder may be gone
     new = Project.load(path)
     if old := new.spec.main.session:
-        click.echo(f"  the conversation {old} stays with your user; the project's own begins with the next start")
+        click.echo(f"  the conversation {old} stays where it was; a new one begins with the next start")
+        profiles.keep_flags(new.spec)
         new.spec.main.session, new.spec.main.resume = "", []
         new.save()
     click.echo(f"the project is now in {path}")

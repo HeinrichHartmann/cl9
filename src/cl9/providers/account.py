@@ -10,7 +10,8 @@ from pathlib import Path
 
 GROUP = "cl9-agents"
 MARK = "cl9 "  # comment field: `cl9 <uuid of the project>`; a colon is not allowed there
-KEEP = "TMUX_PANE,HC_TERMINAL_ID,TERM"  # the status hook records the terminal; sudo would drop it
+# the status hook records the terminal, and the login of an agent may exist only in memory; sudo would drop them
+KEEP = "TMUX_PANE,HC_TERMINAL_ID,TERM,CLAUDE_CODE_OAUTH_TOKEN"
 ENTER = 'cd "$0" && exec "$@"'
 
 

@@ -50,6 +50,9 @@ class GitHubIssues(Listed):
     _asked = float("-inf")  # when `_latest` was read
     _latest = b""
 
+    def needs(self) -> list[str]:
+        return ["gh"]
+
     def diff(self) -> list[Difference]:
         try:
             on, missing = self._setup()

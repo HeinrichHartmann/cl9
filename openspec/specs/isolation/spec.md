@@ -33,7 +33,7 @@ cl9 was started as root it SHALL NOT ask. `--fix` without `--yes` SHALL run none
 
 ### Requirement: A Unix user per project
 The setup SHALL create the user `cl9-<name>` with the project's uuid in its comment, move the project to
-`/home/cl9-<name>/project`, give it to that user, keep it open to the operator and closed to others, and update the index. It
+`/home/cl9-<name>/<folder>`, give it to that user, keep it open to the operator and closed to others, and update the index. It
 SHALL refuse an account or a folder that is not this project's, a running agent, and folders that cannot be moved safely.
 
 #### Scenario: Two projects
@@ -98,3 +98,16 @@ name `cl9 doctor --fix --yes`.
 #### Scenario: Not set up, on a terminal
 - **WHEN** a project declares `unix-user`, was not set up, and `cl9 start` runs on a terminal
 - **THEN** it exits 1 without a question, and no file was moved
+
+### Requirement: A project's own user can work
+Setup of a Unix user SHALL also show and, after approval, put into its home what the project's parts report as missing there, keeping
+what exists. `cl9 start` and `cl9 run` SHALL install the declared tools as that user, and SHALL fail, naming them, when a program a part needs
+is not in the environment. A login for GitHub SHALL NOT be copied.
+
+#### Scenario: First start
+- **WHEN** a project was set up with `cl9 doctor --fix --yes` on a host with git and mise and `cl9 start` runs
+- **THEN** Claude starts as the project's user without asking anything, and `bd` and `cl9` are on its PATH
+
+#### Scenario: Tool missing
+- **WHEN** a needed program cannot be provided
+- **THEN** `cl9 start` exits 1 with its name, and no session is recorded

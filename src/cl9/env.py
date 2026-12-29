@@ -69,6 +69,11 @@ def nono() -> str:
     return os.environ.get("CL9_NONO") or "nono"
 
 
+def mise() -> str:
+    """The tool manager (CL9_MISE, default mise)."""
+    return os.environ.get("CL9_MISE") or "mise"
+
+
 def launchctl() -> str:
     """The launchd control program (CL9_LAUNCHCTL, default launchctl)."""
     return os.environ.get("CL9_LAUNCHCTL") or "launchctl"

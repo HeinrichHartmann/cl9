@@ -36,6 +36,11 @@ def make(sandbox):
     shared.chmod(0o755)
     shutil.copy(FAKE_CLAUDE, shared / "fake-claude")  # the test's own folder is closed to other users
     sandbox.env["CL9_CLAUDE"] = str(shared / "fake-claude")
+    # a stand-in for mise: its tools are in the shared folder
+    for name, text in {"mise": f'#!/bin/sh\n[ "$1" = exec ] || exit 0\nshift 2\nPATH={shared}:$PATH exec "$@"\n', "claude": "#!/bin/sh\n", "cl9": "#!/bin/sh\n"}.items():
+        (shared / name).write_text(text)
+        (shared / name).chmod(0o755)
+    sandbox.env["CL9_MISE"] = str(shared / "mise")
 
     def one(name):
         users.append(f"cl9-{name}")
@@ -90,11 +95,11 @@ def test_from_a_folder_to_a_running_agent_of_its_own_user(sandbox, tmux, make):
 
     # asked on a terminal, and under sudo
     code, out = in_terminal(sandbox, b"y\n", DEV_CL9, "doctor", old, "--fix", "--yes")
-    new = Path("/home/cl9-cl9test-one/project")
+    new = Path("/home/cl9-cl9test-one/cl9test-one")
     assert new.is_dir(), out
     assert not old.exists()
     r = by_sudo(sandbox, other)
-    assert Path("/home/cl9-cl9test-two/project").is_dir(), r.stdout + r.stderr
+    assert Path("/home/cl9-cl9test-two/cl9test-two").is_dir(), r.stdout + r.stderr
     index = sandbox.cl9_home / "index.toml"
     assert str(new) in index.read_text() and str(old) not in index.read_text() and index.stat().st_uid == os.geteuid()
 
@@ -112,6 +117,17 @@ def test_from_a_folder_to_a_running_agent_of_its_own_user(sandbox, tmux, make):
     r = sandbox.cl9("doctor", new, "--fix", "--yes", check=False)
     assert "needs your OK" not in r.stdout and "isolation" not in r.stdout and "uncommitted changes" in r.stdout, r.stdout
     assert "cl9-cl9test-one" in (new / ".cl9/AGENTS.md").read_text()
+
+    # its home is ready for Claude
+    state = json.loads(as_user("cl9-cl9test-one", "cat ~/.claude.json").stdout)
+    assert state["hasCompletedOnboarding"] and state["projects"][str(new)]["hasTrustDialogAccepted"]
+    assert as_user("cl9-cl9test-one", "test -e ~/.claude/skills/cl9/SKILL.md && test -O ~/.config/mise/conf.d/cl9.toml").returncode == 0
+
+    # the folder of an earlier version moves once more
+    sudo("mv", new, new.parent / "project")
+    (sandbox.cl9_home / "index.toml").write_text(index.read_text().replace(str(new), str(new.parent / "project")))
+    r = by_sudo(sandbox, new.parent / "project")
+    assert r.returncode == 0 and new.is_dir() and not (new.parent / "project").exists(), r.stdout + r.stderr
 
     # the agent runs as that user, is recognised, and can be written to
     sandbox.cl9("start", cwd=new)
@@ -155,12 +171,12 @@ def test_an_operator_who_may_not_use_sudo_without_a_password(make, tmp_path):
             r = cl9("doctor", "--fix", "--yes", cwd=f"/home/{op}/{name}")
             assert (f"{op} ALL=(%cl9-agents) NOPASSWD:SETENV: ALL" in r.stdout) == (name == "ruled"), r.stdout + r.stderr
             assert can(f"cl9-{name}") and not can("root") and not can(ME)
-            r = cl9("doctor", "--fix", "--yes", cwd=f"/home/cl9-{name}/project")
+            r = cl9("doctor", "--fix", "--yes", cwd=f"/home/cl9-{name}/{name}")
             assert "needs your OK" not in r.stdout and "sudo wants" not in r.stdout, r.stdout + r.stderr
         sudo("rm", f"/etc/sudoers.d/cl9-{uid}")
-        r = cl9("doctor", cwd="/home/cl9-ruled/project")
+        r = cl9("doctor", cwd="/home/cl9-ruled/ruled")
         assert "sudo wants a password" in r.stdout, r.stdout + r.stderr
-        r = cl9("doctor", "--fix", "--yes", cwd="/home/cl9-ruled/project")  # only the rule: the project stays as it is
+        r = cl9("doctor", "--fix", "--yes", cwd="/home/cl9-ruled/ruled")  # only the rule: the project stays as it is
         assert "sudoers.d" in r.stdout and "useradd" not in r.stdout and "conversation" not in r.stdout and can("cl9-ruled")
         assert sudo("stat", "-c", "%a %U", f"/etc/sudoers.d/cl9-{uid}").stdout.strip() == "440 root"
     finally:

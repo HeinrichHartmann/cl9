@@ -30,6 +30,11 @@ def git(root: Path, *args: str) -> str | None:
     return r.stdout.strip() if r.returncode == 0 else None
 
 
+def git_global(key: str) -> str:
+    """The operator's own setting."""
+    return capture(["git", "config", "--global", "--get", key]).stdout.strip()
+
+
 def origin(root: Path) -> str:
     """The configured URL of `origin`; empty when there is none."""
     return git(root, "config", "--get", "remote.origin.url") or ""

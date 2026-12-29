@@ -53,6 +53,17 @@ def of(spec: Manifest) -> Profile:
     raise ProfileError(f"unknown harness profile {name!r}; there are: {', '.join(sorted({*SHIPPED, *spec.profiles, *host}))}")
 
 
+def keep_flags(spec: Manifest) -> None:
+    """Before a `resume` line from before there were profiles goes: flags somebody added to it become the project's profile."""
+    main = spec.main
+    args = tuple(main.resume[main.resume.index(main.session) + 1:]) if main.session in main.resume else ()
+    if main.profile or not args:
+        return
+    main.profile = next((p.name for p in SHIPPED.values() if (p.harness, p.args, p.wrap) == (main.harness, args, ())), "own")
+    if main.profile == "own":
+        spec.profiles = {**spec.profiles, "own": {"harness": main.harness, "args": [*args]}}
+
+
 def problems(spec: Manifest) -> list[str]:
     """What is wrong with the profile the project uses and with those it defines."""
     out = _wrong("project", spec.profiles)

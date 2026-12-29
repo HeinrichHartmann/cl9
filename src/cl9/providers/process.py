@@ -12,6 +12,7 @@ from .. import privileges
 from . import account
 
 Timeout = subprocess.TimeoutExpired
+CompletedProcess = subprocess.CompletedProcess
 
 
 def capture(argv: list[str], cwd: Path | None = None, input: str | None = None, env: Mapping[str, str] | None = None,
@@ -31,11 +32,11 @@ def capture(argv: list[str], cwd: Path | None = None, input: str | None = None, 
                           errors="surrogateescape")  # file names can be anything
 
 
-def as_root(argv: list[str]) -> int:
+def as_root(argv: list[str], input: str | None = None) -> int:
     """Run in the user's terminal as root; sudo asks for the password when it wants one."""
     if privileges.is_root():
-        return subprocess.run(argv, check=False, cwd="/", preexec_fn=privileges.regain if privileges.kept() else None).returncode
-    return subprocess.run(["sudo", "--", *argv], check=False, cwd="/").returncode
+        return subprocess.run(argv, check=False, cwd="/", input=input, text=True, preexec_fn=privileges.regain if privileges.kept() else None).returncode
+    return subprocess.run(["sudo", "--", *argv], check=False, cwd="/", input=input, text=True).returncode
 
 
 def attach(argv: list[str], cwd: Path, env: Mapping[str, str]) -> int:

@@ -14,7 +14,7 @@ This file is the contract, and it is exact: a public method more is a decision, 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -34,6 +34,25 @@ class PartError(RuntimeError):
     """A provider cannot read or do something; the message says what, for the user."""
 
 
+@dataclass(frozen=True)
+class Missing:
+    """One thing the home of a project's own user lacks, and the command that user puts it there with. Shown and agreed to before."""
+    text: str
+    argv: tuple[str, ...]
+    input: str = ""
+
+
+@dataclass(frozen=True)
+class Home:
+    """The home of a project's own user, for parts that have to put something there. It may not exist yet."""
+    before: Path  # where the project is now
+    project: Path  # where it will be
+    read: Callable[[str], str]  # a file below the home; empty when there is none
+
+    def write(self, name: str, text: str, why: str) -> Missing:
+        return Missing(f"write ~/{name}: {why}", ("sh", "-c", 'umask 077; mkdir -p "$(dirname "$HOME/$0")" && cat > "$HOME/$0"', name), text)
+
+
 class Part(ABC):
     def __init__(self, project: Project):
         self.project = project
@@ -50,6 +69,16 @@ class Part(ABC):
     @abstractmethod
     def help(self) -> str:
         """How agents work with it, for the generated .cl9/AGENTS.md; empty when there is nothing to say."""
+
+    # Two more that most parts have nothing to say to.
+
+    def needs(self) -> list[str]:
+        """Programs that have to be on the PATH of the project's environment. Where they come from is the environment's business."""
+        return []
+
+    def home(self, home: Home) -> list[Missing]:
+        """What is still missing in the home of the project's own user for this part to work there."""
+        return []
 
 
 # ---- where the project is and runs --------------------------------------------------------------
@@ -109,6 +138,14 @@ class Environment(Part):
     @abstractmethod
     def run(self, command: Sequence[str]) -> int:
         """Run the user's command in the project's folder and environment; its exit code."""
+
+    @abstractmethod
+    def has(self, program: str) -> bool:
+        """Is this program there, or will it be once the environment is made ready?"""
+
+    @abstractmethod
+    def ready(self) -> None:
+        """Make the environment real, before something is started in it. PartError when it lacks what the parts need."""
 
 
 class ScreenError(PartError):

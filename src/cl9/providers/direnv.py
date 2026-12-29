@@ -65,5 +65,11 @@ class Direnv(Environment):
             raise PartError(f"direnv did not load .envrc, nothing ran: {self._refused}")
         return attach([*command], self.project.path, env)
 
+    def has(self, program: str) -> bool:
+        return found(program, self.vars())
+
+    def ready(self) -> None:
+        """Nothing: direnv loads the environment when the command starts."""
+
     def _used(self) -> bool:
         return (self.project.path / ".envrc").exists() and shutil.which("direnv") is not None
