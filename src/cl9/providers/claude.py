@@ -213,13 +213,14 @@ class ClaudeCode(Agent):
 
     def _line(self, harness: list[str]) -> list[str]:
         """As the project's user, if it has one: the screen's wrap, then the project environment, then the harness."""
-        return self.project.isolation.argv([*self.project.spec.screen_wrap, *self.project.environment.argv(harness)])
+        return self.project.isolation.argv([*self.project.spec.screen_wrap, *self.project.environment.argv(self.project.secrets.argv(harness))])
 
     def start(self) -> None:
         """A fresh conversation gets its id here, recorded before the launch: the hook knows the agent by it."""
         p, main = self.project, self.project.spec.main
         self.command()  # refuses without the isolation asked for: before anything is installed
         p.environment.ready()
+        p.secrets.ready()
         if main.session:
             return self._launch(self.command())
         mf, sid = p.path / MANIFEST, str(uuid.uuid4())

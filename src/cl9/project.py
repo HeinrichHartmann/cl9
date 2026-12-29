@@ -25,6 +25,8 @@ from .parts import (
     Part,
     Presentations,
     Screen,
+    Secret,
+    Secrets,
     Storage,
     Tasks,
     Wiki,
@@ -35,10 +37,11 @@ from .providers.direnv import Direnv
 from .providers.git import Fs, Git
 from .providers.github import GitHub
 from .providers.github_issues import GitHubIssues
+from .providers.gopass import Gopass
 from .providers.herdr import Herdr
 from .providers.linear import Linear
 from .providers.mise import Mise
-from .providers.none import NoIsolation, NoScreen, NoTasks, UnknownIsolation
+from .providers.none import NoIsolation, NoScreen, NoSecrets, NoTasks, UnknownIsolation
 from .providers.nono import Nono
 from .providers.opencode import OpenCode
 from .providers.slides import SlidesFolder
@@ -54,6 +57,7 @@ ENVIRONMENT_WITH = {"unix-user": "mise"}  # when the spec names none, by isolati
 ISOLATION: dict[str, type[Isolation]] = {"none": NoIsolation, "nono": Nono, "unix-user": UnixUser}
 STORAGE: dict[str, type[Storage]] = {"github": GitHub, "git": Git, "none": Fs}
 TASKS: dict[str, type[Tasks]] = {"github": GitHubIssues, "beads": Beads, "todoist": Todoist, "linear": Linear, "none": NoTasks}
+SECRETS: dict[str, type[Secrets]] = {"none": NoSecrets, "gopass": Gopass}
 SCREENS: dict[str, type[Screen]] = {"herdr": Herdr, "tmux": Tmux, "none": NoScreen}
 AGENTS: dict[str, type[Agent]] = {"claude": ClaudeCode, "opencode": OpenCode}
 IGNORED = (".cl9/", ".claude/settings.local.json")  # all cl9 state, and the machine-local hook registration
@@ -69,13 +73,14 @@ class Project:
         self.isolation: Isolation = ISOLATION.get(spec.isolation, UnknownIsolation)(self)
         self.storage: Storage = STORAGE.get(str(spec.storage), Fs)(self)
         self.environment: Environment = ENVIRONMENTS.get(spec.environment or ENVIRONMENT_WITH.get(spec.isolation, ""), Direnv)(self)
+        self.secrets: Secrets = SECRETS.get(spec.secrets, NoSecrets)(self)
         self.wiki: Wiki = WikiFolder(self)
         self.tasks: Tasks = TASKS.get(str(spec.tasks_provider), NoTasks)(self)
         self.presentations: Presentations = SlidesFolder(self)
         self.screen: Screen = SCREENS.get(str(spec.screen_manager), NoScreen)(self)
         self.agent: Agent = AGENTS[self._harness()](self)
         # by name, in the order they are compared and fixed: nothing is written before the isolation agrees, the others need the repository, the agent its screen
-        self.parts: dict[str, Part] = {"isolation": self.isolation, "storage": self.storage, "environment": self.environment, "wiki": self.wiki, "tasks": self.tasks,
+        self.parts: dict[str, Part] = {"isolation": self.isolation, "storage": self.storage, "environment": self.environment, "secrets": self.secrets, "wiki": self.wiki, "tasks": self.tasks,
                                        "presentations": self.presentations, "screen": self.screen, "agent": self.agent}
 
     def _harness(self) -> str:
@@ -110,6 +115,10 @@ class Project:
     def needs(self) -> list[str]:
         """The programs its parts need, each once."""
         return [*dict.fromkeys(n for part in self.parts.values() for n in part.needs())]
+
+    def wanted(self) -> list[Secret]:
+        """The secrets its parts would like to have, each once."""
+        return [*{s.name: s for part in self.parts.values() for s in part.secrets()}.values()]
 
     def diff(self, *names: str) -> list[Difference]:
         """What differs from the spec: `project` (what makes the folder one) and every part, or only those named."""

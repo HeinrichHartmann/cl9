@@ -78,7 +78,7 @@ wrap = ["caffeinate", "-i"]        # optional: put in front of the harness
 `preset` only chooses the file to start from; for another one, delete `.cl9/nono.json` and run `cl9 doctor --fix` again.
 
 **A Unix user of its own.** With `provider = "unix-user"` under `[isolation]` in `.cl9/project.toml`, a project runs as a Linux user of its own in
-`/home/cl9-NAME/FOLDER`. The host needs `sudo`, `acl`, git and [mise](https://mise.jdx.dev).
+`/home/cl9-NAME/FOLDER`. The host needs `sudo`, `acl`, git, Claude Code for all users, and [mise](https://mise.jdx.dev).
 
 ```bash
 cl9 doctor --fix --yes          # shows the commands that need root, asks, moves the project, sets it up
@@ -92,8 +92,18 @@ project and offers a sudo rule that lets it act as the project users, and only a
 It also fills the new home ([`adr/0022-tools-and-home-of-a-project-user.md`](adr/0022-tools-and-home-of-a-project-user.md)): answers to
 Claude's first questions, the name for commits, the key named in `core.sshCommand`, cl9's skill. The tools come from mise at the first
 `cl9 start`, which takes a moment. `CLAUDE_CODE_OAUTH_TOKEN` is passed on when the terminal has it; otherwise log in to Claude once as that
-user. GitHub is never set up: `sudo -iu cl9-NAME`, then `gh auth login`, best with a token for that one repository.
+user. For GitHub, see Secrets.
 End the project's session before the move; its conversation does not move along.
+
+### Secrets
+
+With `provider = "gopass"` under `[secrets]`, a project has an encrypted store of its own ([`adr/0023-secrets-in-gopass.md`](adr/0023-secrets-in-gopass.md)).
+
+```bash
+cl9 secret unlock [--all]                       # makes the store the first time; again after every reboot
+cl9 doctor                                      # says which secrets are missing and where to get them
+cl9 run -- gopass insert -f github/token        # stores one; the next `cl9 start` sets GH_TOKEN for the agent
+```
 
 ### Scheduled prompts
 

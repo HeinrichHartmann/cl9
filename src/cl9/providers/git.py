@@ -7,9 +7,9 @@ import re
 from pathlib import Path
 
 from ..manifest import MANIFEST
-from ..parts import Difference, Home, Missing, PartError, Storage
+from ..parts import Difference, Home, Missing, PartError, Secret, Storage
 from .process import capture
-from .repo import git, git_global, in_repo, origin
+from .repo import git, git_global, github_secret, in_repo, origin, slug
 
 
 class Fs(Storage):
@@ -85,6 +85,10 @@ class Git(Fs):
 
     def needs(self) -> list[str]:
         return ["git"]
+
+    def secrets(self) -> list[Secret]:
+        where = slug(origin(self.project.path))
+        return [github_secret(where)] if where else []
 
     def home(self, home: Home) -> list[Missing]:
         """The name for commits, and the key the repository names for its remote: only that one."""

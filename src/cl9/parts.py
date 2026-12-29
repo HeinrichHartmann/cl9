@@ -43,6 +43,14 @@ class Missing:
 
 
 @dataclass(frozen=True)
+class Secret:
+    """A secret a part would like to have."""
+    var: str  # the variable programs look for it in
+    name: str  # the entry in the store
+    hint: str  # how somebody gets one
+
+
+@dataclass(frozen=True)
 class Home:
     """The home of a project's own user, for parts that have to put something there. It may not exist yet."""
     before: Path  # where the project is now
@@ -70,10 +78,14 @@ class Part(ABC):
     def help(self) -> str:
         """How agents work with it, for the generated .cl9/AGENTS.md; empty when there is nothing to say."""
 
-    # Two more that most parts have nothing to say to.
+    # Three more that most parts have nothing to say to.
 
     def needs(self) -> list[str]:
         """Programs that have to be on the PATH of the project's environment. Where they come from is the environment's business."""
+        return []
+
+    def secrets(self) -> list[Secret]:
+        """Secrets this part works better with. Where they are kept is the secrets provider's business."""
         return []
 
     def home(self, home: Home) -> list[Missing]:
@@ -146,6 +158,25 @@ class Environment(Part):
     @abstractmethod
     def ready(self) -> None:
         """Make the environment real, before something is started in it. PartError when it lacks what the parts need."""
+
+
+class Secrets(Part):
+    """Keeps the project's secrets and hands them to what runs for it."""
+
+    @abstractmethod
+    def argv(self, command: Sequence[str]) -> list[str]:
+        """A command line that runs `command` with the secrets the parts ask for in its variables, as far as they are there."""
+
+    @abstractmethod
+    def ready(self) -> None:
+        """PartError when the store cannot be read now, e.g. because it is locked."""
+
+    @abstractmethod
+    def unlock(self, passphrase: str) -> None:
+        """Until the next reboot or `lock`. Makes the store when there is none."""
+
+    @abstractmethod
+    def lock(self) -> None: ...
 
 
 class ScreenError(PartError):

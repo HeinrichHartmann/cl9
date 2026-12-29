@@ -13,6 +13,7 @@ from ..parts import (
     PartError,
     Screen,
     ScreenError,
+    Secrets,
     Task,
     TaskRow,
     Tasks,
@@ -91,6 +92,26 @@ class UnknownIsolation(NoIsolation):
 
     def pending(self) -> list[str]:
         return []
+
+
+class NoSecrets(Secrets):
+    def diff(self) -> list[Difference]:
+        return []
+
+    def fix(self) -> None: ...
+
+    def help(self) -> str:
+        return ""
+
+    def argv(self, command: Sequence[str]) -> list[str]:
+        return [*command]
+
+    def ready(self) -> None: ...
+
+    def unlock(self, passphrase: str) -> None:
+        raise PartError("no secrets provider: set [secrets] provider = \"gopass\" in .cl9/project.toml")
+
+    def lock(self) -> None: ...
 
 
 class NoScreen(Screen):

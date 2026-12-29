@@ -6,6 +6,7 @@ import json
 import shutil
 import sys
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import TextIO
@@ -325,6 +326,47 @@ def skill_status() -> None:
     sev, msg = skills.status()
     click.echo(f"  {click.style(sev.ljust(5), fg=COLORS[sev])} {msg}")
     sys.exit(0 if sev == "ok" else 1)
+
+
+@main.group("secret")
+def secret_() -> None:
+    """The project's own store of secrets ([secrets] provider). To add one: `cl9 run -- gopass insert NAME`."""
+
+
+def _stores(everywhere: bool) -> list[Project]:
+    if not everywhere:
+        return [here()]
+    return [Project(Path(e.path), m) for e, m in projects.registered() if m is not None and m.secrets != Manifest("", "").secrets]
+
+
+@secret_.command("unlock")
+@click.option("--all", "everywhere", is_flag=True, help="Every project on this machine that has a store, with the same passphrase")
+def secret_unlock(everywhere: bool) -> None:
+    """Unlock until the next reboot. Asks for the passphrase, or reads it from stdin. Makes the store when there is none."""
+    stores = _stores(everywhere)
+    passphrase = click.prompt("passphrase", hide_input=True) if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+    if not passphrase:
+        raise click.ClickException("empty passphrase")
+    _each(stores, lambda p: p.secrets.unlock(passphrase), "unlocked")
+
+
+@secret_.command("lock")
+@click.option("--all", "everywhere", is_flag=True, help="Every project on this machine that has a store")
+def secret_lock(everywhere: bool) -> None:
+    """Lock it now. What an agent has already read stays with it."""
+    _each(_stores(everywhere), lambda p: p.secrets.lock(), "locked")
+
+
+def _each(stores: list[Project], act: Callable[[Project], object], done: str) -> None:
+    failed = False
+    for p in stores:
+        try:
+            act(p)
+            click.echo(f"{p.spec.name}: {done}")
+        except PartError as e:
+            failed = True
+            click.echo(f"{p.spec.name}: {e}", err=True)
+    sys.exit(1 if failed else 0)
 
 
 @main.group("global")

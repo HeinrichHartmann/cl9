@@ -32,7 +32,7 @@ Files that exist are merged or left alone, never replaced. cl9 answers Claude's 
 project's own folder, and after the owner has seen it in the list.
 
 ### 4. What the host has to provide
-git, sudo, `acl`, mise, a screen manager (Herdr or tmux) and cl9 for the operator. With Herdr also `Defaults:OPERATOR !use_pty` for
+git, Claude Code for all users (ADR 0023), sudo, `acl`, mise, a screen manager (Herdr or tmux) and cl9 for the operator. With Herdr also `Defaults:OPERATOR !use_pty` for
 sudo, or Herdr does not recognise the agents. mise has no git. Whatever mise cannot supply cleanly is
 documented as a need of the host and left to its provisioning.
 
@@ -48,11 +48,10 @@ browser profile.
 
 ## Consequences
 + One command and one start, on a host that has the few things above.
-- Every user has its own Claude (about 250 MB) unless the host installs it for all.
 - The first start takes as long as the downloads.
 
 ## Open
-- **GitHub login for the project's user.** Nothing sets it up: `gh` is there, not logged in. cl9 never copies the operator's.
+- GitHub: solved in ADR 0023. cl9 never copies the operator's login.
 - Things a project keeps outside its folder, such as a toolkit in the operator's home.
 - `.beads` is open to the operator through ACLs, and beads warns about it.
 - Task lists in beads exist only in the user's home. An export for the host's backup, whatever the task provider, was asked for.

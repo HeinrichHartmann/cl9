@@ -7,12 +7,16 @@ import json
 import os
 from collections.abc import Mapping, Sequence
 
-from .. import env
+from .. import __version__, env
 from ..parts import Difference, Environment, Home, Missing, PartError
+from .account import other as owned
 from .process import attach, capture, found
 
-TOOLS = {"claude": "claude", "cl9": "pipx:HeinrichHartmann/cl9", "bd": "github:gastownhall/beads", "gh": "gh", "opencode": "opencode"}
+TOOLS = {"cl9": "pipx:HeinrichHartmann/cl9", "bd": "github:gastownhall/beads", "gh": "gh", "opencode": "opencode", "gopass": "gopass"}
+# mise does not take a version younger than a day when asked for the latest: cl9 is asked for as the operator has it
+VERSION = {"cl9": f"v{__version__}"}
 CONFIG = ".config/mise/conf.d/cl9.toml"  # in the home of a project user
+EVERYBODY = "/usr/local/bin:/usr/bin:/bin:/usr/local/share/mise/shims"
 INSTALL = "curl https://mise.run | sh"
 
 
@@ -22,7 +26,7 @@ class Mise(Environment):
     def diff(self) -> list[Difference]:
         if not found(env.mise(), os.environ):
             return [Difference("error", f"mise is not installed: {INSTALL}")]
-        return [Difference("error", f"`{n}` is not installed, and mise has no tool for it here: the host has to provide it")
+        return [Difference("error", f"`{n}` is not installed: the host has to provide it, for all users")
                 for n in self.project.needs() if not self.has(n)]
 
     def fix(self) -> None:
@@ -36,11 +40,16 @@ class Mise(Environment):
         q = json.dumps
         text = ("# written by cl9: what it needs to work for this project\n[settings]\n"
                 f"trusted_config_paths = [{q(str(home.project))}]\n\n[tools]\n"
-                + "".join(f"{q(TOOLS[n])} = \"latest\"\n" for n in self.project.needs() if n in TOOLS))
+                + "".join(f"{q(TOOLS[n])} = {q(VERSION.get(n, 'latest'))}\n" for n in self.project.needs() if n in TOOLS))
         return [] if home.read(CONFIG) == text else [home.write(CONFIG, text, "the tools cl9 needs, and trust in the project's mise files")]
 
     def has(self, program: str) -> bool:
-        return program in TOOLS and not self.project.isolation.trusts_env() or found(program, self.vars())
+        if self.project.isolation.trusts_env():
+            return found(program, self.vars())
+        # another user's PATH; before there is that user, what is there for everybody
+        look, home = ["sh", "-c", 'command -v "$0"', program], self.project.path
+        theirs = ["env", "MISE_EXEC_AUTO_INSTALL=false", *self.argv(look)] if owned(home) else look
+        return program in TOOLS or capture(theirs, cwd=home, env={"PATH": EVERYBODY}).returncode == 0
 
     def ready(self) -> None:
         """Install what is declared and missing, then look for each program."""
@@ -54,7 +63,7 @@ class Mise(Environment):
         if r.returncode != 0:
             raise PartError(f"mise exec failed: {self._said(r.stderr)}")
         if missing := r.stdout.split():
-            raise PartError(f"not in the project's environment: {', '.join(missing)}; `cl9 doctor --fix --yes`, or add it to mise.toml")
+            raise PartError(f"not in the project's environment: {', '.join(missing)}; `claude` and `git` come from the host, for all users; others from `cl9 doctor --fix --yes` or mise.toml")
 
     def vars(self) -> Mapping[str, str]:
         if self._vars is None:
@@ -70,7 +79,7 @@ class Mise(Environment):
 
     def run(self, command: Sequence[str]) -> int:
         self.ready()
-        return attach(self.project.isolation.argv(self.argv(command)), self.project.path, os.environ)
+        return attach(self.project.isolation.argv(self.argv(self.project.secrets.argv(command))), self.project.path, os.environ)
 
     @staticmethod
     def _said(err: str) -> str:

@@ -57,6 +57,7 @@ class Direnv(Environment):
 
     def run(self, command: Sequence[str]) -> int:
         """PartError when direnv refuses the .envrc: the command never runs in another environment than it was meant for."""
+        command = self.project.secrets.argv(command)
         plain = self.argv(command)
         if (isolated := self.project.isolation.argv(plain)) != plain:
             return attach(isolated, self.project.path, os.environ)

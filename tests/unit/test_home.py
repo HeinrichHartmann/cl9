@@ -50,7 +50,8 @@ def test_everything_is_there_after_once_and_what_was_there_is_kept(project):
     assert files[".ssh/deploy-demo"] == "PRIVATE" and "NOT THIS" not in files.values()
     assert files[".claude/projects/-home-cl9-demo-demo/memory/MEMORY.md"] == "notes"
     conf = tomllib.loads(files[mise.CONFIG])
-    assert set(conf["tools"]) == {"claude", "pipx:HeinrichHartmann/cl9", "github:gastownhall/beads"}
+    assert set(conf["tools"]) == {"pipx:HeinrichHartmann/cl9", "github:gastownhall/beads"}
+    assert conf["tools"]["pipx:HeinrichHartmann/cl9"] == f"v{mise.__version__}"  # not "latest"
     assert conf["settings"]["trusted_config_paths"] == ["/home/cl9-demo/demo"]
     assert not any("PRIVATE" in t for t in texts)  # shown, so never with content
 

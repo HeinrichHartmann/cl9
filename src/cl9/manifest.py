@@ -17,6 +17,7 @@ SCREEN_MANAGERS = ("herdr", "tmux", "none")
 TASK_PROVIDERS = ("github", "beads", "todoist", "linear", "none")
 ENVIRONMENT_PROVIDERS = ("direnv", "mise")
 ISOLATION_PROVIDERS = ("none", "nono", "unix-user")
+SECRETS_PROVIDERS = ("none", "gopass")
 STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
 DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
@@ -55,6 +56,7 @@ class Manifest:
     tasks_provider: str = "beads"
     tasks_project: str = ""  # id of the project at Todoist or Linear; empty until cl9 created it
     environment: str = ""  # empty: not declared, see `project.ENVIRONMENT_WITH`
+    secrets: str = "none"
     isolation: str = "none"
     isolation_preset: str = ""  # the rules to start from, for a provider that has some; what counts afterwards is its file
     storage: str = "git"
@@ -109,6 +111,7 @@ class Manifest:
             tasks_provider=data.get("tasks", {}).get("provider", "beads"),
             tasks_project=data.get("tasks", {}).get("project", ""),
             environment=str(data.get("environment", {}).get("provider", "")),
+            secrets=str(data.get("secrets", {}).get("provider", "none")),
             isolation=str(data.get("isolation", {}).get("provider", "none")),
             isolation_preset=str(data.get("isolation", {}).get("preset", "")),
             storage=data.get("storage", {}).get("provider", ""),
@@ -141,6 +144,8 @@ class Manifest:
             out.append("`tasks.project` must be the id of the project at Todoist or Linear (the last part of its URL, after the last dash)")
         if self.environment not in ("", *ENVIRONMENT_PROVIDERS):
             out.append(f"`environment.provider` must be one of {', '.join(ENVIRONMENT_PROVIDERS)}")
+        if self.secrets not in SECRETS_PROVIDERS:
+            out.append(f"`secrets.provider` must be one of {', '.join(SECRETS_PROVIDERS)}")
         if self.isolation not in ISOLATION_PROVIDERS:
             out.append(f"`isolation.provider` must be one of {', '.join(ISOLATION_PROVIDERS)}")
         if self.standard >= 3 and self.storage not in STORAGE_PROVIDERS:
@@ -191,6 +196,7 @@ class Manifest:
             + (f"visibility = {q(self.visibility)}      # {' | '.join(VISIBILITIES)}; applied by `cl9 doctor --fix`\n" if self.visibility else "")
             + (f"pages = {str(self.pages).lower()}              # GitHub Pages, public even for a private repo\n" if self.pages is not None else "")
             + (f"\n[environment]\nprovider = {q(self.environment)}      # {' | '.join(ENVIRONMENT_PROVIDERS)}\n" if self.environment else "")
+            + f"\n[secrets]\nprovider = {q(self.secrets)}      # {' | '.join(SECRETS_PROVIDERS)}\n"
             + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user with --yes\n"
             + (f"preset = {q(self.isolation_preset)}      # nono: project (default) | global-read; for the first .cl9/nono.json only\n" if self.isolation_preset else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
