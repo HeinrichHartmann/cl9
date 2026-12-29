@@ -15,7 +15,7 @@ import datetime as dt
 import shutil
 from pathlib import Path
 
-from . import migrations, profiles, projects, section
+from . import migrations, profiles, projects, section, textfile
 from .manifest import LOCAL_DIR, MANIFEST, STANDARD, Manifest
 from .parts import (
     Agent,
@@ -175,5 +175,4 @@ class Project:
             scratch.mkdir(parents=True)
         if missing := self._not_ignored():
             print(f"  add to .gitignore: {', '.join(missing)}")
-            text = gi.read_text() if gi.exists() else ""
-            gi.write_text(text + ("" if not text or text.endswith("\n") else "\n") + "".join(f"{ln}\n" for ln in missing))
+            textfile.append(gi, "".join(f"{ln}\n" for ln in missing))

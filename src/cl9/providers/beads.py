@@ -21,6 +21,11 @@ TOUCHED = (".gitignore", "AGENTS.md", "CLAUDE.md", ".claude", ".codex", ".cursor
 _lock = threading.Lock()  # embedded Dolt: one bd at a time
 
 
+def bootstrap_cmd() -> list[str]:
+    """Loads the tasks a repository already has. sandbox: nothing is sent to a remote."""
+    return [env.bd(), "--sandbox", "bootstrap", "--yes"]
+
+
 def init_cmd() -> list[str]:
     return [env.bd(), *INIT_ARGS]
 
@@ -48,6 +53,12 @@ class Beads(Listed):
         out = []
         if not self._exists():
             out.append(Difference("error", f"beads not initialized (.beads/ missing){self._blocked()}"))
+        elif there := self._other_database():
+            out.append(Difference("error", f"the task database here is {there!r}, but .beads/metadata.json, which came with git, names {self._named()!r}: two task "
+                                           "lists for one repository. Save the one here (`bd list --all --json`), move .beads/embeddeddolt aside, then "
+                                           "`cl9 doctor --fix` loads the other"))
+        elif self._without_database():
+            out.append(Difference("error", "no task database here, only the settings from git: `cl9 doctor --fix` loads the tasks the repository has"))
         if not available(self.project.environment):
             out.append(Difference("error", "`bd` not on PATH: install beads"))
         for name in ("AGENTS.md", "CLAUDE.md"):
@@ -57,11 +68,40 @@ class Beads(Listed):
         return out
 
     def fix(self) -> None:
-        if self._exists() or self._blocked() or not available(self.project.environment):
+        if not available(self.project.environment):
+            return
+        if self._without_database():  # a clone: the repository has a task list already, so no second one
+            print(f"  run {' '.join(bootstrap_cmd())}")
+            r = self._call(bootstrap_cmd())
+            if r.returncode != 0:
+                raise PartError(f"bd bootstrap failed: {(r.stderr or r.stdout).strip()}")
+        if self._exists() or self._blocked():
             return
         new_repo = "" if self.project.storage.changes() is not None else "; it creates a git repo"
         print(f"  run {' '.join(init_cmd())}; bd commits its config{new_repo}")
         init(self.project.path, self._call)
+
+    def _named(self) -> str:
+        """The embedded database the settings name; empty when there are none, or it is kept elsewhere."""
+        try:
+            said = json.loads((self.project.path / ".beads/metadata.json").read_text())
+            return str(said.get("dolt_database", "")) if said.get("dolt_mode") == "embedded" else ""
+        except (OSError, ValueError, AttributeError):
+            return ""
+
+    def _databases(self) -> list[str]:
+        try:
+            return sorted(p.name for p in (self.project.path / ".beads/embeddeddolt").iterdir() if (p / ".dolt").is_dir())
+        except FileNotFoundError:
+            return []
+
+    def _without_database(self) -> bool:
+        return bool(self._named()) and not self._databases()
+
+    def _other_database(self) -> str:
+        """The name counts exactly: on macOS `Penny` and `penny` are one folder, and still two lists."""
+        there = self._databases()
+        return ", ".join(there) if self._named() and there and self._named() not in there else ""
 
     def help(self) -> str:
         return "- Tasks: beads (`bd ready`; `bd prime` for full context). No TODO files."

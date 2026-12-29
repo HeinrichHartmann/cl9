@@ -1,3 +1,3 @@
 """cl9 v2: a project standard for agent-run workspaces."""
 
-__version__ = "2.0.0a6"
+__version__ = "2.0.0a7"

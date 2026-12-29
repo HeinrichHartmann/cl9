@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import __version__, projects, templates
+from . import __version__, projects, templates, textfile
 from .parts import Difference
 
 if TYPE_CHECKING:
@@ -132,9 +132,12 @@ def fix(project: Project) -> None:
         (root / FILE).parent.mkdir(parents=True, exist_ok=True)
         (root / FILE).write_text(expected(project))
     for b in filter(_real, (agents, claude)):
+        raw, end = textfile.read(b)
         text = b.read_text()
-        new = strip_legacy(text) if has_legacy(text) else text
-        new = new if has_pointer(new) else add_pointer(new)
-        if new != text:
-            print(f"  change {b.name}: pointer to {FILE}" + (", without the old cl9 section" if has_legacy(text) else ""))
-            b.write_text(new)
+        if has_legacy(text):
+            print(f"  change {b.name}: pointer to {FILE}, without the old cl9 section")
+            new = strip_legacy(text)
+            textfile.write(b, (new if has_pointer(new) else add_pointer(new)).replace("\n", end))
+        elif not has_pointer(text):
+            print(f"  change {b.name}: pointer to {FILE}")
+            textfile.write(b, raw + add_pointer(text)[len(text):].replace("\n", end))
