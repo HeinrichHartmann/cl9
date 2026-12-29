@@ -84,3 +84,8 @@ def test_start_needs_a_ready_environment(project, monkeypatch):
     with pytest.raises(PartError, match="not in the project's environment: claude"):
         project.agent.start()
     assert ran[0] == ["mise", "install", "--yes"] and not project.spec.main.session
+
+
+def test_the_version_is_the_same_in_both_places():
+    from cl9 import __version__
+    assert tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())["project"]["version"] == __version__
