@@ -442,6 +442,19 @@ def migrate_(what: str, target: str, to: Path | None, public: bool, no_handover:
     sys.exit(0 if done else 1)
 
 
+@main.command("_end", hidden=True)
+@click.argument("verb")
+@click.argument("request")
+@click.pass_context
+def end_(ctx: click.Context, verb: str, request: str) -> None:
+    """One step of `cl9 migrate location` at this end. For another machine."""
+    try:
+        migrate_location.serve(verb, request)
+    except (OSError, RuntimeError, ValueError, TypeError, ManifestError, click.ClickException) as e:
+        click.echo(f"{migrate_location.FAILED}{e.format_message() if isinstance(e, click.ClickException) else e}", err=True)
+        ctx.exit(1)
+
+
 def _move(target: str, handover: bool, force: bool) -> None:
     """`migrate location`: from the folder we are in, or the place `-p` chose."""
     ctx = click.get_current_context()

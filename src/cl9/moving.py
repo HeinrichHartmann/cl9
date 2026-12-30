@@ -25,7 +25,7 @@ from .parts import PartError
 from .project import Project
 
 SHOWN = 20  # names a plan lists before it only counts
-NOTES_CHECKED = 500  # notes compared before the copy; all are compared after it
+NOTES_CHECKED = 400  # notes compared before the copy; all are compared after it
 
 
 # ---- the source ---------------------------------------------------------------------------------

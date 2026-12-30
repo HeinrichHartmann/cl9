@@ -3,11 +3,13 @@
 import json
 import os
 import re
+import shutil
 import tomllib
 
 import pytest
 from click.testing import CliRunner
-from machines import uuid
+from conftest import FAKE_CLAUDE
+from machines import Machine, uuid
 
 from cl9 import moving, privileges
 from cl9.cli import main
@@ -239,4 +241,133 @@ def test_the_running_agent_moves(here, tmux):
     r = move(old, new, "--no-handover")
     assert r.exit_code == 0 and "its agent is started" in r.output, r.output
     info = json.loads(here.cl9("info", "--json", cwd=new).stdout)
+    assert info["master"]["state"] in ("idle", "working"), info
+
+
+# ---- other machines -----------------------------------------------------------------------------
+
+@pytest.fixture
+def server(here):
+    return reached(here, "server")
+
+
+def reached(sandbox, name):
+    """A machine with what the projects need: the agent, beads and tmux."""
+    machine = Machine(sandbox, name)
+    for program, real in (("claude", FAKE_CLAUDE), ("tmux", shutil.which("tmux"))):
+        (machine.home / ".local/bin" / program).symlink_to(real or "/bin/true")
+    (machine.home / "Projects").mkdir()
+    return machine
+
+
+def registry(home):
+    data = tomllib.loads((home / "index.toml").read_text())
+    return [e["path"] for e in data.get("project", [])], [e["location"] for e in data.get("remote", [])]
+
+
+def test_to_another_machine(here, server):
+    old = here.project("math", tasks_provider="beads")
+    filled(here, old)
+    new, id = server.home / "Projects/math", uuid(old)
+    r = move(old, "ssh://server/~/Projects/math")
+    assert r.exit_code == 0, r.output
+    assert "moves from" in r.output and "runs as you at the target" in r.output
+    assert registry(server.cl9_home) == ([str(new)], []) and registry(here.cl9_home) == ([], [f"ssh://server{new}"])
+    assert uuid(new) == id and (new / "work.txt").read_text() == "not committed" and startable(new) and not startable(old)
+    assert (new / "run.sh").stat().st_mode & 0o777 == 0o755 and not (new / "node_modules").exists() and not os.path.lexists(new / "outer")
+    assert (memory(server.home / ".claude", new) / "MEMORY.md").read_text() == "remember 7"
+    assert not (new.parent / ".math.cl9-moving").exists()
+    assert cl9("doctor", "--fix", cwd=old).exit_code == 1 and registry(here.cl9_home)[0] == []
+    r = cl9("-p", "math", "migrate", "location", "ssh://server/~/Projects/math")
+    assert r.exit_code == 0 and "nothing to do" in r.output, r.output
+    (old / "locked").chmod(0o700)
+    (new / "locked").chmod(0o700)
+
+
+@pytest.mark.parametrize(("said", "harm"), [
+    ("not installed: claude", lambda m: (m.home / ".local/bin/claude").unlink()),
+    ("bd 0.9.0 there is older than 1.0.4 here", lambda m: (m.home / ".bd-version").write_text("0.9.0")),
+    ("already: nothing there", lambda m: (m.home / "Projects/math").mkdir()),
+    ("is not a folder", lambda m: (m.home / "Projects").rmdir()),
+    ("no cl9 there", lambda m: m.bare()),
+    ("not reached", lambda m: m.down()),
+])
+def test_a_machine_that_lacks_something_is_refused(here, server, said, harm):
+    old = here.project("math", tasks_provider="beads")
+    harm(server)
+    r = move(old, "ssh://server/~/Projects/math")
+    assert r.exit_code == 1 and said in r.output and not (old / RECORD).exists() and registry(here.cl9_home)[0] == [str(old)], r.output
+
+
+
+def one_side(old, new):
+    """Never two agents: at most one of the folders would start one."""
+    assert not (startable(old) and startable(new))
+
+
+@pytest.mark.parametrize("mode", ["cut", "drop"])
+@pytest.mark.parametrize("step", ["look", "unpack", "staged", "check", "register"])
+def test_the_connection_breaks_at_the_target(here, server, step, mode):
+    old = here.project("math")
+    (old / "work.txt").write_text("not committed")
+    new = server.home / "Projects/math"
+    server.mode(mode, f"_end {step} ")
+    r = move(old, "ssh://server/~/Projects/math")
+    assert r.exit_code == 1 and "run the same command again" in r.output, r.output
+    one_side(old, new)
+    assert (old / "work.txt").read_text() == "not committed"
+    (here.ssh / f"server.{mode}").unlink()
+    r = move(old, "ssh://server/~/Projects/math")
+    assert r.exit_code == 0, r.output
+    assert startable(new) and not startable(old) and registry(here.cl9_home) == ([], [f"ssh://server{new}"])
+    assert registry(server.cl9_home) == ([str(new)], []) and not (new.parent / ".math.cl9-moving").exists()
+
+
+@pytest.mark.parametrize("after", [False, True], ids=["before", "after"])
+@pytest.mark.parametrize("step", ["hold", "pack", "release", "finish"])
+def test_it_breaks_here(here, server, monkeypatch, step, after):
+    old = here.project("math")
+    new = server.home / "Projects/math"
+    with monkeypatch.context() as m:
+        real = moving.__dict__[step]  # only this end: the other machine runs its own cl9
+        m.setattr(moving, step, lambda *a, **kw: broken(real, step, after, a, kw))
+        assert move(old, "ssh://server/~/Projects/math").exit_code == 1
+    one_side(old, new)
+    r = cl9("-p", "math", "migrate", "location", "ssh://server/~/Projects/math")
+    assert r.exit_code == 0 and (step != "finish" or "nothing to do" in r.output), r.output
+    assert startable(new) and not startable(old) and registry(here.cl9_home) == ([], [f"ssh://server{new}"])
+
+
+def broken(real, step, after, args, kw):
+    if after:
+        real(*args, **kw)
+    raise PartError(f"broken at {step}")
+
+
+def test_an_agent_that_does_not_start_there_is_said(here, server, tmux):
+    old = here.project("math")
+    here.cl9("activate", cwd=old)
+    f = old / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
+    here.cl9("doctor", "--fix", cwd=old, check=False)
+    here.cl9("agent", "start", cwd=old)
+    new = server.home / "Projects/math"
+    server.mode("cut", "_end start ")
+    r = move(old, "ssh://server/~/Projects/math", "--no-handover")
+    assert r.exit_code == 0 and "the agent did not start" in r.output, r.output
+    one_side(old, new)
+    info = json.loads(server.cl9("info", "--json", cwd=new).stdout)
+    assert info["master"]["state"] is None
+
+
+def test_the_agent_runs_at_the_target_afterwards(here, server, tmux):
+    old = here.project("math")
+    here.cl9("activate", cwd=old)
+    f = old / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
+    here.cl9("doctor", "--fix", cwd=old, check=False)
+    here.cl9("agent", "start", cwd=old)
+    r = move(old, "ssh://server/~/Projects/math", "--no-handover")
+    assert r.exit_code == 0 and "its agent is started" in r.output, r.output
+    info = json.loads(server.cl9("info", "--json", cwd=server.home / "Projects/math").stdout)
     assert info["master"]["state"] in ("idle", "working"), info

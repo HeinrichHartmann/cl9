@@ -6,7 +6,7 @@ import pytest
 from cl9.cli import main
 
 # not about one project, so there is nothing to repeat; and `migrate`: each project's plan needs a yes of its own (ADR 0027)
-ABOUT_ALL = {"migrate", "list", "init", "ui", "broadcast", "skill", "global", "daemon", "cron", "secret", "registry", "_look", "_at", "_watch"}
+ABOUT_ALL = {"migrate", "list", "init", "ui", "broadcast", "skill", "global", "daemon", "cron", "secret", "registry", "_look", "_at", "_watch", "_end"}
 
 
 def leaves(group: click.Group, path: tuple[str, ...] = ()) -> dict[tuple[str, ...], click.Command]:

@@ -3,7 +3,7 @@
 
 $FAKE_SSH_DIR/<server> holds the home folder of that machine, with its cl9 state in .cl9 and its cl9 in .local/bin; a server
 without that file is not reached. Beside it, a test may put <server>.slow (does not answer in time), .drop (the connection
-breaks after a command), .answer (what a command with `--json` prints instead) or .watch (what `_watch` prints instead, before
+breaks after a command; with a text in it, only after a command that holds that text), .cut (it breaks before such a command), .answer (what a command with `--json` prints instead) or .watch (what `_watch` prints instead, before
 it waits for stdin to end; with .deaf it never reads, with .mute it also closes its stdout). `calls` has one line per call. As sshd does,
 it gives the command line to a shell.
 
@@ -76,7 +76,15 @@ if (where / f"{server}.watch").exists() and " _watch " in command:
         time.sleep(60)
     sys.stdin.buffer.read()
     sys.exit(0)
-if (where / f"{server}.drop").exists() and not command.endswith("--version"):
+def meant(mode):
+    f = where / f"{server}.{mode}"
+    return f.exists() and f.read_text() in command and not command.endswith("--version")
+
+
+if (where / f"{server}.cut").exists() and meant("cut"):
+    print(f"ssh: connect to host {server} port 22: Connection timed out", file=sys.stderr)
+    sys.exit(255)
+if meant("drop"):
     subprocess.run(["/bin/sh", "-c", command], env=env, check=False)
     print(f"Connection to {server} closed by remote host.", file=sys.stderr)
     sys.exit(255)

@@ -6,17 +6,20 @@ only then the target registers the project, and only then its agent starts. Ever
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
 import threading
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO
 
 import click
 
 from . import (
+    broadcast,
     env,
     index,
     location,
@@ -32,22 +35,122 @@ from .manifest import ManifestError
 from .migration import HANDOVER, Record
 from .parts import PartError
 from .project import Project
+from .providers import ssh
 from .registry import Place
+
+# ---- the two ends -------------------------------------------------------------------------------
+
+# what each step answers. A str is cleaned of control characters; "path" and "raw" are taken as they are or not at all,
+# "text" may have lines. Another machine's answer is data: what is not like this is refused.
+FILES = [("raw", "raw", int, int, "raw")]
+ANSWERS: dict[str, dict] = {
+    "facts": {"name": str, "uuid": str, "spec": "text", "problems": [str], "size": int, "entries": int, "tasks": int, "left": [str],
+              "links": [str], "special": [str], "needs": [str], "tools": "tools", "schedules": [str], "notes": [("raw", str)],
+              "secrets": bool, "agent": str, "own": bool, "session": str, "moved": bool},
+    "look": {"path": "path", "state": str, "problems": [str], "same_disk": bool},
+    "hold": {"ran": bool}, "listing": {"files": FILES}, "staged": {"files": FILES}, "check": {"tasks": int, "problems": [str]},
+    "release": {}, "finish": {}, "register": {"warning": str}, "start": {},
+}
+STREAMS = ("pack", "unpack")  # their data is the tar stream
+FAILED = "cl9-failed: "  # begins what the other machine says went wrong
+ANSWER_LIMIT = 1024 * 1024
+TEXT_LIMIT, SPEC_LIMIT = 4096, 32 * 1024
+WAIT = 600  # seconds a step there may take; hashing a large project is slow
+
+
+def _checked(value: object, shape: object) -> object:
+    """ValueError."""
+    if isinstance(shape, dict):
+        if not isinstance(value, dict):
+            raise ValueError("no object")  # noqa: TRY004 - one kind of error for a wrong answer
+        return {k: _checked(value.get(k), s) for k, s in shape.items()}
+    if isinstance(shape, list):
+        if not isinstance(value, list):
+            raise ValueError("no list")  # noqa: TRY004
+        return [_checked(v, shape[0]) for v in value]
+    if isinstance(shape, tuple):
+        if not isinstance(value, list) or len(value) != len(shape):
+            raise ValueError("no row")
+        return [_checked(v, s) for v, s in zip(value, shape, strict=True)]
+    if shape == "tools":
+        if not isinstance(value, dict):
+            raise ValueError("no object")
+        return {_checked(k, str): None if v is None else _checked(v, str) for k, v in value.items()}
+    if shape is int or shape is bool:
+        if type(value) is not shape or isinstance(value, int) and value < -1:
+            raise ValueError(f"no {shape.__name__}")
+        return value
+    if not isinstance(value, str) or len(value) > (SPEC_LIMIT if shape == "text" else TEXT_LIMIT):
+        raise ValueError("no text, or too long")
+    if shape is str:
+        return ssh.clean(value)
+    if shape == "path" and (not value.startswith("/") or ssh.clean(value) != value):
+        raise ValueError("no path")
+    return value
 
 
 @dataclass(frozen=True)
 class End:
-    """One side of the move."""
+    """One side of the move: this machine, or another, asked over SSH."""
     at: Location | None  # None: this machine
 
-    def call(self, verb: str, **args) -> dict:
-        return getattr(moving, verb)(**args)
+    def call(self, verb: str, limit: int = ANSWER_LIMIT, **args) -> dict:
+        if self.at is None:
+            return getattr(moving, verb)(**args)
+        wait = WAIT + (env.handover_wait() if verb == "hold" else 0)
+        with self._reached():
+            r = ssh.ask(self.at.host, ["_end", verb, json.dumps(args)], timeout=wait, port=self.at.port, limit=limit)
+            self._answered(r.returncode, r.stderr)
+            return _checked(json.loads(r.stdout), ANSWERS[verb])  # pyright: ignore[reportReturnType]
 
     def pack(self, path: str, out: IO[bytes]) -> None:
-        moving.pack(path, out)
+        if self.at is None:
+            return moving.pack(path, out)
+        with self._reached():
+            r = ssh.stream(self.at.host, ["_end", "pack", json.dumps({"path": path})], stdout=out, port=self.at.port)
+            self._answered(r.returncode, r.stderr)
 
     def unpack(self, stream: IO[bytes], **args) -> None:
-        moving.unpack(**args, stream=stream)
+        if self.at is None:
+            return moving.unpack(**args, stream=stream)
+        with self._reached():
+            r = ssh.stream(self.at.host, ["_end", "unpack", json.dumps(args)], stdin=stream, port=self.at.port)
+            self._answered(r.returncode, r.stderr)
+
+    @contextlib.contextmanager
+    def _reached(self) -> Iterator[None]:
+        assert self.at is not None
+        try:
+            yield
+        except ssh.SshError as e:
+            what = registry.PROBLEMS[type(e)]
+            raise PartError(f"{self.at.label}: {what}: {e}; run the same command again, it goes on") from None
+        except (ValueError, RecursionError) as e:
+            raise PartError(f"{self.at.label}: wrong answer: {ssh.clean(str(e))}") from None
+
+    def _answered(self, code: int, stderr: str) -> None:
+        if code == 0:
+            return
+        assert self.at is not None
+        _, marked, said = stderr.rpartition(FAILED)
+        if not marked:
+            said = "its cl9 is too old for this: update it there" if code == 2 else f"exit {code}: {stderr[-500:]}"
+        raise PartError(f"{self.at.label}: " + "\n".join(map(ssh.clean, said.strip()[:4000].splitlines())))
+
+
+def serve(verb: str, request: str) -> None:
+    """`cl9 _end VERB REQUEST`: a step at this end, asked for by the machine the move is typed on."""
+    args = json.loads(request)
+    if verb == "pack":
+        moving.pack(args["path"], sys.stdout.buffer)
+    elif verb == "unpack":
+        moving.unpack(**args, stream=sys.stdin.buffer)
+    elif verb in ANSWERS:
+        with contextlib.redirect_stdout(sys.stderr):  # stdout is for the answer
+            out = getattr(moving, verb)(**args)
+        click.echo(json.dumps(out or {}))
+    else:
+        raise PartError(f"no step {verb!r}")
 
 
 def run(source: Place, target: str, handover: bool = True, force: bool = False) -> bool:
@@ -83,10 +186,13 @@ class _Move:
             return self._finish_rename()
         facts = self.source.call("facts", path=self.place.path, uuid=self.place.uuid, target=self.target)
         if self.same_machine and self.place.path == self.path:
-            click.echo("it is there already, nothing to do")
-            return True
+            return self._there_already()
+        if not broadcast.UUID.fullmatch(facts["uuid"]):
+            raise PartError("the source has no proper uuid")
         look = self.dest.call("look", path=self.path, uuid=facts["uuid"], spec=facts["spec"], needs=facts["needs"], tools=facts["tools"],
                               notes=facts["notes"][:moving.NOTES_CHECKED], size=facts["size"], leaving=self.place.path if self.same_machine else "")
+        if self.same_machine and self.place.path == look["path"]:
+            return self._there_already()
         self._refuse(facts, look, force)
         rename = not self.to and not self.place.at and look["same_disk"] and not facts["moved"]
         handover = handover and bool(facts["agent"])
@@ -96,20 +202,24 @@ class _Move:
             return False
         _note(facts["uuid"], {"name": facts["name"], "source": str(self.place), "target": self.target})
         ran = self.source.call("hold", path=self.place.path, uuid=facts["uuid"], target=self.target, handover=handover, force=force,
-                               elsewhere=not self.same_machine)["ran"]
+                               elsewhere=self.to is None and self.place.at is not None)["ran"]
         if rename:
             moving.rename(self.place.path, self.path)
-            self._switch_target(facts["uuid"], self.path, ran)
+            self._switch_target(facts, self.path, ran)
             _note(facts["uuid"], None)
         else:
             self._copy_and_switch(facts, look, ran)
         return True
 
+    def _there_already(self) -> bool:
+        click.echo("it is there already, nothing to do")
+        return True
+
     # ---- the plan -------------------------------------------------------------------------------
 
     def _refuse(self, facts: dict, look: dict, force: bool) -> None:
-        if self.same_machine and (_inside(self.path, self.place.path) or _inside(self.place.path, self.path)):
-            raise PartError(f"{self.path} and {self.place.path} are one inside the other")
+        if self.same_machine and (_inside(look["path"], self.place.path) or _inside(self.place.path, look["path"])):
+            raise PartError(f"{look['path']} and {self.place.path} are one inside the other")
         problems = [*facts["problems"], *look["problems"]]
         if look["state"] == "taken" or look["state"] in ("arriving", "arrived") and not facts["moved"]:
             problems.append(f"something is at {self.target} or beside it already: nothing there is ever written over")
@@ -137,6 +247,8 @@ class _Move:
                     out.append(f"left behind, {what}: {', '.join(map(registry.clean, facts[key]))}")
             if facts["secrets"]:
                 out.append("the encrypted secrets store comes along as it is: `cl9 secret unlock` there")
+        if self.to:
+            out.append(f"the registry here will name it at {self.target}")
         if not self.same_machine:
             out.append("what is in the folder, such as git hooks, .envrc or the manifest's `screen.wrap`, runs as you at the target")
             if facts["schedules"]:
@@ -153,14 +265,16 @@ class _Move:
         if look["state"] in ("free", "copying"):
             self._carry(facts, look)
         self.source.call("release", path=self.place.path, uuid=facts["uuid"], target=self.target)
-        self._switch_target(facts["uuid"], look["path"], ran)
+        self._switch_target(facts, look["path"], ran)
+        _note(facts["uuid"], None)  # first: from here on the registry says where it is, also when the next answer is lost
         self.source.call("finish", path=self.place.path, target=self.target)
-        _note(facts["uuid"], None)
 
     def _carry(self, facts: dict, look: dict) -> None:
         """Copy, and verify: nothing is switched when anything differs."""
         path = look["path"]
-        listed = lambda: tree.differences(self.source.call("listing", path=self.place.path)["files"], self.dest.call("staged", path=path)["files"])
+        limit = ANSWER_LIMIT + facts["entries"] * 1024
+        listed = lambda: tree.differences(self.source.call("listing", path=self.place.path, limit=limit)["files"],
+                                          self.dest.call("staged", path=path, limit=limit)["files"])
         if look["state"] == "free" or listed():
             click.echo(f"copying to {self.target}")
             self._transfer(path, facts)
@@ -194,10 +308,13 @@ class _Move:
             if failed and not isinstance(failed[0], BrokenPipeError):  # else the target stopped reading: its own error says why
                 raise failed[0]
 
-    def _switch_target(self, uuid: str, path: str, ran: bool) -> None:
+    def _switch_target(self, facts: dict, path: str, ran: bool) -> None:
         """Register at the target, note it here, and only then start the agent."""
+        uuid = facts["uuid"]
         if warning := self.dest.call("register", path=path, uuid=uuid, target=self.target)["warning"]:
             click.echo(registry.clean(warning))
+        if self.to:  # the registry here names the new place; one of this machine's, the target has written itself
+            registry.apply([Place(uuid, facts["name"], path, replace(self.to, path=path))])
         if not os.path.exists(os.curdir):
             os.chdir(Path.home())  # the old folder is gone
         click.echo(f"the project is now at {self.target}")
@@ -220,9 +337,9 @@ class _Move:
     def _finish_rename(self) -> bool:
         record = Record.load(Path(self.path))
         assert record is not None
-        uuid = self.place.uuid or Project.load(Path(self.path)).spec.uuid
-        self._switch_target(uuid, self.path, record.ran)
-        _note(uuid, None)
+        spec = Project.load(Path(self.path)).spec
+        self._switch_target({"uuid": spec.uuid, "name": spec.name}, self.path, record.ran)
+        _note(spec.uuid, None)
         return True
 
 
