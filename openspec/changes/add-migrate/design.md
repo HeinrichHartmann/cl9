@@ -38,8 +38,8 @@ start, and a project that has moved away is not registered again.
 - Verified before the switch: number, titles, state, number of comments. The switch is the manifest.
 
 ## Location
-- Two ends, one interface: facts, pack, unpack, check, register, release, start. The local end calls functions; the remote end runs the hidden command `cl9 --local _end …` there
-  through the remotes module. Files go as a tar stream through the machine the command is typed on.
+- Two ends, one interface: facts, pack, unpack, check, register, release, start. The local end calls functions; the other end runs the hidden command `cl9 --local _end …` there
+  through `providers/ssh.py`. Files go as a tar stream through the machine the command is typed on.
 - Unpacked into a folder beside the target (`.NAME.cl9-moving`), verified against a list of checksums, then renamed.
 - The number of tasks is asked at the target before the switch: this also shows an incompatible tool.
 - A project with a user of its own is read as that user, arrives in the operator's `~/.cl9/moving/`, and gets its user there with `cl9 migrate isolation unix-user` over `ssh -t`.

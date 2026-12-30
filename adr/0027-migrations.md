@@ -3,7 +3,7 @@
 **Date**: 2026-12-30
 **Status**: Accepted: the idea, the form of the command, isolation and location as its first cases. Sections 5 and 6 are proposals. Being built: `openspec/changes/add-migrate`
 **Changes**: 0021 and 0022 (`unix-user` is set up by `cl9 migrate`, no longer by `doctor --fix --yes`), 0016 (`doctor` names a migration instead of repairing)
-**Builds on**: 0004 (tasks are lossless), 0015 (spec, state, status), 0024 (the conversation is replaceable), 0025 (remotes), 0026 (the uuid is the identity)
+**Builds on**: 0004 (tasks are lossless), 0015 (spec, state, status), 0024 (the conversation is replaceable), 0025 (the registry), 0026 (the uuid is the identity)
 **Related**: issues #68 (providers), #69 (location), #71 (recovery), #70 (the master's brief); bead cl9-45k
 
 ## Context
@@ -53,10 +53,10 @@ What `doctor --fix --yes` does today (0021 §3, 0022 §3): the user, the folder 
 The way back is `cl9 migrate isolation none --to PATH`. The user is not deleted.
 
 ### 4. `location`
-- **Target**: `ssh://REMOTE/PATH`, where REMOTE is a name from `remotes.toml` (0025), or a path on the machine the command is typed on. A project with a user of its own lives in that
-  user's home, so `ssh://REMOTE` is enough for it, and a path is refused.
+- **Target**: a location (0025): `ssh://SERVER/PATH`, or a path on the machine the command is typed on. A project with a user of its own lives in that
+  user's home, so `ssh://SERVER` is enough for it, and a path is refused.
 - **It runs where it is typed**, also with `-p`, unlike other commands (0025 §3). The server cannot reach the laptop, but the laptop reaches both: so it fetches as well as sends,
-  and between two remotes the files pass through it.
+  and between two other machines the files pass through it.
 
 | Comes along | Does not |
 |---|---|
@@ -104,7 +104,7 @@ A manifest in a public repository also shows names and the parent; whether it is
 - A new conversation knows only what the handover, the wiki and the tickets say.
 
 ## Steps
-1. Remotes (0025, step 1).
+1. The registry (0025, step 1).
 2. `migrate isolation`: mostly existing code, moved out of `doctor`.
 3. `migrate location`.
 4. `migrate tasks github`.

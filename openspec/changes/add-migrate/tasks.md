@@ -11,9 +11,9 @@
 - [ ] 3.2 `migrate_tasks.py`: plan, public repositories, verification, switch
 - [ ] 3.3 Tests with the fake `gh` and the fake `bd`
 
-## 4. Location (branch `feat/migrate-location`; needs 2 and `add-remotes`)
+## 4. Location (branch `feat/migrate-location`; needs 2 and `add-registry`)
 - [ ] 4.1 Both ends; pack, unpack, verify
-- [ ] 4.2 Local path; to, from and between remotes; a user of its own
+- [ ] 4.2 Local path; to, from and between other machines; a user of its own
 - [ ] 4.3 Tests with two CL9_HOMEs and a fake `ssh`
 
 ## 5. Roll out
