@@ -1,7 +1,7 @@
 # ADR 0027: `cl9 migrate`: changes that carry a project's data along
 
 **Date**: 2026-12-30
-**Status**: Accepted: the idea, the form of the command, isolation and location as its first cases. Sections 5 and 6 are proposals. Nothing built
+**Status**: Accepted: the idea, the form of the command, isolation and location as its first cases. Sections 5 and 6 are proposals. Being built: `openspec/changes/add-migrate`
 **Changes**: 0021 and 0022 (`unix-user` is set up by `cl9 migrate`, no longer by `doctor --fix --yes`), 0016 (`doctor` names a migration instead of repairing)
 **Builds on**: 0004 (tasks are lossless), 0015 (spec, state, status), 0024 (the conversation is replaceable), 0025 (remotes), 0026 (the uuid is the identity)
 **Related**: issues #68 (providers), #69 (location), #71 (recovery), #70 (the master's brief); bead cl9-45k
@@ -39,7 +39,7 @@ cl9 migrate tasks     github
    interrupted unless the owner says so.
 3. **Copy**, then **verify** against the source.
 4. **Switch**: the manifest or the index. This is one small step and comes last; before it, the project is what it was.
-5. **Start** the agent and point it to the handover.
+5. **Start** the agent. The handover is `.cl9/handover.md`, and the generated brief tells every agent to read it first, so nothing has to be typed into the new session.
 
 - **The source stays** until the owner deletes it. Only a rename on the same disk has no source left.
 - **It can be run again** after a failure and goes on where it was, without making anything twice.
@@ -107,8 +107,6 @@ A manifest in a public repository also shows names and the parent; whether it is
 2. `migrate isolation`: mostly existing code, moved out of `doctor`.
 3. `migrate location`.
 4. `migrate tasks github`.
-
-Depends on cl9-00t: a message right after the start can be lost today, and step 5 of section 2 sends one.
 
 ## Open
 - Giving up a migration that stopped halfway, before the switch: an option, or by hand.

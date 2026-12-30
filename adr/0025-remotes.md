@@ -1,7 +1,7 @@
 # ADR 0025: Remotes: projects on several machines, without a controller
 
 **Date**: 2026-12-30, rewritten the same day
-**Status**: Accepted; nothing built
+**Status**: Accepted; step 1 is being built: `openspec/changes/add-remotes`
 **Replaces**: the first version of this ADR, "one controller, and workers" (in git: `adr/0025-cluster.md`)
 **Changes**: 0005 (`cl9 list`, `-p` and `broadcast` reach projects on other machines), 0016 §4 ("cl9 does not start cl9" gets one exception)
 **Builds on**: 0026 (uuids and names), 0015 and 0016 (unknown is not missing), 0021 (the operator), 0024 (the agent is a conversation)

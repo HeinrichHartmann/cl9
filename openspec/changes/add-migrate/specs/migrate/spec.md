@@ -1,0 +1,68 @@
+## ADDED Requirements
+
+### Requirement: One command for changes that carry data
+`cl9 migrate WHAT TARGET` SHALL carry out the migrations cl9 knows, and refuse others with a list of those. `doctor` SHALL NOT carry out any of them, with no option; when the
+manifest asks for one, it SHALL name the command.
+
+#### Scenario: Unknown pair
+- **WHEN** `cl9 migrate tasks linear` runs
+- **THEN** it exits 1, lists the known migrations, and nothing has changed
+
+### Requirement: Nothing without a yes
+It SHALL print what comes along, what does not, and every command that needs root, and SHALL change nothing before the owner agreed on a terminal. When cl9 was started as root it
+SHALL NOT ask.
+
+#### Scenario: No terminal
+- **WHEN** it runs without a terminal and not as root
+- **THEN** it prints the plan, exits 1, and nothing has changed
+
+### Requirement: The agent hands over
+When the agent runs and a new conversation will begin, it SHALL be asked to write `.cl9/handover.md`, and be stopped only after it replied. A busy or blocked agent SHALL NOT be
+interrupted without `--force`; `--no-handover` SHALL skip the request. The generated brief SHALL tell agents to read that file first. The migration SHALL NOT run from inside the
+project's own agent.
+
+#### Scenario: No answer
+- **WHEN** the agent does not reply in time
+- **THEN** the migration ends with exit 1, the agent still runs, and nothing has moved
+
+### Requirement: An interrupted migration can go on
+While a migration is unfinished, the agent SHALL NOT start, `doctor` SHALL report it, and another migration SHALL be refused. The same command SHALL go on where it was and make
+nothing twice. The source SHALL stay, except for a rename on the same disk.
+
+#### Scenario: Interrupted between two tickets
+- **WHEN** moving tickets stops after 3 of 5 and the command runs again
+- **THEN** there are 5 issues, and the manifest names the new provider
+
+### Requirement: Isolation
+`cl9 migrate isolation unix-user` SHALL set up the project's user as the isolation specification says. `cl9 migrate isolation none --to PATH` SHALL move the project back to the
+operator, into PATH, and keep the user's account.
+
+#### Scenario: There and back
+- **WHEN** a project gets a user of its own and goes back
+- **THEN** its files belong to the operator at PATH, the index names PATH, and the uuid is the same
+
+### Requirement: Tasks to GitHub
+`cl9 migrate tasks github` SHALL create an issue for every task, closed ones too, with title, text, comments, labels, priority, state and dependencies. It SHALL verify them before
+it changes the manifest, and leave the old store. What cannot be represented SHALL be in the plan. For a public repository it SHALL say how many tickets become public and refuse
+without `--public`.
+
+#### Scenario: Public repository
+- **WHEN** the repository is public and `--public` is missing
+- **THEN** no issue is created
+
+### Requirement: Location
+`cl9 migrate location TARGET` SHALL move the project to a path on this machine, or with `ssh://REMOTE[/PATH]` to a remote, and with `-p` fetch it from one. It SHALL carry
+uncommitted work, local tickets and the agent's memory, keep uuid and name, verify the copy by checksums, and say what does not come along. It SHALL refuse a target that lacks what
+the project needs or its isolation, or where something is already.
+
+#### Scenario: To a remote
+- **WHEN** a project moves to a remote
+- **THEN** the remote's `cl9 list` has it with the same uuid, the local index does not, and `cl9 doctor --fix` in the old folder does not register it again
+
+#### Scenario: Never two agents
+- **WHEN** the connection breaks at any moment
+- **THEN** the agent can start on at most one of the two machines
+
+#### Scenario: Damaged copy
+- **WHEN** a file at the target differs from the source
+- **THEN** nothing is switched, and the project stays registered at the source
