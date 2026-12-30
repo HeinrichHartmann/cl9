@@ -18,7 +18,8 @@ from machines import Machine, calls, forget_calls, uuid
 from test_start import wait_for
 
 from cl9 import ui
-from cl9.ui import live, remote, watch
+from cl9.project import Project
+from cl9.ui import remote, watch
 
 PNG = b"\x89PNG\r\n\x1a\n-not-really"
 HOSTILE = ["$(touch PWNED)", "`touch PWNED`", "; touch PWNED #", "--help", "-oProxyCommand=touch PWNED", "a' b\" c", "../../.cl9/index.toml",
@@ -359,7 +360,7 @@ def test_only_known_messages_and_fields_are_taken(env, server, known, web):
 ], ids=["an image", "a page", "a type of its own", "garbage", "too large"])
 def test_a_wrong_image(env, server, known, web, monkeypatch, data, status):
     monkeypatch.setattr(remote, "IMAGE_LIMIT", 1000)
-    # the first request gets number 1; the answer waits in the pipe until it is asked for
+    # the fake answers no request: the answer to the first one, number 1, is put in as if it had been read
     server.mode("watch", EMPTY.decode())
     w = web()
     w.get(f"/api/p/{known}/wiki")
@@ -429,7 +430,7 @@ def test_watch_ends_when_nothing_arrives(env):
     (stdin, keep), (out, into) = os.pipe(), os.pipe()
     threading.Thread(target=lambda: all(iter(lambda: os.read(out, 4096), b"")), daemon=True).start()
     began = time.monotonic()
-    watch.watch(live.Project.load(p.resolve()), uuid(p), stdin, into, silence=1.0)
+    watch.watch(Project.load(p.resolve()), uuid(p), stdin, into, silence=1.0)
     assert 1.0 <= time.monotonic() - began < 10
     for fd in (keep, into):
         os.close(fd)
