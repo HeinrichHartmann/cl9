@@ -169,3 +169,27 @@ class Envdir(Secrets):
             said = r.stderr.strip().splitlines()
             raise PartError(said[-1].removeprefix("cl9: ") if said else f"exit {r.returncode}")
         return r.stdout
+
+
+class Given(Secrets):
+    """What `cl9 backup restore --from` has instead: there is no project, and cl9's own `BACKUP_…` variables are the secrets."""
+
+    def diff(self) -> list[Difference]:
+        return []
+
+    def fix(self) -> None: ...
+
+    def help(self) -> str:
+        return ""
+
+    def names(self) -> list[str]:
+        return [n for n in os.environ if n.startswith("BACKUP_")]
+
+    def argv(self, command: Sequence[str]) -> list[str]:
+        return [*command]  # they are there already
+
+    def get(self, name: str) -> int:
+        raise PartError("there is no project whose secrets these would be")
+
+    def set(self, name: str, value: str) -> None:
+        raise PartError("there is no project whose secrets these would be")

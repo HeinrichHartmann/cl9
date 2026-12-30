@@ -77,7 +77,7 @@ class Part(ABC):
     def help(self) -> str:
         """How agents work with it, for the generated .cl9/AGENTS.md; empty when there is nothing to say."""
 
-    # Four more that most parts have nothing to say to.
+    # Five more that most parts have nothing to say to.
 
     def needs(self) -> list[str]:
         """Programs that have to be on the PATH of the project's environment. Where they come from is the environment's business."""
@@ -95,6 +95,11 @@ class Part(ABC):
     def home(self, home: Home) -> list[Missing]:
         """What is still missing in the home of the project's own user for this part to work there."""
         return []
+
+    def export(self) -> dict[str, str]:
+        """For a backup: what this part keeps in a form that a copy of its files, taken while they are written, may damage, written
+        out whole: file name -> text. PartError when it cannot."""
+        return {}
 
 
 # ---- where the project is and runs --------------------------------------------------------------
@@ -203,6 +208,45 @@ class Secrets(Part):
     @abstractmethod
     def set(self, name: str, value: str) -> None:
         """Store one. `value` may hold any bytes, as `os.fsdecode` gives them."""
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """One backup."""
+    id: str
+    time: str
+    size: int  # bytes of what it holds
+    whole: bool = True  # False: not all could be read when it was made
+
+
+class Backup(Part):
+    """Keeps copies of the project elsewhere (ADR 0028). cl9 decides what goes in, the provider how it is stored."""
+
+    @abstractmethod
+    def create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> Snapshot:
+        """Back up the project's folder now, without what matches `exclude` (patterns relative to the folder). `paths`: what comes
+        along in `.cl9/backup/`, by its name there: a folder outside of the project's, or the text of a file. Before the first backup
+        `agree(size)` is called, which raises unless the owner wants it. PartError when it cannot, and names all that is missing."""
+
+    @abstractmethod
+    def list(self) -> Sequence[Snapshot]:
+        """The oldest first; empty before the first backup."""
+
+    @abstractmethod
+    def restore(self, id: str, target: Path) -> None:
+        """Unpack one, or `latest`, into a new or empty folder; its `.cl9/backup/` becomes `.cl9/restored/`."""
+
+    @abstractmethod
+    def check(self) -> None:
+        """Is what is kept intact and readable, with a sample of the data? Prints what it finds; PartError when not."""
+
+    @abstractmethod
+    def drop(self, id: str) -> None:
+        """Delete the snapshot with this whole id, and what only it needed."""
+
+    @abstractmethod
+    def run(self, args: Sequence[str]) -> int:
+        """The tool itself, with these arguments, set up for this project's backups, in the user's terminal; its exit code."""
 
 
 class ScreenError(PartError):

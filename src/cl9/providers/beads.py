@@ -58,6 +58,19 @@ class Beads(Listed):
         e = self.project.environment
         return capture(argv if self.project.isolation.trusts_env() else e.argv(argv), cwd=self.project.path, env={**e.vars(), "NO_COLOR": "1"}, **more)
 
+    def export(self) -> dict[str, str]:
+        """A copy of the database's files taken during a write may not open any more (ADR 0028)."""
+        if not self._exists() or self._without_database():
+            return {}
+        with _lock:
+            try:
+                r = self._call([env.bd(), "export", "--all", "--include-memories"], timeout=600)
+            except (FileNotFoundError, Timeout):
+                raise PartError("cannot export the tickets: `bd export` did not run") from None
+        if r.returncode != 0:
+            raise PartError(f"cannot export the tickets: {(r.stderr or r.stdout).strip().split(chr(10))[0] or 'bd export failed'}")
+        return {"tickets.jsonl": r.stdout}
+
     def diff(self) -> list[Difference]:
         out = []
         if not self._exists():

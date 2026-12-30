@@ -19,6 +19,7 @@ from . import migrations, projects, section, textfile
 from .manifest import LOCAL_DIR, MANIFEST, STANDARD, Manifest
 from .parts import (
     Agent,
+    Backup,
     Credential,
     Difference,
     Environment,
@@ -35,7 +36,7 @@ from .providers import disk
 from .providers.beads import Beads
 from .providers.claude import ClaudeCode
 from .providers.direnv import Direnv
-from .providers.envdir import Envdir
+from .providers.envdir import Envdir, Given
 from .providers.git import Fs, Git
 from .providers.github import GitHub
 from .providers.github_issues import GitHubIssues
@@ -43,6 +44,7 @@ from .providers.herdr import Herdr
 from .providers.linear import Linear
 from .providers.mise import Mise
 from .providers.none import (
+    NoBackup,
     NoIsolation,
     NoScreen,
     NoSecrets,
@@ -52,6 +54,7 @@ from .providers.none import (
 )
 from .providers.nono import Nono
 from .providers.opencode import OpenCode
+from .providers.restic import Restic
 from .providers.slides import SlidesFolder
 from .providers.tmux import Tmux
 from .providers.todoist import Todoist
@@ -67,6 +70,7 @@ ISOLATION: dict[str, type[Isolation]] = {"none": NoIsolation, "nono": Nono, "uni
 STORAGE: dict[str, type[Storage]] = {"github": GitHub, "git": Git, "none": Fs}
 TASKS: dict[str, type[Tasks]] = {"github": GitHubIssues, "beads": Beads, "todoist": Todoist, "linear": Linear, "none": NoTasks}
 SECRETS: dict[str, type[Secrets]] = {"envdir": Envdir, "none": NoSecrets}
+BACKUP: dict[str, type[Backup]] = {"restic": Restic, "none": NoBackup}
 SCREENS: dict[str, type[Screen]] = {"herdr": Herdr, "tmux": Tmux, "none": NoScreen}
 AGENTS: dict[str, type[Agent]] = {"claude": ClaudeCode, "opencode": OpenCode}
 IGNORED = (".cl9/", ".claude/settings.local.json")  # all cl9 state, and the machine-local hook registration
@@ -93,15 +97,23 @@ class Project:
         self.tasks: Tasks = TASKS.get(str(spec.tasks_provider), NoTasks)(self)
         self.presentations: Presentations = SlidesFolder(self)
         self.screen: Screen = SCREENS.get(str(spec.screen_manager), NoScreen)(self)
+        self.backup: Backup = BACKUP.get(spec.backup, NoBackup)(self)
         self.agent: Agent = AGENTS.get(spec.agent.provider, UnknownAgent)(self)
         # by name, in the order they are compared and fixed: nothing is written before the isolation agrees, the others need the repository, the agent its screen
         self.parts: dict[str, Part] = {"isolation": self.isolation, "storage": self.storage, "environment": self.environment, "secrets": self.secrets, "wiki": self.wiki, "tasks": self.tasks,
-                                       "presentations": self.presentations, "screen": self.screen, "agent": self.agent}
+                                       "presentations": self.presentations, "screen": self.screen, "agent": self.agent, "backup": self.backup}
 
     @classmethod
     def load(cls, path: Path) -> Project:
         """Raises ManifestError."""
         return cls(path, Manifest.load(path))
+
+    @classmethod
+    def of_backup(cls, folder: Path, location: str, uuid: str) -> Project:
+        """For `restore --from`: of the project there is only its repository. `folder`: an empty one, to run in."""
+        project = cls(folder, Manifest(name=uuid, type="project", uuid=uuid, secrets="none", backup="restic", backup_location=location))
+        project.secrets = project.parts["secrets"] = Given(project)
+        return project
 
     def save(self) -> None:
         self._backup()
