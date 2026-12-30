@@ -71,8 +71,11 @@ The way back is `cl9 migrate isolation none --to PATH`. The user is not deleted.
 - **It can be given up** with `cl9 migrate location --give-up`, as long as the source has not been switched over. The unfinished copy stays, and cl9 says where it is.
 - **The target does only what the plan said**: the plan shows the isolation and the commands from the manifest that will run there. What is in the folder runs as the user once it is
   set up, so moving a project from a machine means trusting that machine.
-- **Never two.** Before copying, the source is marked as moving, and its agent does not start. At the switch it leaves the index and the mark says where the project went; then the target
-  registers it, and only then its agent starts. `doctor` respects the mark: today it would register the old folder again.
+- **It has to finish.** A broken connection is tried again, and what changed during the copy is copied again. If the move cannot finish all the same, both ends stay marked as
+  unfinished: `cl9 list` and `cl9 doctor` show it with the command that resumes it, and the agent does not start in a marked folder.
+- **Two agents are made unlikely, not impossible.** The source is marked before the copy; at the switch it leaves the index and its mark says where the project went; then the target
+  registers it, and only then its agent starts. No order of steps on two machines can promise more. If a uuid is in two places in the end, `cl9 list` reports the conflict.
+  `doctor` does not register a marked folder again.
 - A schedule that names the project by uuid does not come along (0025 §5). The plan says so.
 
 ### 5. `tasks`
