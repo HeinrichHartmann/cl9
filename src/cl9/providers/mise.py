@@ -13,7 +13,7 @@ from .account import other as owned
 from .process import attach, capture, found
 from .supplied import Supplied
 
-TOOLS = {"cl9": "pipx:HeinrichHartmann/cl9", "bd": "github:gastownhall/beads", "gh": "gh", "opencode": "opencode", "gopass": "gopass"}
+TOOLS = {"cl9": "pipx:HeinrichHartmann/cl9", "bd": "github:gastownhall/beads", "gh": "gh", "opencode": "opencode"}
 # mise does not take a version younger than a day when asked for the latest: cl9 is asked for as the operator has it
 VERSION = {"cl9": f"v{__version__}"}
 CONFIG = ".config/mise/conf.d/cl9.toml"  # in the home of a project user
@@ -55,7 +55,6 @@ class Mise(Supplied):
 
     def ready(self) -> None:
         self._install()
-        self.project.secrets.ready()
 
     def _install(self) -> None:
         """Install what is declared and missing, then look for each program."""
@@ -84,7 +83,7 @@ class Mise(Supplied):
         return [env.mise(), "exec", "--", *command]
 
     def run(self, command: Sequence[str]) -> int:
-        self._install()  # also with locked secrets: `gopass insert` works then
+        self._install()
         return attach(self.project.isolation.argv(self.supply(command)), self.project.path, os.environ)
 
     @staticmethod

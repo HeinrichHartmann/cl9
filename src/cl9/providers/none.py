@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..parts import (
     AGREED,
+    NO_SECRETS,
     Agent,
     Comment,
     Difference,
@@ -116,6 +117,8 @@ class UnknownIsolation(NoIsolation):
 
 
 class NoSecrets(Secrets):
+    """Also for a provider this cl9 does not have: nothing is read, set or touched."""
+
     def diff(self) -> list[Difference]:
         return []
 
@@ -127,15 +130,14 @@ class NoSecrets(Secrets):
     def names(self) -> list[str] | None:
         return None
 
-    def argv(self, command: Sequence[str], variables: Mapping[str, str]) -> list[str]:
+    def argv(self, command: Sequence[str]) -> list[str]:
         return [*command]
 
-    def ready(self) -> None: ...
+    def get(self, name: str) -> int:
+        raise PartError(NO_SECRETS)
 
-    def unlock(self, passphrase: str) -> None:
-        raise PartError("no secrets provider: set [secrets] provider = \"gopass\" in .cl9/project.toml")
-
-    def lock(self) -> None: ...
+    def set(self, name: str, value: str) -> None:
+        raise PartError(NO_SECRETS)
 
 
 class NoScreen(Screen):

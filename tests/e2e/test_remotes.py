@@ -147,7 +147,7 @@ def test_p_takes_no_other_project_instead(sandbox):
     (["list"], "commands about one project"), (["ui"], "commands about one project"), (["skill", "status"], "commands about one project"),
     (["broadcast", "info"], "commands about one project"), (["global", "doctor"], "commands about one project"),
     (["init", "-t", "research"], "commands about one project"), (["doctor", "."], "no PATH"),
-    (["doctor", "--fix", "--", "/"], "no PATH"), (["secret", "unlock", "--all"], "no --all")])
+    (["doctor", "--fix", "--", "/"], "no PATH")])
 def test_refused_with_p(sandbox, args, why):
     sandbox.project("venus")
     r = sandbox.cl9("-p", "venus", *args, check=False)

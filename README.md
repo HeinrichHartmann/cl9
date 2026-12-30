@@ -156,13 +156,24 @@ The conversation does not move along; a new one begins.
 
 ### Secrets
 
-With `provider = "gopass"` under `[secrets]`, a project has an encrypted store of its own ([`adr/0023-secrets-in-gopass.md`](adr/0023-secrets-in-gopass.md)).
+With `provider = "envdir"` under `[secrets]`, the default for new projects, there is one file for each secret, `secrets/NAME` in the project's
+folder: the file's name is the variable, its content the value
+([`adr/0029-trusted-disk-and-secret-files.md`](adr/0029-trusted-disk-and-secret-files.md)). `cl9 agent start` and `cl9 run` set them all for
+what they start; one line end at the end of a file is left out. A file whose name cannot be a variable, such as `server.pem`, is not set, and
+hidden files are no secrets. `cl9 init` and `cl9 doctor --fix` make the folder, with a `.gitignore` of its own, so that git takes nothing of it.
+A folder `secrets` that has files and not that `.gitignore` is left alone, and `cl9 doctor` says so. With `provider = "none"`, which a manifest
+without `[secrets]` means, cl9 does none of this.
 
 ```bash
-cl9 secret unlock [--all]                       # makes the store the first time; again after every reboot
-cl9 doctor                                      # says which secrets are missing and where to get them
-cl9 run -- gopass insert -f github/token        # stores one; the next `cl9 agent start` sets GH_TOKEN for the agent
+cl9 doctor                                      # says which credentials are missing and where to get them
+cl9 secrets set GH_TOKEN                         # asks for the value without showing it, or reads stdin
+cl9 secrets list
+cl9 secrets get GH_TOKEN                         # prints it
 ```
+
+The files are not encrypted: cl9 relies on the machine's disk for that. They belong to the user the project runs as, for that user only
+(`cl9 doctor --fix` corrects it), and an agent can read all secrets of its project. Writing a file yourself is as good as `secrets set`.
+With `-p` the commands also work for a project on another machine; the value goes there on stdin.
 
 ### Scheduled prompts
 
@@ -228,8 +239,8 @@ cl9 -p math migrate location ssh://box/~/Projects/math    # between two others; 
 It runs where you type it, also with `-p`, and shows a plan before it asks
 ([`adr/0027-migrations.md`](adr/0027-migrations.md) §4).
 
-- **Comes along**: the folder with uncommitted work, local tickets and the encrypted secrets store, what the agent noted for itself about the project, uuid and name.
-- **Does not**: logins, keys, passphrases, the conversation (the agent writes `.cl9/handover.md` first), `node_modules`, `.venv`, `__pycache__`, and links that
+- **Comes along**: the folder with uncommitted work, local tickets and `secrets/`, what the agent noted for itself about the project, uuid and name.
+- **Does not**: logins and keys outside the folder, the conversation (the agent writes `.cl9/handover.md` first), `node_modules`, `.venv`, `__pycache__`, and links that
   lead out of the folder. A `cron.toml` that names the project by uuid does not reach it on another machine.
 - **The target is checked first**: programs the project's parts need, a `bd` that is not older, its isolation, and that nothing is there. Nothing is ever written over.
 - **The copy is verified by checksums** before anything is switched.

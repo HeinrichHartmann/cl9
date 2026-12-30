@@ -182,27 +182,27 @@ class Environment(Part):
         lacks what the parts need."""
 
 
+NO_SECRETS = 'this project keeps no secrets: set [secrets] provider = "envdir" in .cl9/project.toml, then `cl9 doctor --fix`'
+
+
 class Secrets(Part):
-    """Keeps the project's secrets. It does not know what they are for."""
+    """Keeps the project's secrets, each under a name. It does not know what they are for."""
 
     @abstractmethod
     def names(self) -> list[str] | None:
-        """The entries there are; readable while locked. None: the project keeps no secrets."""
+        """The names there are; None: the project keeps no secrets. PartError when it cannot look."""
 
     @abstractmethod
-    def argv(self, command: Sequence[str], variables: Mapping[str, str]) -> list[str]:
-        """A command line that runs `command` with these entries in these variables, as far as they are there."""
+    def argv(self, command: Sequence[str]) -> list[str]:
+        """A command line that runs `command` with the secrets as variables, those whose name can be one. It reads them when it runs."""
 
     @abstractmethod
-    def ready(self) -> None:
-        """PartError when the store cannot be read now, e.g. because it is locked."""
+    def get(self, name: str) -> int:
+        """Print one, byte for byte; the exit code."""
 
     @abstractmethod
-    def unlock(self, passphrase: str) -> None:
-        """Until the next reboot or `lock`. Makes the store when there is none."""
-
-    @abstractmethod
-    def lock(self) -> None: ...
+    def set(self, name: str, value: str) -> None:
+        """Store one. `value` may hold any bytes, as `os.fsdecode` gives them."""
 
 
 class ScreenError(PartError):

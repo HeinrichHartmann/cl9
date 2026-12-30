@@ -165,14 +165,14 @@ def test_a_folder_that_cannot_be_read_is_not_gone(sandbox, server):
     assert [p["path"] for p in index(sandbox.cl9_home)["project"]] == [str(mars)] and not entries(sandbox)
 
 
-def test_a_passphrase_is_never_typed_visibly(sandbox, server):
+def test_a_secret_is_never_typed_visibly(sandbox, server):
     """With a terminal to type in and the output in a pipe, the other machine has no terminal to switch the echo off."""
     venus = server.project("venus")
     imports(sandbox, f"ssh://server{venus}")
     forget_calls(sandbox)
     ours, theirs = os.openpty()
     try:
-        r = subprocess.run([sandbox.env["CL9_BIN"], "-p", "venus", "secret", "unlock"], env=sandbox.env, stdin=theirs, capture_output=True, text=True,
+        r = subprocess.run([sandbox.env["CL9_BIN"], "-p", "venus", "secrets", "set", "TOKEN"], env=sandbox.env, stdin=theirs, capture_output=True, text=True,
                            check=False)
     finally:
         os.close(ours)

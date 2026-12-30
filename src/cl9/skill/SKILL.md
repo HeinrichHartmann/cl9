@@ -25,6 +25,7 @@ The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than re
   (`type`, `id`, `title`, `updated`, `sources`), see `wiki/schemas/page.schema.json`. Commit wiki changes.
 - Website: with `pages = true` under `[storage]`, `site/` is published to GitHub Pages as committed (public, also for a private repo). Build locally, commit the result; `.github/workflows/cl9-pages.yml` belongs to cl9 (`cl9 doctor --fix`).
 - Scratch: `.cl9/local/` (gitignored, disposable).
+- Secrets: `secrets/NAME` (git ignores the folder), never anywhere else.
 - The brief (`AGENTS.md`) stays short: Purpose, Reports to, Where things live, How to work here, Rules.
 
 ## Turf: other projects
@@ -46,6 +47,7 @@ beginning of its uuid; it must fit exactly one, else cl9 lists what fits and doe
 - `cl9 migrate tasks github [--public]`: carry all tickets from beads to GitHub issues; the old ones stay. In a public repository everybody can read them: only with the owner's go.
 - `cl9 info [--json]`: this project (uuid, name, type, labels, standard, path, master state (`master idle|working|blocked|stopped|-`, from `.cl9/master.pid` written by the status hook); `--json` adds `master` {session, state, since, pid, terminal} and `screen`: manager, space, editor, wrap and the master's `launch` argv). `[screen]` in the manifest replaces spaces.toml.
 - `cl9 run -- CMD`: run CMD in this project's folder and environment.
+- `cl9 secrets list | get NAME | set NAME`: this project's secrets, one file each in `secrets/` (with `[secrets] provider = "envdir"`), the name is the variable; `agent start` and `run` set them. `set` reads stdin or asks. `get` prints the value: never put one into a file, a message or a command line.
 - `cl9 activate` / `cl9 deactivate`: set this project's label `status` to `active` / `inactive` (other labels and manifest content stay).
 - `cl9 agent start | stop | restart [--force] [--outdated]`: start or end this project's agent; the conversation goes on. `start` takes the environment and isolation the project declares, or fails; it changes nothing, that is `cl9 doctor --fix`. `stop` and `restart` refuse while it is working. `cl9 list` marks a session as outdated when it would be started differently now. Only for the owner or the agent that looks after the machine: never end your own session.
 - `cl9 send [--force] "TEXT"`: type TEXT into this project's master session with `(reply with `cl9 msg reply <id>`)` appended; refused while the master is working or blocked (`--force` overrides); needs the owner's go. When you are asked to reply to such a message, run `cl9 msg reply <id> [--status done|partial|declined]` with the answer on stdin (or `-f FILE`). `cl9 msg ls` / `cl9 msg show <id>` (`--json`) read what was sent and answered; `cl9 broadcast --yes send "TEXT"` fans out under one shared id, `cl9 broadcast msg show <id>` collects.
