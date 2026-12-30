@@ -32,6 +32,11 @@ def named(name: str) -> pwd.struct_passwd | None:
         return None
 
 
+def marked(mark: str) -> pwd.struct_passwd | None:
+    """The cl9 account with this comment, whatever it is called."""
+    return next((who for who in pwd.getpwall() if is_ours(who) and full_name(who) == mark), None)
+
+
 def owner(folder: Path) -> pwd.struct_passwd | None:
     """The cl9 account the folder belongs to, if it belongs to one."""
     try:

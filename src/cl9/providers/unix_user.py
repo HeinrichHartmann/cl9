@@ -35,7 +35,13 @@ class UnixUser(Isolation):
 
     @property
     def _user(self) -> str:
-        return "cl9-" + re.sub(r"[^a-z0-9]+", "-", self.project.spec.name.lower()).strip("-")
+        """The account that has the project's uuid. Only a new one is called after the project: names change, and two projects may
+        share one (ADR 0026). When the name is taken, the uuid's beginning is added."""
+        if who := account.marked(self._mark):
+            return who.pw_name
+        slug = lambda text: re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+        user = f"cl9-{slug(self.project.spec.name)}"
+        return f"{user[:27]}-{slug(self.project.spec.uuid[:4])}" if account.named(user) else user
 
     @property
     def _home(self) -> Path:
@@ -137,10 +143,10 @@ class UnixUser(Isolation):
             return f"no user name can be made of the project's name ({self._user!r}: 5 to 32 characters)"
         who = account.named(self._user)
         if who and account.full_name(who) != self._mark:
-            return f"the user {self._user} exists and is not this project's; rename the project or remove that user"
+            return f"the user {self._user} exists and is not this project's; remove that user, or change the project's name until this one has its own"
         there = account.owner(self.project.path)
         if there and there.pw_name != self._user:
-            return f"the project belongs to {there.pw_name}, but its name asks for {self._user}: change `name` back in {MANIFEST}"
+            return f"the project belongs to {there.pw_name}, which was made for another uuid: change `uuid` back in {MANIFEST}"
         return ""
 
     def _todo(self) -> list[list[str]]:

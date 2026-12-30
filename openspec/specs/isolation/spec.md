@@ -32,13 +32,22 @@ cl9 was started as root it SHALL NOT ask. `--fix` without `--yes` SHALL run none
 - **THEN** it does not ask, and the index still belongs to the user who called sudo
 
 ### Requirement: A Unix user per project
-The setup SHALL create the user `cl9-<name>` with the project's uuid in its comment, move the project to
-`/home/cl9-<name>/<folder>`, give it to that user, keep it open to the operator and closed to others, and update the index. It
+The setup SHALL create the user `cl9-<name>`, or `cl9-<name>-<first 4 characters of the uuid>` when that name is taken, with the
+project's uuid in its comment. cl9 SHALL find the user by that uuid, never by the project's name. The setup SHALL move the project to
+`/home/<user>/<folder>`, give it to that user, keep it open to the operator and closed to others, and update the index. It
 SHALL refuse an account or a folder that is not this project's, a running agent, and folders that cannot be moved safely.
 
 #### Scenario: Two projects
 - **WHEN** two projects are set up
 - **THEN** neither user can read the other's project, and the operator can read and write both
+
+#### Scenario: The same name
+- **WHEN** two projects with the same name are set up
+- **THEN** each gets a user of its own
+
+#### Scenario: Another name
+- **WHEN** the name of a project that was set up changes in its manifest
+- **THEN** it goes on with the same user in the same place, and there is nothing to approve
 
 #### Scenario: Again
 - **WHEN** it runs a second time

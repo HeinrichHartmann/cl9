@@ -92,9 +92,21 @@ def test_a_project_that_must_not_move(linux, monkeypatch):
 
 
 def test_an_account_of_somebody_else_is_never_taken(linux, monkeypatch):
-    monkeypatch.setattr(account, "named", lambda n: entry(gecos="cl9 another"))
+    """The name is taken: by another project of the same name, or by whoever. This one gets a user of its own."""
+    taken = {"cl9-my-app": entry(gecos="cl9 another")}
+    monkeypatch.setattr(account, "named", taken.get)
+    shown = Project.load(linux).isolation.pending()
+    assert any(s.endswith(f"--comment 'cl9 {UUID}' cl9-my-app-1111") for s in shown) and not any(s.endswith("cl9-my-app") for s in shown)
+    taken["cl9-my-app-1111"] = entry("cl9-my-app-1111", gecos="cl9 another")
     with pytest.raises(PartError, match="is not this project's"):
         Project.load(linux).isolation.pending()
+
+
+def test_a_long_name_that_is_taken_still_fits(linux, monkeypatch):
+    m = spec()
+    m.name = "a" * 28
+    monkeypatch.setattr(account, "named", lambda n: entry(n, gecos="cl9 another") if n == f"cl9-{m.name}" else None)
+    assert Project(linux, m).isolation._user == f"cl9-{'a' * 23}-1111"
 
 
 def test_settled_project(linux, monkeypatch):
@@ -102,6 +114,7 @@ def test_settled_project(linux, monkeypatch):
     home.mkdir(parents=True)
     new = linux.rename(home / "My App")
     monkeypatch.setattr(account, "owner", lambda f: entry())
+    monkeypatch.setattr(account.pwd, "getpwall", lambda: [entry("cl9-other", 4243, "cl9 other"), entry("me", 1000, f"cl9 {UUID}"), entry()])
     monkeypatch.setattr(unix_user, "capture", lambda *a, **k: process.subprocess.CompletedProcess(a, 0, "", ""))  # sudo lets us
     p = Project.load(new)
     line = p.agent.command()
@@ -109,8 +122,13 @@ def test_settled_project(linux, monkeypatch):
     assert line[-8:] == [str(new), "mise", "exec", "--", "claude", "--resume", "S", "--dangerously-skip-permissions"]
     monkeypatch.setattr(unix_user.UnixUser, "_missing", lambda self: [])
     assert p.isolation.pending() == [] and p.isolation.apply() == new
-    # the manifest is the agent's to edit: neither no isolation nor another name gets it out
-    for change, why in (({"isolation": "none"}, "belongs to the user"), ({"name": "other"}, "not isolated yet"), ({"uuid": "x"}, "not isolated yet")):
+    # the project may get another name; its user keeps the old one
+    m = spec()
+    m.name = "Another"
+    renamed = Project(new, m)
+    assert renamed.agent.command()[:-1] == line[:-1] and renamed.isolation.pending() == [] and renamed.isolation.diff() == []
+    # the manifest is the agent's to edit: neither no isolation nor the uuid of another project gets it out
+    for change, why in (({"isolation": "none"}, "belongs to the user"), ({"uuid": "x"}, "not isolated yet"), ({"uuid": "other"}, "not isolated yet")):
         m = spec()
         for k, v in change.items():
             setattr(m, k, v)

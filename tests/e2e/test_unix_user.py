@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,7 @@ def make(sandbox):
         f.write_text(text + '\n[labels]\nstatus = "active"\n')
         return p
 
+    one.users = users
     yield one
     for u in users:
         sudo("pkill", "-9", "-u", u, check=False)
@@ -150,6 +152,28 @@ def test_from_a_folder_to_a_running_agent_of_its_own_user(sandbox, tmux, make):
     who = Path("/tmp/cl9test-who")
     assert not who.exists() or who.read_text().strip() == "cl9-cl9test-one"
     sudo("rm", "-f", who)
+
+
+def test_names_are_not_identities(sandbox, tmux, make):
+    """Two projects of the same name get a user each, and a new name changes nothing (ADR 0026)."""
+    one, two = make("cl9test-same"), make("cl9test-twin")
+    f = two / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('"cl9test-twin"', '"cl9test-same"', 1))
+    uuid = tomllib.loads(f.read_text())["uuid"]
+    user = f"cl9-cl9test-same-{uuid[:4]}"
+    make.users.append(user)
+    for p in (one, two):
+        r = by_sudo(sandbox, p)
+        assert not p.exists(), r.stdout + r.stderr
+    first, second = Path("/home/cl9-cl9test-same/cl9test-same"), Path(f"/home/{user}/cl9test-twin")
+    assert first.owner() == "cl9-cl9test-same" and second.owner() == user
+    assert as_user(user, f"ls {first}").returncode != 0
+
+    f = first / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('"cl9test-same"', '"cl9test-renamed"', 1))
+    r = by_sudo(sandbox, first)
+    assert "needs your OK" not in r.stdout and "useradd" not in r.stdout and first.is_dir(), r.stdout + r.stderr
+    assert sandbox.cl9("run", "--", "id", "-un", cwd=first).stdout.strip() == "cl9-cl9test-same"
 
 
 def test_an_operator_who_may_not_use_sudo_without_a_password(make, tmp_path):
