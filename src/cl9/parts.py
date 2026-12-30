@@ -126,9 +126,18 @@ class Isolation(Part):
         done at all."""
 
     @abstractmethod
+    def moves(self) -> bool:
+        """Is what is pending a move of the project, or the making of its user? Then it is `cl9 migrate`'s to do, not `doctor`'s."""
+
+    @abstractmethod
+    def leave(self, to: Path) -> list[str]:
+        """Like `pending`, for the way back: the project is the operator's again, in `to`. Empty when there is nothing of this
+        provider's to leave."""
+
+    @abstractmethod
     def apply(self) -> Path:
-        """The owner has agreed: do exactly what `pending` last returned. Returns the project's folder, which may be another
-        one now. PartError when it fails."""
+        """The owner has agreed: do exactly what `pending` or `leave` last returned. Returns the project's folder, which may be
+        another one now. PartError when it fails."""
 
     @abstractmethod
     def trusts_env(self) -> bool:

@@ -37,6 +37,7 @@ cl9 msg ls|show <id> [--json]                                  # messages sent t
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
 cl9 broadcast [-p PROJECTS] [-l key=value] [--yes] [--keep-going] [--json] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
+cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every indexed project, project selector on the logo
 cl9 global doctor [--fix --yes]                                 # index health; --fix --yes removes stale entries (index backed up)
@@ -127,10 +128,18 @@ cl9 agent reset                # forget the conversation; the next start begins 
 `/home/cl9-NAME/FOLDER`. That user stays the same when you rename the project. The host needs `sudo`, `acl`, git, Claude Code for all users, and [mise](https://mise.jdx.dev).
 
 ```bash
-cl9 doctor --fix --yes          # shows the commands that need root, asks, moves the project, sets it up
-sudo "$(command -v cl9)" doctor --fix --yes     # the same without asking
+cl9 migrate isolation unix-user          # shows the commands that need root, asks, moves the project, sets it up
+sudo "$(command -v cl9)" migrate isolation unix-user     # the same without asking
 cd /home/cl9-NAME/FOLDER && cl9 activate && cl9 agent start
 ```
+
+A running agent first writes down what is in work, is stopped, and is started again in the new place
+([`adr/0027-migrations.md`](adr/0027-migrations.md)). After a failure the same command goes on. `cl9 doctor --fix --yes` moves nothing;
+for a project that is set up it repairs what the user's home lacks and the sudo rule.
+
+**The way back**, `cl9 migrate isolation none --to PATH`, moves the folder to PATH, which must not exist or be empty, and makes it
+yours again. The Linux user stays, with its home. From then on what the agent wrote into the folder, such as git hooks or
+`.envrc`, runs as you.
 
 Always do this from the same account of yours, a normal user with `sudo`, not root. cl9 gives that account access to the
 project and offers a sudo rule that lets it act as the project users, and only as them, without a password.
@@ -139,7 +148,7 @@ It also fills the new home ([`adr/0022-tools-and-home-of-a-project-user.md`](adr
 Claude's first questions, the name for commits, the key named in `core.sshCommand`, cl9's skill. The tools come from mise at the first
 `cl9 agent start`, which takes a moment. `CLAUDE_CODE_OAUTH_TOKEN` is passed on when the terminal has it; otherwise log in to Claude once as that
 user. For GitHub, see Secrets.
-End the project's session before the move; its conversation does not move along.
+The conversation does not move along; a new one begins.
 
 ### Secrets
 

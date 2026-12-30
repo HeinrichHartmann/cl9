@@ -18,7 +18,7 @@ SRC = Path(__file__).parents[2] / "src" / "cl9"
 # interface -> (what it has besides COMMON, its providers). Exact: a method more is a decision, made here and in the ADR.
 PARTS = {
     "Storage": ({"changes"}, {"GitHub", "Git", "Fs"}),
-    "Isolation": ({"argv", "inside", "pending", "apply", "trusts_env"}, {"NoIsolation", "UnknownIsolation", "UnixUser", "Nono"}),
+    "Isolation": ({"argv", "inside", "pending", "moves", "leave", "apply", "trusts_env"}, {"NoIsolation", "UnknownIsolation", "UnixUser", "Nono"}),
     "Environment": ({"vars", "argv", "supply", "run", "has", "ready"}, {"Direnv", "Mise"}),
     "Secrets": ({"names", "argv", "ready", "unlock", "lock"}, {"NoSecrets", "Gopass"}),
     "Wiki": ({"list", "get"}, {"WikiFolder"}),

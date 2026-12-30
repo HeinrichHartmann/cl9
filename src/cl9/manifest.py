@@ -184,7 +184,7 @@ class Manifest:
             + (f"pages = {str(self.pages).lower()}              # GitHub Pages, public even for a private repo\n" if self.pages is not None else "")
             + (f"\n[environment]\nprovider = {q(self.environment)}      # {' | '.join(ENVIRONMENT_PROVIDERS)}\n" if self.environment else "")
             + f"\n[secrets]\nprovider = {q(self.secrets)}      # {' | '.join(SECRETS_PROVIDERS)}\n"
-            + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user with --yes\n"
+            + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user by `cl9 migrate`\n"
             + (f"preset = {q(self.isolation_preset)}      # nono: project (default) | global-read; for the first .cl9/nono.json only\n" if self.isolation_preset else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
         )

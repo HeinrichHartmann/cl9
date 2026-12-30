@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from . import index
 from .manifest import MANIFEST, Manifest, ManifestError
+from .migration import hindrance
 from .parts import Difference
 
 if TYPE_CHECKING:
@@ -97,6 +98,8 @@ def diff(project: Project) -> list[Difference]:
         return []  # the index is the operator's
     m, idx = project.spec, index.load()
     state, entry = identity_state(project, idx)
+    if why := hindrance(project.path):
+        return [Difference("error", why)]
     out = []
     if idx.old:
         out.append(Difference("warn", "the index still has numbers: `cl9 global doctor --fix`"))
@@ -133,7 +136,7 @@ def fix(project: Project) -> None:
         return
     m, idx = project.spec, index.load()
     state, entry = identity_state(project, idx)
-    if state == "copy":
+    if state == "copy" or hindrance(project.path):
         return
     before = replace(m)
     m.uuid = m.uuid or str(uuid.uuid4())
