@@ -36,12 +36,15 @@ cl9 migrate tasks     github
 
 ### 2. Every migration goes the same way
 1. **Plan**: what moves, what does not, what cannot be represented at the target, which commands need root. The target is checked first. Then ask.
-2. **Handover**, if the agent will begin a new conversation: it gets a message, writes down what is in work, and replies. Then it is stopped. A busy or blocked agent is not
+2. **Mark**: directly after the yes, and before anything else, the project gets the status "in migration" (`.cl9/migration.json`: what, target, since when), for a move at both ends.
+3. **Handover**, if the agent will begin a new conversation: it gets a message, writes down what is in work, and replies. Then it is stopped. A busy or blocked agent is not
    interrupted unless the owner says so.
-3. **Copy**, then **verify** against the source.
-4. **Switch**: the manifest or the index. This is one small step and comes last; before it, the project is what it was.
-5. **Start** the agent. The handover is `.cl9/handover.md`, and the generated brief tells every agent to read it first, so nothing has to be typed into the new session.
+4. **Copy**, then **verify** against the source.
+5. **Switch**: the manifest or the index. This is one small step and comes last; before it, the project is what it was.
+6. **Start** the agent. The handover is `.cl9/handover.md`, and the generated brief tells every agent to read it first, so nothing has to be typed into the new session.
+7. **Clean up**: the mark is removed last, when all is done.
 
+- **While a project is in migration, cl9 warns**: every command about it says so, with the command that goes on, and `cl9 list` shows it as its status. Its agent does not start.
 - **The source stays** until the owner deletes it. Only a rename on the same disk has no source left.
 - **It can be run again** after a failure and goes on where it was, without making anything twice.
 - Nothing is lost in silence: what is not carried over is in the plan.
@@ -71,8 +74,8 @@ The way back is `cl9 migrate isolation none --to PATH`. The user is not deleted.
 - **It can be given up** with `cl9 migrate location --give-up`, as long as the source has not been switched over. The unfinished copy stays, and cl9 says where it is.
 - **The target does only what the plan said**: the plan shows the isolation and the commands from the manifest that will run there. What is in the folder runs as the user once it is
   set up, so moving a project from a machine means trusting that machine.
-- **It has to finish.** A broken connection is tried again, and what changed during the copy is copied again. If the move cannot finish all the same, both ends stay marked as
-  unfinished: `cl9 list` and `cl9 doctor` show it with the command that resumes it, and the agent does not start in a marked folder.
+- **It has to finish.** A broken connection is tried again, and what changed during the copy is copied again. If the move cannot finish all the same, both ends are still
+  marked as in migration (§2), and the same command resumes it.
 - **Two agents are made unlikely, not impossible.** The source is marked before the copy; at the switch it leaves the index and its mark says where the project went; then the target
   registers it, and only then its agent starts. No order of steps on two machines can promise more. If a uuid is in two places in the end, `cl9 list` reports the conflict.
   `doctor` does not register a marked folder again.
