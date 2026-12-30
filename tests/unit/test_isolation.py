@@ -158,7 +158,7 @@ def test_there_and_back(linux, host, tmp_path, declared):
     r = migrate("none", "--to", str(back))
     assert r.exit_code == 0, r.output
     assert "cl9-my-app stays" in r.output and words(r.output) == ["chown", "setfacl", "mv"] == [c[0] for c in host.ran]
-    assert "u:cl9-my-app" in host.ran[1][-2] and host.ran[0][-2] == f"{pwd.getpwuid(os.geteuid()).pw_name}:"
+    assert "u:cl9-my-app" in host.ran[1][-2] and host.ran[0][-2] == f"{(me := pwd.getpwuid(os.geteuid())).pw_name}:{me.pw_gid}"
     project = Project.load(back)
     assert not new.exists() and project.spec.isolation == "none" and project.spec.uuid == UUID
     assert [e.path for e in index.load().projects] == [str(back)] and "cl9-my-app" in host.accounts
