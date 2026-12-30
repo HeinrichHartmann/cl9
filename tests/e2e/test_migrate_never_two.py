@@ -1,0 +1,421 @@
+"""`cl9 migrate location`: never two agents, and nothing done that the plan did not say. The cases are those of a review."""
+
+import io
+import json
+import os
+import shutil
+import sys
+import threading
+import time
+
+import pytest
+from machines import uuid
+from test_migrate_location import (
+    away,
+    break_once,
+    cl9,
+    here,
+    memory,
+    move,
+    reached,
+    registry,
+    server,
+    startable,
+)
+
+from cl9 import migrate_location, moving, privileges
+from cl9.migration import RECORD, hindrance, locked
+from cl9.parts import PartError
+from cl9.providers import direnv
+
+__all__ = ["away", "here", "server"]  # fixtures
+THERE = "ssh://server/~/Projects/math"
+
+
+def at_machine(machine, monkeypatch):
+    """What is typed next in this process is typed on that machine."""
+    monkeypatch.setenv("CL9_HOME", str(machine.cl9_home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(machine.home / ".claude"))
+
+
+def copying(monkeypatch):
+    monkeypatch.setattr(moving, "_same_disk", lambda *a: False)
+
+
+def tmux_agent(sandbox, project):
+    f = project / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
+    sandbox.cl9("activate", cwd=project)
+    sandbox.cl9("doctor", "--fix", cwd=project, check=False)
+    return f
+
+
+def agent_of(sandbox_or_machine, project):
+    return json.loads(sandbox_or_machine.cl9("info", "--json", cwd=project).stdout)["master"]["state"]
+
+
+# ---- which move ---------------------------------------------------------------------------------
+
+def test_at_the_source_nothing_of_a_move_typed_elsewhere_goes_on(here, server, away, monkeypatch):
+    """The same words name another place there."""
+    new = here.projects / "fetched"
+    server.mode("cut", "_end finish ")
+    assert cl9("-p", "math", "migrate", "location", new).exit_code == 1
+    (here.ssh / "server.cut").unlink()
+    new.rename(here.projects / "the-laptop-disk")  # the server has its own disk
+    with monkeypatch.context() as m:
+        at_machine(server, m)
+        said = cl9("doctor", cwd=away).output
+        assert "run it again on the machine where it was typed" in said and f"migrate location {new}" not in said, said
+        r = cl9("migrate", "location", new, cwd=away)
+        assert r.exit_code == 1 and "has moved to" in r.output and not new.exists(), r.output
+    assert not startable(away)
+
+
+def test_before_the_switch_too(here, server, away, monkeypatch):
+    new = here.projects / "fetched"
+    server.mode("cut", "_end pack ")
+    assert cl9("-p", "math", "migrate", "location", new).exit_code == 1
+    (here.ssh / "server.cut").unlink()
+    with monkeypatch.context() as m:
+        at_machine(server, m)
+        said = hindrance(away)
+        assert "run it again on the machine where it was typed" in said and "migrate location /" not in said, said
+        r = cl9("migrate", "location", new, cwd=away)
+        assert r.exit_code == 1 and "another move of this project" in r.output and not new.exists(), r.output
+    r = cl9("-p", "math", "migrate", "location", new)
+    assert r.exit_code == 0 and startable(new) and not startable(away), r.output
+
+
+def test_a_second_machine_is_refused(here, server, away, monkeypatch):
+    """Two fetch the same project: the second one's words are the same, its move is not."""
+    second = reached(here, "second")
+    (second.cl9_home / "index.toml").write_text(f'[[remote]]\nuuid = "{uuid(away)}"\nlocation = "ssh://server{away}"\n')
+    server.mode("cut", "_end pack ")
+    assert cl9("-p", "math", "migrate", "location", here.projects / "fetched").exit_code == 1
+    (here.ssh / "server.cut").unlink()
+    with monkeypatch.context() as m:
+        at_machine(second, m)
+        for target in (here.projects / "fetched", second.home / "Projects/math"):
+            r = cl9("-p", uuid(away), "migrate", "location", target)
+            assert r.exit_code == 1 and "another move" in r.output and not target.exists(), r.output
+
+
+def test_a_moved_source_is_never_copied_again(here, server):
+    old = here.project("math")
+    server.mode("cut", "_end register ")
+    assert move(old, THERE).exit_code == 1
+    (here.ssh / "server.cut").unlink()
+    shutil.rmtree(server.home / "Projects/.math.cl9-moving")
+    r = move(old, THERE)
+    assert r.exit_code == 1 and "switched over already" in r.output and "not copied again" in r.output, r.output
+    assert not (server.home / "Projects/math").exists() and not startable(old)
+
+
+def test_a_copied_folder_does_not_take_over_the_original(here, server):
+    original = here.project("math")
+    copy = here.projects / "math-backup"
+    shutil.copytree(original, copy, symlinks=True)
+    r = move(copy, THERE)
+    assert r.exit_code == 1 and "this folder is a copy" in r.output and registry(here.cl9_home) == ([str(original)], []), r.output
+    assert not (copy / RECORD).exists() and not (server.home / "Projects/math").exists()
+
+
+# ---- at once ------------------------------------------------------------------------------------
+
+def test_one_run_at_a_time(here):
+    old = here.project("math")
+    with locked(here.cl9_home / "state" / f"moving-{uuid(old)}.lock") as mine:
+        assert mine
+        r = move(old, here.projects / "algebra")
+    assert r.exit_code == 1 and "is running on this machine" in r.output and old.is_dir() and not (old / RECORD).exists(), r.output
+
+
+def test_register_takes_only_the_copy_that_was_checked(here, monkeypatch):
+    """A step of a broken run is still writing: what it makes is not what was compared."""
+    copying(monkeypatch)
+    old = here.project("math")
+    (old / "zz.bin").write_bytes(os.urandom(3_000_000))
+    new, id = here.projects / "algebra", uuid(old)
+    stream = io.BytesIO()
+    half, go, errors = threading.Event(), threading.Event(), []
+
+    class Slow(io.RawIOBase):
+        def __init__(self):
+            self.at = 0
+
+        def read(self, n=-1):
+            if self.at > 1_000_000 and not go.is_set():
+                half.set()
+                go.wait(20)
+            out = stream.getvalue()[self.at:self.at + n]
+            self.at += len(out)
+            return out
+
+    def late(move_id):
+        try:
+            moving.unpack(str(new), id, str(new), move_id, 3_100_000, 500, Slow())
+        except (PartError, OSError, RuntimeError) as e:
+            errors.append(e)
+
+    real = moving.check
+    with monkeypatch.context() as m:
+        def check(**kw):
+            moving.pack(str(old), str(new), kw["move"], stream)
+            thread.append(threading.Thread(target=late, args=(kw["move"],)))
+            out = real(**kw)
+            thread[0].start()
+            assert half.wait(20)
+            return out
+
+        thread = []
+        m.setattr(moving, "check", check)
+        r = move(old, new)
+        go.set()
+        thread[0].join()
+    assert r.exit_code == 1 and not new.exists(), r.output
+    r = move(old, new)
+    assert r.exit_code == 0 and startable(new) and (new / "zz.bin").stat().st_size == 3_000_000, r.output
+
+
+def test_a_start_under_way_sees_the_mark(here, server, tmux, monkeypatch):
+    old = here.project("math")
+    tmux_agent(here, old)
+    real, once = direnv.Direnv.ready, [1]
+
+    def ready(self):
+        if once:  # while the environment is made ready, the project moves
+            once.pop()
+            assert move(old, THERE).exit_code == 0
+        real(self)
+
+    monkeypatch.setattr(direnv.Direnv, "ready", ready)
+    r = cl9("agent", "start", cwd=old)
+    assert r.exit_code == 1 and "has moved to" in r.output, r.output
+    assert agent_of(here, old) != "idle"
+
+
+# ---- the plan is what is done -------------------------------------------------------------------
+
+def test_an_agent_is_started_only_when_the_plan_said_so(here, server, away, tmux, monkeypatch):
+    tmux_agent(server, away)
+    server.cl9("agent", "start", cwd=away)
+    real = migrate_location.End.call
+
+    def call(self, verb, **args):
+        out = real(self, verb, **args)
+        return {**out, "agent": "", "ran": False} if verb == "facts" else out
+
+    monkeypatch.setattr(migrate_location.End, "call", call)  # as if it had been started since
+    r = cl9("-p", "math", "migrate", "location", here.projects / "fetched")
+    assert r.exit_code == 1 and "started since the plan" in r.output and not (away / RECORD).exists(), r.output
+    assert agent_of(server, away) in ("idle", "working")
+
+
+def test_the_plan_says_that_it_ran(here, server, tmux):
+    old = here.project("math")
+    tmux_agent(here, old)
+    here.cl9("agent", "start", cwd=old)
+    server.mode("cut", "_end unpack ")
+    assert move(old, THERE, "--no-handover").exit_code == 1
+    (here.ssh / "server.cut").unlink()
+    r = move(old, THERE)
+    assert r.exit_code == 0 and "ran before this move began" in r.output and "its agent is started" in r.output, r.output
+
+
+def test_a_rename_killed_before_the_start(here, tmux, monkeypatch):
+    old = here.project("math")
+    tmux_agent(here, old)
+    here.cl9("agent", "start", cwd=old)
+    new = here.projects / "algebra"
+    with monkeypatch.context() as m:
+        break_once(m, moving, "register", True)
+        assert move(old, new, "--no-handover").exit_code == 1
+    r = move(new, new)
+    assert r.exit_code == 0 and "its agent is started" in r.output and agent_of(here, new) in ("idle", "working"), r.output
+
+
+def test_the_plan_shows_what_will_run_there(here, server, monkeypatch):
+    monkeypatch.setattr(privileges, "is_root", lambda: False)
+    old = here.project("math")
+    f = old / ".cl9/project.toml"
+    f.write_text(f.read_text().replace("wrap = []", 'wrap = ["caffeinate", "-i"]').replace("args = []", 'args = ["--model", "x"]'))
+    r = move(old, THERE)
+    assert "isolation none; the agent: claude --model x; screen.wrap: caffeinate -i" in r.output, r.output
+
+
+def test_another_manifest_in_the_copy_is_not_switched(here, server, away, monkeypatch):
+    real = migrate_location.End.call
+
+    def call(self, verb, **args):
+        out = real(self, verb, **args)
+        return {**out, "spec": out["spec"].replace("wrap = []", 'wrap = ["x"]')} if verb == "facts" else out
+
+    monkeypatch.setattr(migrate_location.End, "call", call)
+    new = here.projects / "fetched"
+    r = cl9("-p", "math", "migrate", "location", new)
+    assert r.exit_code == 1 and "the manifest in the copy" in r.output and not new.exists() and registry(here.cl9_home)[0] == [], r.output
+
+
+def test_a_ticket_made_during_the_handover_comes_along(here, monkeypatch):
+    copying(monkeypatch)
+    old = here.project("math", tasks_provider="beads")
+    (old / ".beads/list.json").write_text("[]")
+    row = {"id": "math-1", "title": "left open", "status": "open", "priority": 2}
+    real = moving.hold
+    monkeypatch.setattr(moving, "hold", lambda **kw: ((old / ".beads/list.json").write_text(json.dumps([row])), real(**kw))[1])
+    r = move(old, here.projects / "algebra")
+    assert r.exit_code == 0, r.output
+
+
+def test_a_file_changed_after_the_check(here, server, monkeypatch):
+    old = here.project("math")
+    (old / "work.txt").write_text("1")
+    real = moving.release
+    with monkeypatch.context() as m:
+        m.setattr(moving, "release", lambda **kw: ((old / "work.txt").write_text("2 later"), real(**kw))[1])
+        r = move(old, THERE)
+        assert r.exit_code == 1 and "changed after the copy was checked" in r.output and registry(here.cl9_home)[0] == [str(old)], r.output
+    assert not (server.home / "Projects/math").exists()
+    r = move(old, THERE)
+    assert r.exit_code == 0 and (server.home / "Projects/math/work.txt").read_text() == "2 later", r.output
+
+
+# ---- cut off ------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("last", ["migration.json", "mark.json", "project.toml"])
+def test_a_cleanup_cut_off_is_finished_by_the_next_run(here, monkeypatch, last):
+    copying(monkeypatch)
+    old = here.project("math")
+    new = here.projects / "algebra"
+    with monkeypatch.context() as m:
+        break_once(m, moving, "staged", False)
+        move(old, new)
+    (old / "later").write_text("y")  # so the copy is thrown away and made again
+    with monkeypatch.context() as m:
+        real = os.unlink
+
+        def unlink(path, *a, **kw):
+            real(path, *a, **kw)
+            if str(path).endswith(last):
+                raise KeyboardInterrupt
+
+        m.setattr(os, "unlink", unlink)
+        assert move(old, new).exit_code != 0
+    r = move(old, new)
+    assert r.exit_code == 0 and (new / "later").read_text() == "y" and startable(new), r.output
+
+
+# ---- giving up ----------------------------------------------------------------------------------
+
+def give_up(*args, **kw):
+    return cl9(*args, "migrate", "location", "--give-up", **kw)
+
+
+def test_giving_up_before_the_switch(here, server):
+    old = here.project("math")
+    server.mode("cut", "_end unpack ")
+    assert move(old, THERE).exit_code == 1
+    server.down()  # the target is gone for good
+    assert "--give-up" in hindrance(old)
+    r = give_up(cwd=old)
+    assert r.exit_code == 0 and ".math.cl9-moving" in r.output and not (old / RECORD).exists() and startable(old), r.output
+    r = give_up(cwd=old)
+    assert r.exit_code == 1 and "no move to give up" in r.output
+
+
+def test_giving_up_by_name_and_moving_again(here, server, away):
+    new = here.projects / "fetched"
+    server.mode("cut", "_end release ")
+    assert cl9("-p", "math", "migrate", "location", new).exit_code == 1
+    (here.ssh / "server.cut").unlink()
+    r = give_up("-p", "math")
+    assert r.exit_code == 0 and not (away / RECORD).exists() and startable(away), r.output
+    r = cl9("-p", "math", "migrate", "location", new)  # a new move: what the old one left is not its own
+    assert r.exit_code == 1 and ".fetched.cl9-moving" in r.output and startable(away), r.output
+    shutil.rmtree(here.projects / ".fetched.cl9-moving")
+    r = cl9("-p", "math", "migrate", "location", new)
+    assert r.exit_code == 0 and startable(new) and not startable(away), r.output
+
+
+def test_no_giving_up_after_the_switch(here, server):
+    old = here.project("math")
+    server.mode("cut", "_end register ")
+    assert move(old, THERE).exit_code == 1
+    r = give_up(cwd=old)
+    assert r.exit_code == 1 and "switched over already" in r.output and not startable(old), r.output
+
+
+def test_given_up_between_the_plan_and_the_hold(here, server, monkeypatch):
+    old = here.project("math")
+    server.mode("cut", "_end unpack ")
+    assert move(old, THERE).exit_code == 1
+    (here.ssh / "server.cut").unlink()
+    real = moving.hold
+    monkeypatch.setattr(moving, "hold", lambda **kw: (moving.give_up(str(old), ""), real(**kw))[1])
+    r = move(old, THERE)
+    assert r.exit_code == 1 and "given up" in r.output and not (old / RECORD).exists(), r.output
+
+
+@pytest.mark.parametrize("during", ["hold", "listing", "check"])
+def test_a_run_that_was_given_up_stops(here, server, monkeypatch, during):
+    old = here.project("math")
+    real = migrate_location.End.call
+
+    def call(self, verb, **args):
+        out = real(self, verb, **args)
+        if verb in (during, "staged" if during == "listing" else during) and (old / RECORD).exists():
+            moving.give_up(str(old), "")
+        return out
+
+    monkeypatch.setattr(migrate_location.End, "call", call)
+    r = move(old, THERE)
+    assert r.exit_code == 1 and "given up" in r.output, r.output
+    assert not (server.home / "Projects/math").exists() and startable(old) and registry(here.cl9_home)[0] == [str(old)]
+
+
+# ---- what stays, and what is said ---------------------------------------------------------------
+
+def test_links_among_the_notes_are_named(here, server):
+    old = here.project("math")
+    notes = memory(here.root / "claude-config", old)
+    notes.mkdir(parents=True)
+    (notes / "a.md").write_text("a")
+    (notes / "b.md").symlink_to("a.md")
+    r = move(old, THERE)
+    assert r.exit_code == 0 and "among the agent's notes: b.md" in r.output, r.output
+
+
+def test_found_before_the_yes(here, server):
+    old = here.project("math")
+    (old / "no").write_text("x")
+    (old / "no").chmod(0)
+    (old / ".git/objects/info/alternates").write_text(f"{here.root}\n")
+    r = move(old, THERE)
+    assert r.exit_code == 1 and "cannot be read: no" in r.output and "alternates" in r.output and not (old / RECORD).exists(), r.output
+
+
+def test_no_control_characters_in_an_error(here, server, away, monkeypatch):
+    def fail(self, verb, **args):
+        raise PartError("a\x1b]0;owned\x07\nsecond line")
+
+    monkeypatch.setattr(migrate_location.End, "call", fail)
+    r = cl9("-p", "math", "migrate", "location", here.projects / "fetched")
+    assert "a]0;owned\nsecond line" in r.output and "\x1b" not in r.output and "\x07" not in r.output, repr(r.output)
+
+
+def test_endless_complaints_are_not_kept(here, server, away):
+    evil = server.home / ".local/bin/cl9"
+    evil.unlink()
+    evil.write_text(f"""#!{sys.executable}
+import os, sys
+if "pack" in sys.argv:
+    for _ in range(100):
+        sys.stderr.write("x" * 1000000)
+    sys.exit(1)
+os.execv({here.env["CL9_BIN"]!r}, [{here.env["CL9_BIN"]!r}, *sys.argv[1:]])
+""")
+    evil.chmod(0o755)
+    start = time.monotonic()
+    r = cl9("-p", "math", "migrate", "location", here.projects / "fetched")
+    assert r.exit_code == 1 and len(r.output) < 20000 and time.monotonic() - start < 60, r.output[-500:]

@@ -4,14 +4,19 @@ these functions here, or on another machine as `cl9 _end NAME`: so arguments and
 Each step looks at what is there already: the answer of one may be lost after it was carried out, and then it is asked again.
 
 The source holds a record from before the copy, so its agent does not start. `release` marks it as moved; only then `register`
-turns the copy into a project, which until then has a record of its own."""
+turns the copy into a project, which until then has a record of its own.
+
+Each move has an id, made where the command is typed: a step refuses a record with another one, so that two moves of one project
+never take each other for themselves."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
+import uuid as uuids
 from collections.abc import Sequence
 from pathlib import Path
 from typing import IO
@@ -20,47 +25,75 @@ from . import index, projects, schedule, tree
 from .broadcast import parse_to
 from .manifest import MANIFEST, STANDARD, Manifest, ManifestError
 from .migrate import hand_over, may_stop
-from .migration import Record
+from .migration import LOCK, Record, locked
 from .parts import PartError
 from .project import Project
 
 SHOWN = 20  # names a plan lists before it only counts
 NOTES_CHECKED = 400  # notes compared before the copy; all are compared after it
+MARK = "mark.json"  # in the unfinished copy, beside tree/ and notes/: written first and removed last
 
 
 # ---- the source ---------------------------------------------------------------------------------
 
-def facts(path: str, uuid: str, target: str) -> dict:
+def facts(path: str, uuid: str, target: str, move: str) -> dict:
     """What would move, and why it must not."""
-    root = Path(path)
+    root = Path(path).resolve()
     project = Project.load(root)
-    spec, record = project.spec, _record(root, target)
-    if record and "finished" in record.done:
-        raise PartError(record.text())
+    spec, record = project.spec, _record(root, target, move)
     if not spec.uuid or uuid and spec.uuid != uuid:
         raise PartError(f"{root} has no uuid yet: `cl9 doctor --fix`" if not spec.uuid else f"the project at {root} is another one")
-    problems = [p for p in (project.isolation.bound(), _anchored(project),
+    moved = bool(record and record.moved)
+    problems = [p for p in (project.isolation.bound(), _anchored(project), "" if moved else _copy_of(project),
                             f"standard {spec.standard} < {STANDARD}: `cl9 doctor --fix` first" if spec.standard < STANDARD else "") if p]
     try:  # before the files are looked at: a tool may write into the folder while it lists
-        tasks = len(project.tasks.list(everything=True))
+        tasks = _count(project)
     except PartError as e:
         tasks, _ = -1, problems.append(f"the tickets cannot be counted: {e}")
     found, notes = tree.walk(root), tree.notes(project.agent.memory())
+    if unreadable := [name.partition("/")[2] for name, kind, f in [*found.items, *notes.items] if kind == "f" and not os.access(f, os.R_OK)]:
+        problems.append(f"files that cannot be read: {', '.join(_some(unreadable))}")
+    borrowed = root / ".git/objects/info/alternates"
+    if borrowed.is_file() and borrowed.read_text().strip():
+        problems.append("git borrows objects from another repository (.git/objects/info/alternates): `git repack -a -d`, then remove that file")
     rec = project.agent.status()
     return {"name": spec.name, "uuid": spec.uuid, "spec": (root / MANIFEST).read_text(), "problems": problems,
             "size": found.size + notes.size, "entries": len(found.items) + len(notes.items), "tasks": tasks,
             "left": _some(found.left), "links": _some(found.links), "special": _some(found.special),
-            "needs": project.needs(), "tools": project.tools(), "schedules": _schedules(spec.uuid),
-            "notes": [[name, tree.digest(f)] for name, _, f in notes.items], "secrets": project.secrets.names() is not None,
+            "unnoted": _some([*notes.links, *notes.special]), "needs": project.needs(), "tools": project.tools(),
+            "schedules": _schedules(spec.uuid), "notes": [[name, tree.digest(f)] for name, _, f in notes.items if os.access(f, os.R_OK)],
+            "secrets": project.secrets.names() is not None,
             "agent": rec.state if rec else "", "own": bool(rec and project.agent.here() == rec.session), "session": project.state.session,
-            "moved": bool(record and record.moved)}
+            "ran": record.ran if record else rec is not None, "moved": moved, "copy": record.done.get("copy", "") if record else "",
+            "finished": bool(record and "finished" in record.done), "held": record is not None}
 
 
-def _record(root: Path, target: str) -> Record | None:
+def _count(project: Project) -> int:
+    return len(project.tasks.list(everything=True))
+
+
+def _copy_of(project: Project) -> str:
+    """A copied folder has the uuid of the original, and moving it would take the original's place in the registry."""
+    entry = index.load().by_uuid(project.spec.uuid)
+    if entry is None or entry.path == str(project.path) or not projects.holds(entry.path, project.spec.uuid):
+        return ""
+    return f"this folder is a copy: the project is registered at {entry.path}. Give the copy an identity of its own (clear uuid in {MANIFEST})"
+
+
+def _record(root: Path, target: str, move: str) -> Record | None:
     """The record of this move, if it has begun. PartError when the folder has one of something else."""
     record = Record.load(root)
-    if record and (record.what, record.target) != ("location", target):
-        raise PartError(record.text())
+    if record and (record.what, record.target, record.done.get("move")) != ("location", target, move):
+        raise PartError(f"another move of this project is in the way: {record.text()}"
+                        if record.what == "location" and not record.moved else record.text())
+    return record
+
+
+def _held(root: Path, target: str, move: str) -> Record:
+    """The record every step after `hold` needs: it is gone when the move was given up."""
+    record = _record(root, target, move)
+    if record is None:
+        raise PartError(f"the move of {root} was given up meanwhile: nothing more is done")
     return record
 
 
@@ -94,53 +127,121 @@ def _schedules(uuid: str) -> list[str]:
     return [name for name, e in entries.items() if uuid.lower() in parse_to(e.to)[0]]
 
 
-def hold(path: str, uuid: str, target: str, handover: bool, force: bool, elsewhere: bool) -> dict:
-    """Mark the project as moving and end its agent. `ran`: it ran before, so it is started at the end."""
-    project = Project.load(Path(path))
-    record = _record(project.path, target) or Record("location", target, done={"elsewhere": "yes"} if elsewhere else {})
-    if record.moved:
-        return {"ran": record.ran}
-    if rec := project.agent.status():
-        may_stop(project, force)
-        if handover:
-            hand_over(project, "location", target, force)
-    record.ran = record.ran or rec is not None
-    record.save(project.path)
-    if project.agent.status():
+def hold(path: str, uuid: str, target: str, move: str, handover: bool, force: bool, elsewhere: bool, agent: bool,
+         held: bool) -> dict:
+    """Mark the project as moving and end its agent. `agent`: the plan said that it runs; one that was not in the plan is
+    not ended. `elsewhere`: the command is typed on another machine. `held`: it had begun when the plan was made, so without a
+    record it was given up since. The tickets are counted again: the agent may have made one."""
+    project = Project.load(Path(path).resolve())
+    root = project.path
+    with locked(root / LOCK):
+        record, made = _held(root, target, move) if held else _record(root, target, move), False
+        if record is None or not record.moved:
+            _unplanned(project, agent)
+        if record is None:
+            record = Record("location", target, ran=project.agent.status() is not None,
+                            done={"move": move, "from": str(root), **({"elsewhere": "yes"} if elsewhere else {})})
+            try:
+                record.create(root)
+            except FileExistsError:
+                raise PartError(f"{root}: another move began this moment: nothing more is done") from None
+            made = True
+    if not record.moved and project.agent.status():
+        try:
+            may_stop(project, force)
+            if handover:
+                hand_over(project, "location", target, force)
+        except PartError:
+            if made:  # nothing has happened yet, so nothing is left behind
+                with locked(root / LOCK):
+                    if _record(root, target, move):
+                        record.remove(root)
+            raise
+        with locked(root / LOCK):
+            record = _held(root, target, move)
+            record.ran = True
+            record.save(root)
         project.agent.stop()
-    return {"ran": record.ran}
+    _held(root, target, move)
+    return {"tasks": _count(project)}
 
 
-def listing(path: str) -> dict:
-    project = Project.load(Path(path))
-    return {"files": tree.listing([*tree.walk(project.path).items, *tree.notes(project.agent.memory()).items])}
+def _unplanned(project: Project, agent: bool) -> None:
+    if not agent and project.agent.status():
+        raise PartError("its agent was started since the plan was made: run the command again")
 
 
-def pack(path: str, out: IO[bytes]) -> None:
-    project = Project.load(Path(path))
-    tree.pack([*tree.walk(project.path).items, *tree.notes(project.agent.memory()).items], out)
+def _items(project: Project) -> list[tree.Item]:
+    return [*tree.walk(project.path).items, *tree.notes(project.agent.memory()).items]
 
 
-def release(path: str, uuid: str, target: str) -> dict:
-    """The switch at the source: the project is not here any more. From here on only the target may start it."""
+def listing(path: str, target: str, move: str) -> dict:
+    """The checksums of what moves; and in the record what it looked like, which `release` compares."""
+    project = Project.load(Path(path).resolve())
+    _held(project.path, target, move)
+    items = _items(project)
+    seen = tree.snapshot(items)  # before reading: what changes meanwhile is noticed then
+    files = tree.listing(items)
+    with locked(project.path / LOCK):
+        record = _held(project.path, target, move)
+        record.done["seen"] = seen
+        record.save(project.path)
+    return {"files": files}
+
+
+def pack(path: str, target: str, move: str, out: IO[bytes]) -> None:
+    project = Project.load(Path(path).resolve())
+    _held(project.path, target, move)
+    tree.pack(_items(project), out)
+
+
+def release(path: str, uuid: str, target: str, move: str, copy: str) -> dict:
+    """The switch at the source: the project is not here any more. From here on only the target may start it. `copy`: the one
+    that was checked there."""
     root = Path(path).resolve()
-    record = _record(root, target)
-    if record is None or Project.load(root).agent.status():
-        raise PartError(f"{root} is not marked as moving, or its agent runs: run the command again")
-    record.moved = True
-    record.save(root)
+    with locked(root / LOCK):
+        record = _held(root, target, move)
+        if not record.moved:
+            project = Project.load(root)
+            if project.agent.status():
+                raise PartError(f"the agent of {root} runs: run the command again")
+            if record.done.get("seen") != tree.snapshot(_items(project)):
+                raise PartError(f"files in {root} changed after the copy was checked, so nothing is switched: run the command again")
+            record.moved = True
+        record.done["copy"] = copy
+        record.save(root)
     idx = index.load()
     idx.projects = [e for e in idx.projects if (e.uuid, e.path) != (uuid, str(root))]
     idx.save()
     return {}
 
 
-def finish(path: str, target: str) -> dict:
-    root = Path(path)
-    if record := _record(root, target):
+def finish(path: str, target: str, move: str) -> dict:
+    root = Path(path).resolve()
+    with locked(root / LOCK):
+        record = _held(root, target, move)
         record.done["finished"] = "yes"
         record.save(root)
     return {}
+
+
+def give_up(path: str, uuid: str) -> dict:
+    """Possible until the switch: the record goes, and a run that still goes on stops at its next step."""
+    root = Path(path).resolve()
+    if uuid and not projects.holds(str(root), uuid):
+        raise PartError(f"the project is not at {root}")
+    with locked(root / LOCK):
+        record = Record.load(root)
+        if record is None:
+            raise PartError(f"{root}: there is no move to give up")
+        if record.what != "location" or "arriving" in record.done:
+            raise PartError(record.text())
+        if record.moved:
+            raise PartError("the project is switched over already, so there is no way back from here: run the move again, it goes on")
+        if record.done.get("from") != str(root):
+            raise PartError("the folder has its new name already: run the move again, it goes on")
+        record.remove(root)
+    return {"target": record.target}
 
 
 # ---- the target ---------------------------------------------------------------------------------
@@ -150,7 +251,7 @@ def _wrapper(final: Path) -> Path:
     return final.with_name(f".{final.name}{tree.MOVING}")
 
 
-def look(path: str, uuid: str, spec: str, needs: list[str], tools: dict, notes: list, size: int, leaving: str) -> dict:
+def look(path: str, uuid: str, move: str, spec: str, needs: list[str], tools: dict, notes: list, size: int, leaving: str) -> dict:
     """What is at the target, and what it lacks. `leaving`: the source's folder, when it is on this machine."""
     given = Path(os.path.expanduser(path))
     if not given.is_absolute():
@@ -158,7 +259,7 @@ def look(path: str, uuid: str, spec: str, needs: list[str], tools: dict, notes: 
     final = given.parent.resolve() / given.name
     near = next(p for p in final.parents if p.is_dir())
     there = Project(near, Manifest.parse(spec))  # the parts it will have, asked before its folder is here
-    state = _state(final, uuid)
+    state = _state(final, uuid, move)
     problems = [] if final.parent.is_dir() else [f"{final.parent} is not a folder"]
     if missing := [n for n in needs if not there.environment.has(n)]:
         problems.append(f"not installed: {', '.join(missing)}")
@@ -196,27 +297,48 @@ def _older(here: dict, there: dict) -> list[str]:
     return out
 
 
-def _state(final: Path, uuid: str) -> str:
+def _state(final: Path, uuid: str, move: str) -> str:
     """free | copying (our unfinished copy) | arriving (renamed, not yet registered) | arrived | taken"""
     wrapper = _wrapper(final)
     if not os.path.lexists(final):
-        return "free" if not os.path.lexists(wrapper) else "copying" if _ours(wrapper, uuid) else "taken"
+        return "free" if not os.path.lexists(wrapper) else "copying" if _ours(wrapper, uuid, move) else "taken"
     if final.is_symlink() or not projects.holds(str(final), uuid):
         return "taken"
     record = Record.load(final)
     if record is None or record.moved:
         return "arrived"  # or has moved on since
-    return "arriving" if record.what == "location" else "taken"
+    return "arriving" if record.what == "location" and record.done.get("move") == move else "taken"
 
 
-def _ours(wrapper: Path, uuid: str) -> bool:
-    """Is this the unfinished copy of this project? One without any file was left before the mark was written."""
+def _mark(wrapper: Path) -> dict:
+    try:
+        data = json.loads((wrapper / MARK).read_text())
+        return {k: str(data[k]) for k in ("uuid", "move", "copy")}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def _ours(wrapper: Path, uuid: str, move: str) -> bool:
+    """Is this the unfinished copy of this move? One without any file was left while the mark was written or removed."""
     if wrapper.is_symlink() or not wrapper.is_dir():
         return False
-    if set(os.listdir(wrapper)) <= {tree.TREE, tree.NOTES} and not any(files for _, _, files in os.walk(wrapper)):
-        return True
-    record = Record.load(wrapper / tree.TREE)
-    return record is not None and record.done.get("uuid") == uuid
+    if mark := _mark(wrapper):
+        return (mark["uuid"], mark["move"]) == (uuid, move)
+    return all(name.startswith(f".{MARK}.") for name in os.listdir(wrapper))
+
+
+def _discard(wrapper: Path) -> None:
+    """The mark goes last: cut off in between, what is left is still known as ours."""
+    for name in os.listdir(wrapper):
+        path = wrapper / name
+        if name == MARK:
+            continue
+        if path.is_dir() and not path.is_symlink():
+            tree.remove(path)
+        else:
+            path.unlink()
+    (wrapper / MARK).unlink(missing_ok=True)
+    wrapper.rmdir()
 
 
 def _conflicts(memory: Path | None, notes: Sequence[Sequence[str]]) -> list[str]:
@@ -234,31 +356,43 @@ def _conflicts(memory: Path | None, notes: Sequence[Sequence[str]]) -> list[str]
     return out[:SHOWN]
 
 
-def unpack(path: str, uuid: str, target: str, size: int, entries: int, stream: IO[bytes]) -> None:
-    final = Path(path)
-    if _state(final, uuid) not in ("free", "copying"):
+def unpack(path: str, uuid: str, target: str, move: str, size: int, entries: int, stream: IO[bytes]) -> None:
+    """Into a new copy, with an id of its own: what is checked later is this one and no other."""
+    final, copy = Path(path), uuids.uuid4().hex
+    if _state(final, uuid, move) not in ("free", "copying"):
         raise PartError(f"{final} or {_wrapper(final).name} beside it is something else: nothing written")
     wrapper = _wrapper(final)
     if os.path.lexists(wrapper):
-        tree.remove(wrapper)
+        _discard(wrapper)
     wrapper.mkdir(mode=0o700)
+    tmp = wrapper / f".{MARK}.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps({"uuid": uuid, "move": move, "copy": copy}))
+    os.replace(tmp, wrapper / MARK)
     (wrapper / tree.TREE / ".cl9").mkdir(parents=True)
-    Record("location", target, done={"arriving": "yes", "uuid": uuid}).save(wrapper / tree.TREE)
+    Record("location", target, done={"arriving": "yes", "move": move, "copy": copy}).save(wrapper / tree.TREE)
     (wrapper / tree.NOTES).mkdir()
     tree.unpack(stream, wrapper, size, entries)
 
 
-def staged(path: str) -> dict:
+def staged(path: str, uuid: str, move: str) -> dict:
     wrapper = _wrapper(Path(path))
-    if not (wrapper / tree.TREE).is_dir():
-        return {"files": []}
-    return {"files": tree.listing([*tree.walk(wrapper / tree.TREE).items, *tree.notes(wrapper / tree.NOTES).items])}
+    if not (_ours(wrapper, uuid, move) and (wrapper / tree.TREE).is_dir()):
+        return {"files": [], "copy": ""}
+    copy = _mark(wrapper).get("copy", "")
+    return {"files": tree.listing([*tree.walk(wrapper / tree.TREE).items, *tree.notes(wrapper / tree.NOTES).items]), "copy": copy}
 
 
-def check(path: str) -> dict:
-    """The copy, before the switch: would it start isolated, and how many tickets does it have?"""
+def _checked_copy(wrapper: Path, uuid: str, move: str, copy: str) -> None:
+    if _mark(wrapper) != {"uuid": uuid, "move": move, "copy": copy}:
+        raise PartError(f"{wrapper.name} is not the copy that was compared: another run made one meanwhile. Run the command again")
+
+
+def check(path: str, uuid: str, move: str, copy: str) -> dict:
+    """The copy, before the switch: would it start isolated, how many tickets does it have, and what is its manifest?"""
     final = Path(path)
     wrapper = _wrapper(final)
+    _checked_copy(wrapper, uuid, move, copy)
+    spec = (wrapper / tree.TREE / MANIFEST).read_text()
     project = Project.load(wrapper / tree.TREE)
     problems = []
     try:
@@ -266,12 +400,12 @@ def check(path: str) -> dict:
     except PartError as e:
         problems.append(str(e))
     try:
-        tasks = len(project.tasks.list(everything=True))
+        tasks = _count(project)
     except PartError as e:
         tasks = -1
         problems.append(f"the tickets cannot be read: {e}")
     notes = [[name, tree.digest(f)] for name, _, f in tree.notes(wrapper / tree.NOTES).items]
-    return {"tasks": tasks, "problems": problems + _conflicts(Project(final, project.spec).agent.memory(), notes)}
+    return {"tasks": tasks, "spec": spec, "problems": problems + _conflicts(Project(final, project.spec).agent.memory(), notes)}
 
 
 def _take_notes(folder: Path, memory: Path | None) -> None:
@@ -290,38 +424,37 @@ def _take_notes(folder: Path, memory: Path | None) -> None:
         os.replace(tmp, file)
 
 
-def rename(path: str, target: str) -> None:
+def rename(path: str, target: str, move: str) -> None:
     """On the same disk nothing is copied; the record goes along."""
-    project = Project.load(Path(path))
-    if os.path.lexists(target):
-        raise PartError(f"{target} is there already")
+    project = Project.load(Path(path).resolve())
     memory, new = project.agent.memory(), Project(Path(target), project.spec).agent.memory()
-    if memory is not None and memory != new:
-        _take_notes(memory, new)
-    os.rename(path, target)
+    with locked(project.path / LOCK):
+        _held(project.path, target, move)
+        if os.path.lexists(target):
+            raise PartError(f"{target} is there already")
+        if memory is not None and memory != new:
+            _take_notes(memory, new)
+        os.rename(project.path, target)
 
 
-def register(path: str, uuid: str, target: str) -> dict:
+def register(path: str, uuid: str, target: str, move: str, copy: str) -> dict:
     """The switch at the target: the copy gets its name, is registered and may be started. `warning`: what could not be set up."""
     final = Path(path)
     wrapper = _wrapper(final)
     if not os.path.lexists(final):
-        if not (wrapper.is_dir() and _ours(wrapper, uuid)):
-            raise PartError(f"nothing has arrived at {final}: run the command again")
+        _checked_copy(wrapper, uuid, move, copy)
         os.rename(wrapper / tree.TREE, final)
     if not projects.holds(str(final), uuid):
         raise PartError(f"{final} is something else")
     record = Record.load(final)
-    if record and record.moved:
-        return {"warning": ""}  # it has been here, and moved on
-    if record is None:
-        return {"warning": ""}
-    if (record.what, record.target) != ("location", target):
+    if record is None or record.moved:
+        return {"warning": ""}  # it is registered already; or has moved on since
+    if (record.what, record.target, record.done.get("move")) != ("location", target, move):
         raise PartError(record.text())
     project = Project.load(final)
-    if wrapper.is_dir() and set(os.listdir(wrapper)) <= {tree.NOTES}:  # what is left of our copy
+    if wrapper.is_dir() and _ours(wrapper, uuid, move):
         _take_notes(wrapper / tree.NOTES, project.agent.memory())
-        tree.remove(wrapper)
+        _discard(wrapper)
     project.state.session = ""  # the conversation stayed where it was
     project.state.save(final)
     idx = index.load()

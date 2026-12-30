@@ -7,13 +7,14 @@ import cl9
 
 
 def test_every_subprocess_has_the_overrides(tmp_path, monkeypatch):
-    for k in ("TMUX", "TMUX_PANE", "CLAUDE_CODE_SESSION", "HERDR_PANE"):
+    for k in ("TMUX", "TMUX_PANE", "CLAUDE_CODE_SESSION", "CLAUDE_CONFIG_DIR", "HERDR_PANE"):
         monkeypatch.setenv(k, "x")
     box = Sandbox(tmp_path)
     out = dict(line.split("=", 1) for line in box.run(["env"]).stdout.splitlines() if "=" in line)
     assert out["CL9_HOME"] == str(box.cl9_home) and out["CL9_SKILL_HOME"] == str(box.skill_home)
     assert out["CL9_CLAUDE"] == str(FAKE_CLAUDE) and out["CL9_BIN"] == str(DEV_CL9)
-    assert not {k for k in out if k in ("TMUX", "TMUX_PANE") or k.startswith(("CLAUDE_", "HERDR_"))}
+    assert not {k for k in out if k in ("TMUX", "TMUX_PANE") or k.startswith(("CLAUDE_", "HERDR_")) and k != "CLAUDE_CONFIG_DIR"}
+    assert out["CLAUDE_CONFIG_DIR"] == str(tmp_path / "claude-config")  # the sandbox's own, not the one from outside
     assert out["HOME"] == os.environ["HOME"] and out["PATH"] == os.environ["PATH"]
 
 

@@ -82,7 +82,8 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
     if words[:1] == ["migrate"]:
         given = _given(ctx, migrate_, words[1:])
         if given.get("what") == "location":
-            ctx.meta[MOVED_FROM] = _moved_from(which, local, str(given.get("target")))
+            target = given.get("target")
+            ctx.meta[MOVED_FROM] = _moved_from(which, local, None if target is None else str(target))
             return
     name, args = _one_project_command(ctx, words)
     given = _given(ctx, name, args)
@@ -104,7 +105,7 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
     ctx.exit(registry.run(found, words))
 
 
-def _moved_from(which: str, local: bool, target: str) -> registry.Place:
+def _moved_from(which: str, local: bool, target: str | None) -> registry.Place:
     """The source of `-p WHICH migrate location TARGET`: of a move that has begun, else as the registry says."""
     try:
         return migrate_location.unfinished(which, target) or registry.find(which, local)
@@ -420,18 +421,23 @@ command(group(BOTH, "presentation", "This project's presentations, in slides/.")
 
 @main.command("migrate")
 @click.argument("what")
-@click.argument("target")
+@click.argument("target", required=False)
 @click.option("--to", type=click.Path(file_okay=False, path_type=Path), help="The folder to move to, where TARGET does not say it")
 @click.option("--public", is_flag=True, help="Also when everybody will be able to read what is carried over")
 @click.option("--no-handover", is_flag=True, help="Do not ask the agent to write down what is in work")
 @click.option("--force", is_flag=True, help="Also when the agent is working or waits for an answer")
-def migrate_(what: str, target: str, to: Path | None, public: bool, no_handover: bool, force: bool) -> None:
+@click.option("--give-up", "give_up", is_flag=True, help="`location`, without a TARGET: end a move that has not switched yet, in its source")
+def migrate_(what: str, target: str | None, to: Path | None, public: bool, no_handover: bool, force: bool, give_up: bool) -> None:
     """Change where or how this project lives, and carry its data along: `isolation unix-user`, `isolation none --to PATH`, `tasks github`,
     `location PATH` or `location ssh://SERVER/PATH`. Shows what it will do and asks. After a failure the same command goes on."""
     if what == "location":
         if to or public:
             raise click.UsageError("`location` takes no --to and no --public: TARGET says where")
+        if give_up == (target is not None):
+            raise click.UsageError("`location` takes a TARGET, or --give-up alone")
         _move(target, not no_handover, force)
+    if target is None or give_up:
+        raise click.UsageError("TARGET is missing" if target is None else "--give-up goes with `location`")
     project = here()
     if project.spec.standard < STANDARD:
         raise click.ClickException("needs `cl9 doctor --fix`")
@@ -455,8 +461,8 @@ def end_(ctx: click.Context, verb: str, request: str) -> None:
         ctx.exit(1)
 
 
-def _move(target: str, handover: bool, force: bool) -> None:
-    """`migrate location`: from the folder we are in, or the place `-p` chose."""
+def _move(target: str | None, handover: bool, force: bool) -> None:
+    """`migrate location`: from the folder we are in, or the place `-p` chose. Without a target the move is given up."""
     ctx = click.get_current_context()
     source = ctx.meta.get(MOVED_FROM)
     if source is None:
@@ -465,8 +471,8 @@ def _move(target: str, handover: bool, force: bool) -> None:
             raise click.ClickException("not in a cl9 project (no .cl9/project.toml above here)")
         source = registry.Place("", "", str(root))
     try:
-        done = migrate_location.run(source, target, handover, force)
-    except (OSError, RuntimeError, ManifestError) as e:
+        done = migrate_location.give_up(source) if target is None else migrate_location.run(source, target, handover, force)
+    except PartError as e:
         raise click.ClickException(str(e)) from None
     sys.exit(0 if done else 1)
 

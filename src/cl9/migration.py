@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import shlex
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -16,6 +19,20 @@ if TYPE_CHECKING:
 
 RECORD = Path(".cl9/migration.json")
 HANDOVER = Path(".cl9/handover.md")
+LOCK = Path(".cl9/migration.lock")  # held while the record is read and then changed
+
+
+@contextlib.contextmanager
+def locked(path: Path, wait: bool = True) -> Iterator[bool]:
+    """A lock that is gone with the process. Without `wait`: False when somebody else has it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
 
 
 @dataclass
@@ -38,10 +55,20 @@ class Record:
             raise RuntimeError(f"cannot read {root / RECORD}: {e}") from None
 
     def save(self, root: Path) -> None:
-        path = root / RECORD
-        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        os.replace(self._written(root), root / RECORD)
+
+    def create(self, root: Path) -> None:
+        """Like `save`, but only when there is none: of two that begin at once, one fails (FileExistsError)."""
+        tmp = self._written(root)
+        try:
+            os.link(tmp, root / RECORD)
+        finally:
+            tmp.unlink()
+
+    def _written(self, root: Path) -> Path:
+        tmp = (root / RECORD).with_name(f".{RECORD.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(asdict(self), indent=2) + "\n")
-        os.replace(tmp, path)
+        return tmp
 
     def remove(self, root: Path) -> None:
         (root / RECORD).unlink(missing_ok=True)
@@ -50,12 +77,19 @@ class Record:
         to = f" --to {shlex.quote(self.done['to'])}" if "to" in self.done else ""
         again = f"`cl9 migrate {self.what} {self.target}{to}`"
         if "arriving" in self.done:  # the copy at the target of a move
-            return "arriving here by `cl9 migrate location`, which has not finished: run it again where it was typed"
+            return "arriving here by `cl9 migrate location`, which has not finished: run it again on the machine where it was typed"
+        away = "elsewhere" in self.done  # typed on another machine: nothing to type here would go on with it
+        elsewhere = "run it again on the machine where it was typed"
         if not self.moved:
-            return f"unfinished: {again} goes on with it"
-        there = f"{self.target} on the machine it was fetched from" if "elsewhere" in self.done else self.target
-        unfinished = f"; {again} finishes the move" if self.what == "location" and "finished" not in self.done else ""
-        return f"this project has moved to {there}; what is here was left behind{unfinished}"
+            if self.what != "location":
+                return f"unfinished: {again} goes on with it"
+            if away:
+                return f"unfinished move to another place: {elsewhere} (`--give-up` there ends it)"
+            return f"unfinished: {again} goes on with it, `cl9 migrate location --give-up` gives it up"
+        there = f"{self.target} on the machine where the move was typed" if away and not self.target.startswith("ssh://") else self.target
+        rest = "" if self.what != "location" or "finished" in self.done else \
+            f"; the move is not finished: {elsewhere}" if away else f"; {again} finishes the move"
+        return f"this project has moved to {there}; what is here was left behind{rest}"
 
 
 def hindrance(root: Path) -> str:

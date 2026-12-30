@@ -6,6 +6,7 @@ it was given, and no more of them than it was told to expect."""
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import stat
@@ -17,7 +18,7 @@ from typing import IO
 
 REBUILT = ("node_modules", ".venv", "__pycache__")  # can be built again
 MOVING = ".cl9-moving"  # our unfinished copy, beside the folder it is to become
-PROCESS_STATE = (".cl9/master.pid", ".cl9/migration.json")
+PROCESS_STATE = (".cl9/master.pid", ".cl9/migration.json", ".cl9/migration.lock")
 TREE, NOTES = "tree", "notes"  # the two folders of a stream: the project, and what its agent noted for itself
 
 Item = tuple[str, str, str]  # name in the stream, kind (f, d, l), path here
@@ -68,12 +69,23 @@ def walk(root: Path, prefix: str = TREE) -> Found:
 
 
 def notes(folder: Path | None) -> Found:
-    """The files of the agent's notes: plain files only, and the folders above them as needed."""
+    """The files of the agent's notes: plain files only, and the folders above them as needed. `links` and `special`: what
+    else is there and stays."""
     if folder is None or not folder.is_dir():
         return Found()
     all_of = walk(folder, NOTES)
     files = [i for i in all_of.items if i[1] == "f"]
-    return Found(files, size=all_of.size)
+    links = [*all_of.links, *(name.partition("/")[2] for name, kind, _ in all_of.items if kind == "l")]
+    return Found(files, links=sorted(links), special=all_of.special, size=all_of.size)
+
+
+def snapshot(items: Iterable[Item]) -> str:
+    """What tells that something changed, without reading it: the names, and the size and time of each file."""
+    out = []
+    for name, kind, path in items:
+        st = os.lstat(path)
+        out.append([name, kind, st.st_size, st.st_mtime_ns] if kind == "f" else [name, kind, os.readlink(path) if kind == "l" else ""])
+    return hashlib.sha256(json.dumps(out).encode()).hexdigest()
 
 
 def digest(path: str | Path) -> str:

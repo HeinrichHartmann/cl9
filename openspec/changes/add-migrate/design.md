@@ -42,10 +42,15 @@ start, and a project that has moved away is not registered again.
   migrations: the source need not be a folder here.
 - The parts are asked through `Part.tools` (host programs and their versions), `Isolation.bound` (why the folder cannot be taken elsewhere) and `Agent.memory`.
 - The machine the command is typed on notes a begun move in `state/moving.json`, so that `-p` finds the source between the two registry entries.
-- Two ends, one interface: facts, pack, unpack, check, register, release, start. The local end calls functions; the other end runs the hidden command `cl9 --local _end …` there
+- Two ends, one interface: facts, hold, listing, pack, release, finish, give_up; look, unpack, staged, check, rename, register, start. The local end calls functions; the other end runs the hidden command `cl9 --local _end …` there
   through `providers/ssh.py`. Files go as a tar stream through the machine the command is typed on.
 - Unpacked into a folder beside the target (`.NAME.cl9-moving`), verified against a list of checksums, then renamed.
 - The number of tasks is asked at the target before the switch: this also shows an incompatible tool.
 - A project with a user of its own is read as that user, arrives in the operator's `~/.cl9/moving/`, and gets its user there with `cl9 migrate isolation unix-user` over `ssh -t`.
 - Left out: `node_modules`, `.venv`, `__pycache__`, `.cl9/master.pid`, `.cl9/migration.json`. The plan names those that exist.
 - Order at the switch: source marked as moved and out of its index, target registered, agent started.
+- Each move has a random id: in `state/moving.json` where it is typed, in both records, and in a mark in the outer folder of the unfinished copy (written first,
+  removed last). The mark also has an id of the copy; `register` takes only the copy that was verified. Where the command is typed, a lock per project uuid.
+- `release` compares names, sizes and mtimes (ns) with those at the last listing, so that a file changed after the check stops the switch.
+- A start under way is caught in the agent provider, which asks `migration.hindrance` again right before it launches and once more when the agent is up.
+- Lost `state/moving.json`: before the switch `--give-up` in the source ends the move; after it there is no command to finish it.

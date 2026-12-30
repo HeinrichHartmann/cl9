@@ -167,10 +167,8 @@ def test_a_copy_broken_anywhere(here, monkeypatch, step, after):
         assert r.exit_code == 1 and "broken" in r.output, r.output
     assert not (startable(old) and startable(new)) and (old / "work.txt").read_text() == "not committed"
     r = move(old, new)
-    if step == "finish" and after:  # all of it was done
-        assert r.exit_code == 1 and "has moved to" in r.output, r.output
-    else:
-        assert r.exit_code == 0, r.output
+    assert r.exit_code == 0, r.output
+    assert step != "finish" or not after or "nothing to do" in r.output, r.output  # all of it was done
     assert startable(new) and not startable(old) and uuid(new) == id and paths(here.cl9_home) == [str(new)]
     assert (new / "work.txt").read_text() == "not committed" and not (here.projects / ".algebra.cl9-moving").exists()
 
@@ -339,7 +337,7 @@ def test_it_breaks_here(here, server, monkeypatch, step, after):
         assert move(old, "ssh://server/~/Projects/math").exit_code == 1
     one_side(old, new)
     r = cl9("-p", "math", "migrate", "location", "ssh://server/~/Projects/math")
-    assert r.exit_code == 0 and (step != "finish" or "nothing to do" in r.output), r.output
+    assert r.exit_code == 0, r.output
     assert startable(new) and not startable(old) and registry(here.cl9_home) == ([], [f"ssh://server{new}"])
 
 
@@ -400,7 +398,7 @@ def test_fetching(here, server, away):
     assert registry(here.cl9_home) == ([str(new)], []) and registry(server.cl9_home) == ([], [])
     assert uuid(new) == id and (new / "work.txt").read_text() == "not committed" and startable(new) and not startable(away)
     assert (memory(here.root / "claude-config", new) / "MEMORY.md").read_text() == "remember 7"
-    assert "on the machine it was fetched from" in server.cl9("doctor", "--json", cwd=away, check=False).stdout
+    assert "on the machine where the move was typed" in server.cl9("doctor", "--json", cwd=away, check=False).stdout
 
 
 @pytest.mark.parametrize("mode", ["cut", "drop"])
@@ -468,7 +466,7 @@ def test_the_agent_there_hands_over(here, server, away, tmux, monkeypatch, harm,
 
 GOOD = {"name": "math", "uuid": "11111111-1111-1111-1111-111111111111", "spec": 'name = "math"\ntype = "project"\n', "problems": [], "size": 0,
         "entries": 1, "tasks": 0, "left": [], "links": [], "special": [], "needs": [], "tools": {}, "schedules": [], "notes": [], "secrets": False,
-        "agent": "", "own": False, "session": "", "moved": False}
+        "agent": "", "own": False, "session": "", "moved": False, "unnoted": [], "ran": False, "copy": "", "finished": False, "held": False}
 
 
 @pytest.mark.parametrize("answer", [

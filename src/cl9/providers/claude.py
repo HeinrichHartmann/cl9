@@ -13,6 +13,7 @@ from importlib import resources
 from pathlib import Path
 
 from .. import env, skills
+from ..migration import hindrance
 from ..parts import (
     Agent,
     Difference,
@@ -256,9 +257,19 @@ class ClaudeCode(Agent):
         return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
 
     def _launch(self, command: list[str]) -> None:
+        self._may_run()  # asked again here: a move may have begun while the environment was made ready
         (self.project.path / MASTER_PID).unlink(missing_ok=True)  # nobody runs: a leftover record must not outlive this launch
         self.project.screen.run(command)
         self._came_up()
+        try:
+            self._may_run()  # or while it came up
+        except ScreenError:
+            self.stop()
+            raise
+
+    def _may_run(self) -> None:
+        if why := hindrance(self.project.path):
+            raise ScreenError(why)
 
     def _came_up(self) -> None:
         """Its first event says so. A question it asks before that, such as whether to trust the folder, only its owner can answer."""

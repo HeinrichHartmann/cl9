@@ -53,7 +53,10 @@ without `--public`.
 ### Requirement: Location
 `cl9 migrate location TARGET` SHALL move the project to a path on this machine, or with `ssh://SERVER[/PATH]` to another machine, and with `-p` fetch it from one. It SHALL carry
 uncommitted work, local tickets and the agent's memory, keep uuid and name, verify the copy by checksums, and say what does not come along. It SHALL refuse a target that lacks what
-the project needs or its isolation, or where something is already.
+the project needs or its isolation, or where something is already. A move SHALL have a random id, made where the command is typed at the first yes and kept there and
+in the records at both ends; a step with another id than the record's SHALL be refused. A source that is marked moved SHALL NOT be copied to a free target again.
+Until it is marked moved, `cl9 migrate location --give-up` in the source (or with `-p`) SHALL end the move. The plan SHALL show what runs at another machine
+(isolation, the agent provider with its arguments, `screen.wrap`) and whether the agent is started there; what it does not say SHALL NOT be done.
 
 #### Scenario: To another machine
 - **WHEN** a project moves to another machine
@@ -66,3 +69,19 @@ the project needs or its isolation, or where something is already.
 #### Scenario: Damaged copy
 - **WHEN** a file at the target differs from the source
 - **THEN** nothing is switched, and the project stays registered at the source
+
+#### Scenario: Wrong machine
+- **WHEN** a move was typed on one machine and a command with the same target is typed on another, such as the source
+- **THEN** nothing is moved, and the message says to run it again on the machine where it was typed, with no command to type here
+
+#### Scenario: Two at once
+- **WHEN** a second run begins while one goes on, on the same machine or fetching from a second one
+- **THEN** it is refused, and only a copy that was verified is ever registered
+
+#### Scenario: Giving up
+- **WHEN** an unfinished move is given up before the source is marked moved
+- **THEN** its record is removed, the agent can start at the source, the unfinished copy is named, and a run still going on stops without switching
+
+#### Scenario: No giving up after the switch
+- **WHEN** the source is marked moved
+- **THEN** `--give-up` is refused, and the same command finishes the move
