@@ -156,6 +156,8 @@ class Manifest:
             out.append(f"`storage.visibility` must be one of {', '.join(VISIBILITIES)}")
         if self.pages not in (None, True, False):
             out.append("`storage.pages` must be true or false")
+        if "node" in self.labels:
+            out.append("label `node` is cl9's own, the machine a project is on: remove it from [labels]")
         out += [f"label `{k}` must be a string" for k, v in self.labels.items() if not isinstance(v, str)]
         return out
 

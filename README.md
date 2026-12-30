@@ -37,8 +37,8 @@ cl9 agent start|stop|restart|pin|reset                         # the project's a
 cl9 send [--force] "<text>"                                    # type text + a reply instruction into the master session (refused while it is working/blocked); prints the msg id
 cl9 msg ls|show <id> [--json]                                  # messages sent to this project and their replies; `msg reply <id> [-f FILE] [--status done|partial|declined]` writes one
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
-cl9 broadcast [-p PROJECTS] [-l key=value] [--yes] [--keep-going] [--json] <cmd> [args]
-                                                               # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
+cl9 broadcast [-p PROJECTS] [-l key=value]... [--local] [--yes] [--keep-going] [--json] <cmd> [args]
+                                                               # run `cl9 <cmd>` in each selected project (info, doctor: no prompt), see "Broadcast"
 cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
 cl9 migrate location PATH | ssh://SERVER/PATH                # move the project, also to another machine; with -p also fetch it; asks first
 cl9 migrate tasks github [--public]                          # carry all beads tickets over to GitHub issues, closed ones too; asks first
@@ -167,13 +167,14 @@ without `[secrets]` means, cl9 does none of this.
 ```bash
 cl9 doctor                                      # says which credentials are missing and where to get them
 cl9 secrets set GH_TOKEN                         # asks for one line without showing it, or reads stdin (`< FILE`)
+cl9 secrets set REGION=eu-1                      # also NAME=VALUE: the value is then in your shell's history and visible in the process list
 cl9 secrets list
 cl9 secrets get GH_TOKEN                         # prints it
 ```
 
 The files are not encrypted: cl9 relies on the machine's disk for that. They belong to the user the project runs as, for that user only
 (`cl9 doctor --fix` corrects it), and an agent can read all secrets of its project. Writing a file yourself is as good as `secrets set`.
-With `-p` the commands also work for a project on another machine; the value goes there on stdin.
+With `-p` the commands also work for a project on another machine, `set` and `list` under `cl9 broadcast` for several; the value goes there on stdin.
 
 ### Scheduled prompts
 
@@ -184,7 +185,7 @@ cl9 reads it, and there is none in a project.
 ```toml
 [morning]
 cron = "30 7 * * mon-fri"    # five fields, local time
-to = "status=active"         # a label, as `broadcast -l`; or whole uuids, comma-separated; or "all". No names.
+to = "status=active"         # one label, as `broadcast -l` (not `node`); or whole uuids, comma-separated; or "all". No names.
 text = "Morning routine: check open tasks and tell me what needs me."
 ```
 
@@ -222,10 +223,24 @@ cl9 registry refresh                                # goes to every project and 
 - It needs SSH access that works without a question, and cl9 on the other machine (`~/.local/bin` is searched too). Nothing else runs there.
 - Each machine has a registry of its own, and they are never synchronized. A project made elsewhere appears here after an import.
 - If a project has moved, commands for it stop with an error, and importing it again offers the new location. Entries of projects that are gone are removed by `cl9 global doctor --fix --yes`.
-- `cl9 --local` leaves other machines out. `cl9 broadcast` and the schedule are about local projects so far.
+- `cl9 --local` leaves other machines out. The schedule is about the projects of its own machine.
 - `cl9 migrate location` moves a project to another machine or fetches it, see "Moving a project".
 - `cl9 global ui` and cl9d show these projects too; the selector says the machine, and which are not reached. While a project is open, its machine runs `cl9 _watch`, which
   only reads; it ends some minutes after the last browser left. cl9d cannot answer a question of SSH's: a key that needs a passphrase means "not reached". The UI still has no login.
+
+## Broadcast
+`-p` is for one project (`-p A -p B` and `-p A,B` are errors), `cl9 broadcast` for several: all projects of the registry, also on other machines.
+```
+cl9 broadcast doctor                                        # every project, wherever it is; --local: this machine only
+cl9 broadcast -l type=development -l node=server doctor     # several -l have to match all
+cl9 broadcast -p math,penny agent start                     # by name or beginning of the uuid
+cl9 broadcast -p math,penny secrets set API_KEY             # asks once, or reads stdin once
+```
+- `-l` knows `type`, `status`, a project's own `[labels]`, and `node`: the server's name as in its location, for this machine its short host name. No project sets `node` itself. What a project elsewhere says of itself is asked from its machine each time.
+- A changing command shows all projects with their node and asks once (`--yes` skips that). Every machine needed is asked first: if one is not reached, a project is not at its location, one uuid is in several places or the cl9 there is too old, nothing runs. `--keep-going` runs the others and names what was left out.
+- A reading command goes on without them and says so. In both cases the exit code is then 1.
+- On another machine the command runs as with `cl9 -p`, without a terminal: what needs a person there does not run. `-f FILE` names a file here, so it goes with local projects only.
+- `secrets set` and `secrets list` work under broadcast, `secrets get` does not. The value goes to other machines by stdin only.
 
 ## Moving a project
 

@@ -1,5 +1,6 @@
 """Commands about one project, each a function `f(project, ...)` defined once and registered twice (ADR 0005 §4, 0016): under
-`cl9` for the project here, and under `cl9 broadcast` for each selected one, one at a time."""
+`cl9` for the project here, and under `cl9 broadcast` for each selected one, one at a time. Selected projects on other nodes are
+run by their own cl9, as `cl9 -p` does it (ADR 0025 §10)."""
 
 from __future__ import annotations
 
@@ -7,8 +8,8 @@ import contextlib
 import io
 import json
 import os
-import re
 import shlex
+import socket
 import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -17,12 +18,11 @@ from typing import TextIO
 
 import click
 
-from . import projects
+from . import projects, registry
+from .location import Location
 from .manifest import MANIFEST, STANDARD, Manifest, ManifestError, find_root
 from .migration import in_migration, moving_lines
 from .project import Project
-
-UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
 class Words(click.Group):
@@ -42,17 +42,22 @@ class OneProject(click.Command):
 
 
 CHOSEN = "cl9.project"  # in click's `meta`: uuid and folder of the project that `-p` chose on this machine
+ONCE = "cl9.once"  # there too: arguments made on the node that broadcasts, the same for all projects
+LOCAL_ONLY = "cl9.local"  # there too: `cl9 --local`
 
 
 @click.group(cls=Broadcast)
 @click.option("-p", "--projects", "which", multiple=True, metavar="PROJECTS",
               help="Only these, comma-separated: each by its name or the beginning of its uuid")
-@click.option("-l", "--label", "selector", metavar="KEY=VALUE", help="Select projects with this label value")
+@click.option("-l", "--label", "selectors", multiple=True, metavar="KEY=VALUE",
+              help="Only those with this value of `type`, `status`, a label of their own or `node`; several have to match all")
+@click.option("--local", is_flag=True, help="This node only: no other one is asked")
 @click.option("--yes", is_flag=True, help="Do not ask before running a changing command")
 @click.option("--keep-going", is_flag=True, help="Continue after a failure (changing commands)")
 @click.option("--json", "as_json", is_flag=True, help="Print one JSON array of the commands' JSON output")
 def broadcast(**_: object) -> None:
-    """Run `cl9 CMD [ARGS]` in every selected project. Options come first, then the default is all projects."""
+    """Run `cl9 CMD [ARGS]` in every selected project, also on other nodes. Options come first, then the default is all
+    projects of the registry."""
 
 
 def here(path: Path | None = None) -> Project:
@@ -95,9 +100,24 @@ class Command:
     changes: bool | str  # does it change anything? The name of an option: only with that one
     old_standard: bool  # it also runs on a project of an older standard
     once: Callable[[], dict[str, str]]  # more arguments, made once for all projects
+    # for a command with an argument NAME[=VALUE] whose value is a secret: how to ask for the value of NAME
+    secret: Callable[[str], str] | None = None
 
     def here(self, path: Path | None = None, **values: object) -> None:
-        click.get_current_context().exit(self.f(here(path), **values, **self.once()) or 0)
+        ctx = click.get_current_context()
+        project = here(path)
+        if self.secret:
+            values = self.read(apart(values))
+        ctx.exit(self.f(project, **values, **{**self.once(), **ctx.meta.get(ONCE, {})}) or 0)
+
+    def read(self, values: dict[str, object]) -> dict[str, object]:
+        """With the secret value, asked for unless the words gave it."""
+        assert self.secret is not None
+        if values["value"] is None:
+            values = {**values, "value": self.secret(str(values["name"]))}
+        if not values["value"]:
+            raise click.ClickException("empty value, nothing stored")
+        return values
 
     def everywhere(self, path: Path | None = None, **values: object) -> None:
         if path is not None:
@@ -112,11 +132,17 @@ class Command:
         run_all(self, values, changing, **ctx.params)
 
 
+def apart(values: dict[str, object]) -> dict[str, object]:
+    """NAME=VALUE, split at the first `=`; without one the value is None, to be asked for."""
+    name, sep, value = str(values["name"]).partition("=")
+    return {**values, "name": name, "value": value if sep else None}
+
+
 def command(groups: tuple[click.Group, click.Group], *names: str, changes: bool | str, old_standard: bool = False,
-            once: Callable[[], dict[str, str]] = dict, **settings: bool) -> Callable[[Callable[..., int | None]], Callable[..., int | None]]:
+            once: Callable[[], dict[str, str]] = dict, secret: Callable[[str], str] | None = None, **settings: bool) -> Callable[[Callable[..., int | None]], Callable[..., int | None]]:
     """Register a function under both groups, by its click options and docstring. `names`: the name and its aliases."""
     def register(f: Callable[..., int | None]) -> Callable[..., int | None]:
-        params, c = [*reversed(getattr(f, "__click_params__", []))], Command(names[0], f, changes, old_standard, once)
+        params, c = [*reversed(getattr(f, "__click_params__", []))], Command(names[0], f, changes, old_standard, once, secret)
         for group, run in zip(groups, (c.here, c.everywhere), strict=True):
             for name in names:
                 kind = OneProject if group is groups[0] else click.Command
@@ -139,9 +165,14 @@ class Target:
     name: str
     path: str
     manifest: Manifest | None
-    state: str = "pending"  # ok | failed | skipped | not run
+    state: str = "pending"  # ok | failed | skipped | not run | left out
     exit: int | None = None
     output: str = ""
+    node: str = ""
+    at: Location | None = None  # None: on this node
+    labels: dict | None = None  # None: not known
+    standard: int = 0
+    problem: str = ""  # why it is left out
 
 
 def select(uuids: list[str], label: tuple[str, str] | None) -> list[Target]:
@@ -158,12 +189,47 @@ def select(uuids: list[str], label: tuple[str, str] | None) -> list[Target]:
     return out
 
 
-def named(which: tuple[str, ...]) -> list[str]:
-    """The uuids of the projects that `-p` names. An error when one of them does not say which project is meant."""
-    reg, out = projects.registered(), []
+def node_of(at: Location | None) -> str:
+    """The attribute `node`: the server's name as in the location, for this node the short host name."""
+    return at.server if at else socket.gethostname().split(".")[0]
+
+
+def gather(uuids: list[str], wanted: list[tuple[str, str]], local: bool) -> list[Target]:
+    """The projects of the registry, on all nodes or with `local` on this one, with these uuids (none: all) and all these
+    attributes, by name. Each node is asked for the attributes of its projects, unless `uuids` or `node` rules it out. A
+    project whose attributes cannot be had is in the list, with the reason."""
+    entries, manifests = registry.entries(local), {e.path: m for e, m in projects.registered()}
+    handles, places = [(uuid, name) for uuid, name, _, _ in entries], {}
+    for uuid, _, at, path in entries:
+        places.setdefault(uuid.casefold(), []).append(str(at or path))
+    want, found = {u.casefold() for u in uuids}, {}
+    for uuid, name, at, path in entries:
+        node, key = node_of(at), uuid.casefold()
+        if uuids and key not in want or any(k == "node" and v.casefold() != node.casefold() for k, v in wanted):
+            continue
+        t = Target(uuid, projects.shorten(uuid, handles), name or registry.MISSING, path, None if at else manifests.get(path), node=node, at=at)
+        if not at:
+            t.labels, t.standard = (t.manifest.selector_labels(), t.manifest.standard) if t.manifest else ({}, 0)
+        if len(places[key]) > 1:  # it never picks one (ADR 0025 §3)
+            t.problem = "its uuid is in several places: " + ", ".join(places[key])
+        found.setdefault(key, t)  # once, also when it is in several places
+    there = [t for t in found.values() if t.at and not t.problem]
+    for t, (problem, row) in zip(there, registry.reach([(t.uuid, t.at) for t in there if t.at]), strict=True):
+        if problem:
+            t.problem = problem
+        else:
+            t.name, t.labels, t.standard = row["project"], row["labels"], row["standard"]
+    matches = lambda t: t.labels is None or all(k == "node" or t.labels.get(k) == v for k, v in wanted)
+    return sorted(filter(matches, found.values()), key=lambda t: ("" if t.name == registry.MISSING else t.name.casefold(), t.uuid))
+
+
+def named(which: tuple[str, ...], local: bool = False) -> list[str]:
+    """The uuids of the projects that `-p` names, as `cl9 -p` finds one. An error when one of them does not say which project
+    is meant."""
+    out = []
     for word in (w for value in which for w in value.split(",")):
         try:
-            out.append(projects.resolve(word.strip(), reg).uuid)
+            out.append(registry.find(word.strip(), local).uuid)
         except LookupError as e:
             raise click.ClickException(str(e.args[0])) from None
     return out
@@ -175,7 +241,7 @@ def parse_to(to: str) -> tuple[list[str], tuple[str, str] | None]:
     if to == "all":
         return [], None
     parts = [p.strip() for p in to.split(",")]
-    if all(UUID.fullmatch(p) for p in parts):
+    if all(projects.UUID.fullmatch(p) for p in parts):
         return [p.lower() for p in parts], None
     key, _, value = to.partition("=")
     if key and value:
@@ -211,12 +277,17 @@ def streams(out: TextIO | io.TextIOBase, err: TextIO | io.TextIOBase) -> Iterato
             sys.stdin = stdin
 
 
-def run_one(c: Command, t: Target, values: dict[str, object], as_json: bool) -> None:
-    assert t.manifest is not None  # else it was skipped
+def run_one(c: Command, t: Target, values: dict[str, object], as_json: bool, there: list[str], once: dict[str, str]) -> None:
+    """In this process for a project here; on another node its cl9 runs the words `there`, as for `cl9 -p`."""
     buffer, lines = io.StringIO(), Prefixed(sys.stdout, f"{t.short} {t.name}| ")
     with streams(buffer, sys.stderr) if as_json else streams(lines, lines):
         try:
-            t.exit = c.f(Project(Path(t.path), t.manifest), **values) or 0
+            if t.at:
+                stdin = os.fsencode(str(values["value"])) if c.secret else b""
+                t.exit = registry.run(registry.Place(t.uuid, t.name, t.path, t.at), there, stdin, once)
+            else:
+                assert t.manifest is not None  # else it was skipped
+                t.exit = c.f(Project(Path(t.path), t.manifest), **values) or 0
         except click.ClickException as e:
             click.echo(f"Error: {e.format_message()}", err=True)
             t.exit = e.exit_code
@@ -227,47 +298,84 @@ def run_one(c: Command, t: Target, values: dict[str, object], as_json: bool) -> 
     t.state, t.output = "ok" if t.exit == 0 else "failed", buffer.getvalue()
 
 
-def run_all(c: Command, values: dict[str, object], changing: bool, *, which: tuple[str, ...], words: list[str], selector: str | None, yes: bool,
-            keep_going: bool, as_json: bool) -> None:
+def _name_length(words: list[str]) -> int:
+    """How many of the words name the command: 2 for `secrets set`."""
+    cmd, n = broadcast, 0
+    while isinstance(cmd, click.Group) and n < len(words) and words[n] in cmd.commands:
+        cmd, n = cmd.commands[words[n]], n + 1
+    return n
+
+
+def _file_named(value: object) -> bool:
+    """Whether -f names a file, not stdin."""
+    return value is not None and str(value if isinstance(value, Path) else getattr(value, "name", value)) not in ("-", "<stdin>")
+
+
+def run_all(c: Command, values: dict[str, object], changing: bool, *, which: tuple[str, ...], words: list[str], selectors: tuple[str, ...],
+            local: bool, yes: bool, keep_going: bool, as_json: bool) -> None:
     """Run a command in the selected projects, in the order of their names."""
     if as_json and "as_json" not in values:
         raise click.ClickException(f"`{c.name}` has no --json")
-    key, sep, value = (selector or "").partition("=")
-    if selector is not None and not sep:
+    wanted = [(k, v) for k, sep, v in (s.partition("=") for s in selectors) if sep]
+    if len(wanted) != len(selectors):
         raise click.UsageError("-l expects key=value")
     if as_json and changing and not yes:
         raise click.ClickException("--json with a changing command requires --yes")
-    targets = select(named(which), (key, value) if selector else None)
+    n = _name_length(words)
+    there, shown = [*words[:n], *(["--json"] if as_json else []), *words[n:]], words
+    if c.secret:  # the value is in no words that are shown or sent
+        values = apart(values)
+        if values["value"] == "":
+            raise click.ClickException("empty value, nothing stored")
+        there, shown = [*words[:n], "--", str(values["name"])], [*words[:n], str(values["name"])]
+    local = local or click.get_current_context().meta.get(LOCAL_ONLY, False)
+    targets = gather(named(which, local) if which else [], wanted, local)
+    run, left = [t for t in targets if not t.problem], [t for t in targets if t.problem]
     say = lambda s="": click.echo(s, err=as_json)
-    say(f"cl9 {shlex.join(words)}  on {len(targets)} projects:")
-    more = c.once()
-    values = {**values, **more, **({"as_json": True} if as_json else {})}
-    for k, v in more.items():
+    say(f"cl9 {shlex.join(shown)}  on {len(run)} projects:")
+    once = c.once()
+    values = {**values, **once, **({"as_json": True} if as_json else {})}
+    for k, v in once.items():
         say(f"{k.replace('_', ' ')}: {v}")
-    for t in targets:
-        say(f"  {t.short}  {t.name}")
+    elsewhere = any(t.at for t in targets)  # then the node is said
+    line = lambda t: f"  {t.short}  {t.name}" + (f"  ({t.node})" if elsewhere else "")
+    for t in run:
+        say(line(t))
+    if left:
+        say("left out:")
+        for t in left:
+            t.state = "left out"
+            say(f"{line(t)}: {t.problem}")
+        if changing and not keep_going:
+            raise click.ClickException(f"{len(left)} project(s) left out: nothing ran; --keep-going runs the others")
+    if any(t.at for t in run) and _file_named(values.get("file")):
+        raise click.UsageError("-f names a file on this node, which the others cannot read: add --local, or select by -p or -l node=")
     if changing and not yes:
         if not sys.stdin.isatty():
             raise click.ClickException("changing command: confirm on a terminal or pass --yes; nothing ran")
         click.confirm("run?", abort=True)
+    if c.secret and run:
+        values = c.read(values)
     stopped = False
-    for t in targets:
-        reason = "manifest missing" if t.manifest is None else \
-            "needs `cl9 doctor --fix`" if t.manifest.standard < STANDARD and not c.old_standard else ""
+    for t in run:
+        reason = "manifest missing" if not t.at and t.manifest is None else \
+            "needs `cl9 doctor --fix`" if t.standard < STANDARD and not c.old_standard else ""
         if reason:
             t.state = "skipped"
             say(f"{t.short} {t.name}| skipped: {reason}")
         elif stopped:
             t.state = "not run"
         else:
-            run_one(c, t, values, as_json)
+            run_one(c, t, values, as_json, there, once)
             stopped = t.state == "failed" and changing and not keep_going
     count = {s: sum(t.state == s for t in targets) for s in ("ok", "failed", "skipped", "not run")}
     if as_json:
-        click.echo(json.dumps([{"uuid": t.uuid, "name": t.name, "path": t.path, "exit": t.exit, "result": _parse(t.output)}
-                               for t in targets], indent=2))
-    say("summary: " + ", ".join(f"{n} {s}" for s, n in count.items()))
-    click.get_current_context().exit(1 if count["failed"] else 0)
+        click.echo(json.dumps([{"uuid": t.uuid, "name": t.name, "path": t.path, "node": t.node, "exit": t.exit, "result": _parse(t.output),
+                                **({"problem": t.problem} if t.problem else {})} for t in targets], indent=2))
+    say("summary: " + ", ".join(f"{n} {s}" for s, n in count.items()) + (f", {len(left)} left out" if left else ""))
+    if left:
+        say("left out: " + ", ".join(f"{t.name} ({t.node})" for t in left))
+    click.get_current_context().exit(1 if count["failed"] or left else 0)
 
 
 def _parse(text: str):

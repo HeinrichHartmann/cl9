@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 import os
 import selectors
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -107,6 +109,39 @@ def attach(argv: list[str], cwd: Path | None = None, env: Mapping[str, str] | No
         assert p.stdout is not None  # stdout=PIPE
         for line in p.stdout:
             sys.stdout.write(line)
+    return p.returncode
+
+
+def relay(argv: list[str], input: bytes) -> int:
+    """Run to the end with `input` as stdin, and pass what it prints on to stdout and stderr, each in whole lines as they
+    arrive. Returns the exit code. OSError when it cannot start."""
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+        assert p.stdin is not None and p.stdout is not None and p.stderr is not None  # pipes
+        stdin = p.stdin
+
+        def feed() -> None:  # beside the reading: neither side may wait for the other
+            with contextlib.suppress(OSError):  # it need not read it all
+                stdin.write(input)
+            with contextlib.suppress(OSError):
+                stdin.close()
+
+        threading.Thread(target=feed, daemon=True).start()
+        rest = {p.stdout: b"", p.stderr: b""}
+        with selectors.DefaultSelector() as ready:
+            for pipe, into in ((p.stdout, sys.stdout), (p.stderr, sys.stderr)):
+                ready.register(pipe, selectors.EVENT_READ, into)
+            while ready.get_map():
+                for key, _ in ready.select():
+                    pipe, chunk = key.fileobj, os.read(key.fd, 65536)
+                    lines, newline, tail = (rest[pipe] + chunk).rpartition(b"\n")  # type: ignore[index]
+                    rest[pipe] = tail  # type: ignore[index]
+                    if newline:
+                        key.data.write((lines + newline).decode(errors="replace"))
+                        key.data.flush()
+                    if not chunk:
+                        ready.unregister(pipe)
+        for pipe, into in ((p.stdout, sys.stdout), (p.stderr, sys.stderr)):
+            into.write(rest[pipe].decode(errors="replace"))
     return p.returncode
 
 

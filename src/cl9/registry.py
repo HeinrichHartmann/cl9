@@ -23,7 +23,6 @@ from typing import TypeAlias
 import click
 
 from . import env, index, location, projects
-from .broadcast import UUID
 from .location import Location
 from .manifest import MANIFEST, Manifest, ManifestError
 from .migration import Record, hindrance, in_migration
@@ -103,6 +102,7 @@ def _at_path(path: Path) -> dict:
         return row | {"problem": BROKEN}
     agent = Project(path, m).agent
     rec = agent.status()
+    row |= {"labels": {k: v for k, v in m.selector_labels().items() if isinstance(v, str)}, "standard": m.standard}
     if line := in_migration(path):  # only when there is one: fields are only added
         row["migration"] = line
     return row | {"uuid": m.uuid, "project": m.name, "agent": rec.state if rec else None,
@@ -149,10 +149,16 @@ def _rows(data: object) -> list[dict]:
         agent, outdated = row.get("agent"), row.get("outdated")
         if not isinstance(agent, str | None) or agent is not None and len(agent) > TEXT_LIMIT or not isinstance(outdated, bool):
             raise ValueError("not an agent's state")
-        if not kept["path"].startswith("/") or not (kept["problem"] or UUID.fullmatch(kept["uuid"])):
+        if not kept["path"].startswith("/") or not (kept["problem"] or projects.UUID.fullmatch(kept["uuid"])):
             raise ValueError("a project without a uuid or an absolute path")
         if "migration" in row:
             kept["migration"] = _text(row, "migration")
+        if "labels" in row:
+            labels, standard = row["labels"], row.get("standard")
+            if not isinstance(labels, dict) or not isinstance(standard, int) or \
+                    not all(isinstance(v, str) and len(k) <= TEXT_LIMIT and len(v) <= TEXT_LIMIT for k, v in labels.items()):
+                raise ValueError("not a project's labels")
+            kept |= {"labels": {ssh.clean(k): ssh.clean(v) for k, v in labels.items()}, "standard": standard}
         out.append({**kept, "agent": ssh.clean(agent) if agent is not None else None, "outdated": outdated})
     return out
 
@@ -224,7 +230,7 @@ def _state(at: Location, uuid: str, answers: dict[Location, Answer]) -> tuple[st
     return row["problem"], row
 
 
-def _entries(local: bool) -> list[tuple[str, str, Location | None, str]]:
+def entries(local: bool) -> list[tuple[str, str, Location | None, str]]:
     """uuid, name, location (None: here) and path of every entry of the registry; with `local`, of this machine's only."""
     out: list[tuple[str, str, Location | None, str]] = [(e.uuid, m.name if m else "", None, e.path) for e, m in projects.registered()]
     if not local:
@@ -235,7 +241,7 @@ def _entries(local: bool) -> list[tuple[str, str, Location | None, str]]:
 
 def handles() -> list[tuple[str, str]]:
     """uuid and name of every entry, which short uuids have to tell apart."""
-    return [(uuid, name) for uuid, name, _, _ in _entries(local=False)]
+    return [(uuid, name) for uuid, name, _, _ in entries(local=False)]
 
 
 # ---- which project ------------------------------------------------------------------------------
@@ -255,7 +261,7 @@ class Place:
 def find(which: str, local: bool) -> Place:
     """The one project in the registry that `which` means (ADR 0026); with `local`, here only. LookupError says why there is
     none: it never picks one, also not between two places of one uuid."""
-    places = [Place(uuid, name, path, at) for uuid, name, at, path in _entries(local)]
+    places = [Place(uuid, name, path, at) for uuid, name, at, path in entries(local)]
     hs = [(p.uuid, p.name) for p in places]
     uuids = {places[n].uuid.casefold() for n in projects.fitting(which, hs)}
     fits = [p for p in places if p.uuid.casefold() in uuids]
@@ -268,10 +274,11 @@ def find(which: str, local: bool) -> Place:
     raise LookupError(f"{which!r} fits several projects, {why}; nothing ran:{lines}")
 
 
-def attach(at: Location, args: list[str]) -> int:
-    """Run `cl9 ARGS` on that machine in the user's terminal; its exit code."""
+def attach(at: Location, args: list[str], stdin: bytes | None = None) -> int:
+    """Run `cl9 ARGS` on that machine; its exit code. In the user's terminal, or with `stdin` given that as its input, nothing
+    asked, and its output passed on line by line."""
     try:
-        return ssh.attach(at.host, args, port=at.port)
+        return ssh.attach(at.host, args, port=at.port) if stdin is None else ssh.relay(at.host, args, stdin, port=at.port)
     except ssh.NotReached as e:
         raise click.ClickException(f"{at.label}: not reached, nothing ran: {e}") from None
     except ssh.NoCl9 as e:
@@ -280,11 +287,11 @@ def attach(at: Location, args: list[str]) -> int:
         raise click.ClickException(f"{at.label}: {e}; it is not known whether the command was carried out") from None
 
 
-def run(place: Place, words: list[str]) -> int:
-    """Run `cl9 WORDS` for a project on another machine; its exit code."""
+def run(place: Place, words: list[str], stdin: bytes | None = None, once: dict[str, str] | None = None) -> int:
+    """Run `cl9 WORDS` for a project on another machine; its exit code. `once`: arguments of a broadcast. See `attach`."""
     at = place.at
     assert at is not None
-    code = attach(at, ["_at", at.path, place.uuid, *words])
+    code = attach(at, ["_at", *(f"--once={k}={v}" for k, v in (once or {}).items()), at.path, place.uuid, *words], stdin)
     if code == NOT_THERE:
         raise click.ClickException(f"{place.name or place.uuid} is not at {at}; nothing ran. If it has moved, "
                                    "`cl9 registry import` tells the registry where to")
@@ -474,13 +481,31 @@ def view(only: Location | None = None) -> tuple[list[dict], list[str]]:
     return out, [f"{m.label}: {a.problem}: {a.detail}" for m, a in answers.items() if a.problem]
 
 
+def reach(wanted: Sequence[tuple[str, Location]]) -> list[tuple[str, dict]]:
+    """For `broadcast`, of each of these projects, by uuid and location: why it cannot be run there, else "" and what its
+    machine says of it, with `labels` and `standard`. Each machine is asked once, all at the same time."""
+    answers = _ask_for([at for _, at in wanted])
+    out, names = [], {}
+    for uuid, at in wanted:
+        state, row = _state(at, uuid, answers)
+        if not state and "labels" not in row:
+            state = "its cl9 is too old for broadcast: update it there"
+        if not state:
+            names[uuid] = row["project"]
+        elif detail := answers[at.machine].detail:
+            state = f"{state}: {detail}"
+        out.append((state, row))
+    saw(names)
+    return out
+
+
 def refresh(local: bool) -> list[tuple[str, str, str, str]]:
     """Go to every project of the registry; note those that are there, and return uuid, name, location and what is wrong
     of the others."""
-    entries = _entries(local)
-    answers = _ask_for([at for _, _, at, _ in entries if at])
+    found = entries(local)
+    answers = _ask_for([at for _, _, at, _ in found if at])
     failed, names = [], {}
-    for uuid, name, at, path in entries:
+    for uuid, name, at, path in found:
         if at:
             state, row = _state(at, uuid, answers)
         else:

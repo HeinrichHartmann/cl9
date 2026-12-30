@@ -54,7 +54,7 @@ def _here(reg: projects.Registered) -> list[dict]:
 
 
 def everything(as_json: bool, local: bool) -> None:
-    """All projects; with some elsewhere, and not `local`, those too, each with the machine it is on."""
+    """All projects; with some elsewhere, and not `local`, those too, each with the node it is on."""
     reg = projects.registered()
     out, keys, errors = _here(reg), ("project", "uuid", "agent", "path"), []
     registry.saw({p["uuid"]: p["project"] for p in out if p["project"] != registry.MISSING})
@@ -64,7 +64,7 @@ def everything(as_json: bool, local: bool) -> None:
         out = [{**p, "machine": registry.LOCAL, "reached": True, "problem": "", "seen": seen.get(p["uuid"], ("", ""))[0] or None}
                for p in out]
         out = sorted(out + rows, key=lambda p: (p["project"].casefold(), p["uuid"]))
-        keys = ("project", "uuid", "machine", "agent", "path")
+        keys = ("project", "uuid", "node", "agent", "path")
     places: dict[str, list[str]] = {}
     for p in out:
         if not p.get("problem"):
@@ -113,7 +113,7 @@ def _shown(p: dict, handles: list[tuple[str, str]]) -> dict:
     if note and p["seen"]:
         note += f", seen {local_time(p['seen'])}"
     agent = f"{p['agent']}, outdated" if p["agent"] and p["outdated"] else p["agent"]
-    return {**p, "uuid": projects.shorten(p["uuid"], handles), "machine": machine + (f" ({note})" if note else ""),
+    return {**p, "uuid": projects.shorten(p["uuid"], handles), "node": machine + (f" ({note})" if note else ""),
             "path": home(p["path"]) if machine == registry.LOCAL else p["path"], "agent": "in migration" if p.get("migration") else agent}
 
 
