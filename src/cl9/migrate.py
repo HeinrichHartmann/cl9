@@ -9,12 +9,15 @@ import time
 import click
 
 from . import env, msgs, privileges, sending
+from .migrate_isolation import ToOperator, ToUser
 from .migration import HANDOVER, Migration, Options, Record
 from .parts import PartError
 from .project import Project
 
 # WHAT -> TARGET -> migration. An empty target stands for any, such as a path.
-KNOWN: dict[str, dict[str, type[Migration]]] = {}
+KNOWN: dict[str, dict[str, type[Migration]]] = {
+    "isolation": {"unix-user": ToUser, "none": ToOperator},
+}
 
 ASK = (f"This project is about to change: `cl9 migrate {{what}} {{target}}`. You will be ended, and a new conversation goes on in your place. Write what it needs to know "
        f"into {HANDOVER}: what is in work, what was decided, what is open, and the next steps. No secrets. Start nothing new. Reply when the file is written.")

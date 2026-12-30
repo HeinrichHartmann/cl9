@@ -70,8 +70,8 @@ BOTH = (main, broadcast)
 @click.option("-v", "--verbose", is_flag=True, help="Also show the parts without a difference")
 @click.option("--strict", is_flag=True, help="Fail on warnings too")
 @click.option("--fix", is_flag=True, help="Fix what differs, then show what is left")
-@click.option("--yes", is_flag=True, help="With --fix: also what needs root, such as moving the project to a user of its own "
-              "([isolation]). Shows the commands and asks; does not ask when run with sudo")
+@click.option("--yes", is_flag=True, help="With --fix: also what needs your OK, such as repairing the home of the project's user or new "
+              "rules for nono ([isolation]). Shows it and asks; does not ask when run with sudo")
 @click.option("--json", "as_json", is_flag=True, help="Print result and findings as JSON")
 def doctor_(project: Project, verbose: bool, strict: bool, fix: bool, yes: bool, as_json: bool) -> int:
     """Show what differs from the standard and the manifest. Exit 1 on errors (or warnings with --strict)."""
@@ -344,8 +344,8 @@ command(group(BOTH, "presentation", "This project's presentations, in slides/.")
 @click.option("--no-handover", is_flag=True, help="Do not ask the agent to write down what is in work")
 @click.option("--force", is_flag=True, help="Also when the agent is working or waits for an answer")
 def migrate_(what: str, target: str, to: Path | None, public: bool, no_handover: bool, force: bool) -> None:
-    """Change where or how this project lives, and carry its data along: `isolation unix-user`, `tasks github`. Shows what it will do and asks. After a
-    failure the same command goes on."""
+    """Change where or how this project lives, and carry its data along: `isolation unix-user`, `isolation none --to PATH`. Shows what it will do and
+    asks. After a failure the same command goes on."""
     project = here()
     if project.spec.standard < STANDARD:
         raise click.ClickException("needs `cl9 doctor --fix`")

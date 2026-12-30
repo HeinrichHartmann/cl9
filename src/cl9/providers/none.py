@@ -69,6 +69,12 @@ class NoIsolation(Isolation):
     def pending(self) -> list[str]:
         return ["- all rules: the project would run without isolation"] if (self.project.path / AGREED).exists() else []
 
+    def moves(self) -> bool:
+        return False
+
+    def leave(self, to: Path) -> list[str]:
+        return []
+
     def apply(self) -> Path:
         (self.project.path / AGREED).unlink(missing_ok=True)
         return self.project.path
@@ -83,7 +89,8 @@ class NoIsolation(Isolation):
 
     def _foreign(self) -> str:
         user = account.other(self.project.path)
-        return f"the project belongs to the user {user}, but the manifest asks for no isolation: set [isolation] provider = \"unix-user\"" if user else ""
+        return (f"the project belongs to the user {user}, but the manifest asks for no isolation: `cl9 migrate isolation none --to PATH` brings it "
+                "back to you, or set [isolation] provider = \"unix-user\"") if user else ""
 
 
 class UnknownIsolation(NoIsolation):
