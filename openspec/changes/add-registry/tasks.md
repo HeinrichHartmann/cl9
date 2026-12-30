@@ -5,4 +5,5 @@
 - [x] 1.4 `cl9 init LOCATION`, `global doctor`
 ## 2. Roll out
 - [x] 2.1 README, skill
-- [ ] 2.2 Release; tried between two real machines
+- [x] 2.2 Release 2.0.0a15
+- [ ] 2.3 Tried between two real machines
