@@ -183,6 +183,7 @@ def test_there_and_back(sandbox, make):
 
     assert back.is_dir() and not new.exists() and pwd.getpwnam(user)
     assert {p.owner() for p in (back, back / "private.txt", back / "theirs", back / "sub/theirs")} == {ME}
+    assert {p.stat().st_gid for p in (back, back / "private.txt", back / "sub/theirs")} == {pwd.getpwnam(ME).pw_gid}
     assert (back / "private.txt").stat().st_mode & 0o777 == 0o600 and Path("/etc/passwd").owner() == "root"
     acl = subprocess.run(["getfacl", "-R", "-P", "-p", str(back)], check=True, capture_output=True, text=True).stdout
     assert user not in acl and "default:" not in acl, acl

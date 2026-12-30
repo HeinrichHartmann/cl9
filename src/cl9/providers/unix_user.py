@@ -133,7 +133,8 @@ class UnixUser(Isolation):
             raise PartError(f"not moved: {why}")
         me, path = pwd.getpwuid(os.geteuid()), str(self.project.path)
         entries = ",".join([*([f"u:{me.pw_name}"] if me.pw_uid else []), f"u:{who.pw_name}"])
-        self._shown = [["chown", "-R", "--no-dereference", f"{me.pw_name}:", path],
+        # the group by its number: not every chown takes `NAME:` as "and the login group"
+        self._shown = [["chown", "-R", "--no-dereference", f"{me.pw_name}:{me.pw_gid}", path],
                        ["setfacl", "-R", "-P", "-k", "-x", entries, path],  # -k: the defaults, which cl9 set
                        ["mv", "--no-target-directory", "--", path, str(to)]]
         self._dest = to
