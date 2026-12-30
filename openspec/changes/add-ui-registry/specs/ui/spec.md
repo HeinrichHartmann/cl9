@@ -2,8 +2,8 @@
 
 ### Requirement: One UI for all projects
 `cl9 global ui` SHALL serve the same UI for every project of the registry, here and on other machines, with a project selector that says the machine. The selector SHALL follow the
-registry while the server runs, and SHALL show each agent's state. A project's files and tasks SHALL be read only once a client opens it. The UI that cl9d serves SHALL show local
-projects only.
+registry while the server runs, and SHALL show each agent's state. A project's files and tasks SHALL be read only once a client opens it. The UI that cl9d serves SHALL show the
+same projects.
 
 #### Scenario: Project on another machine
 - **WHEN** a project on another machine is opened
@@ -40,3 +40,17 @@ projects only.
 #### Scenario: Master state
 - **WHEN** a project's agent is idle and the selector is opened
 - **THEN** the project is shown as `idle`
+
+## ADDED Requirements
+
+### Requirement: Nothing runs through the UI
+A request SHALL NOT be able to change a project or to choose what runs on any machine. The machine, the path and the uuid of a command SHALL come from the registry here; everything else
+from the browser SHALL be passed as data, never on a command line.
+
+#### Scenario: Unknown project
+- **WHEN** a request names a uuid that is not in the registry
+- **THEN** the answer is 404 and no `ssh` started
+
+#### Scenario: Hostile task id or file name
+- **WHEN** a request for a project elsewhere has shell characters, options or `..` in a task id, deck or file name
+- **THEN** the answer is an error, the text is on no command line, and no file outside `wiki/` and the deck's folder is served
