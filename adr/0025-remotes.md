@@ -110,9 +110,17 @@ or started elsewhere because of it. If the connection breaks during a command, c
   This is accepted: we trust them (0021 §6).
 - Agent forwarding is off, whatever `~/.ssh/config` says.
 - What another machine answers is data: control characters are removed, and nothing in it is run.
-- The web UI shows local projects only. Its login (cl9-bhd) comes before it shows others.
+- **The web UI has no login yet** (cl9-bhd): whoever reaches its address reads everything it shows, other users of the machine too, such as the projects' own. So cl9d, which serves
+  all the time and also on the network, shows local projects only until there is one.
 
-### 8. A project has one home; moving it is a command
+### 8. The web UI
+`cl9 global ui` shows the whole registry, on the machine it is started on and for as long as it runs. The selector says which machine a project is on, and which are not reached.
+
+**The other cl9 reads, this one shows.** When a project elsewhere is opened, one command runs there, `cl9 --local _watch PATH UUID`. It sends tasks, wiki and slides, then every change, as
+lines of JSON over the SSH connection, and answers when the browser wants a comment or an image. It ends when nobody looks any more. Nothing listens on the other machine, no port is
+forwarded, and nothing is stored here.
+
+### 9. A project has one home; moving it is a command
 A project is on one machine. `cl9 migrate location` moves it (0027). It keeps its uuid, and it is gone from the old machine's own projects before its agent starts on the new one, so
 that there are never two.
 
@@ -124,6 +132,7 @@ that there are never two.
   have a say in one, and the question who is right is back.
 - **`registry add` next to `import`**: one command that takes any location does both.
 - **A daemon with an API on each machine**: a second way to log in, versions to keep compatible, one more thing that has to run.
+- **For the web UI, a server on each machine and forwarded ports**: other users of either machine could reach the port.
 - **Mounting folders of other machines**: git, SQLite and locks suffer, and processes and terminals would still be on the other side.
 - **SSH inside the providers**: every provider and every file access would have two ways.
 - **Kubernetes, Nomad or similar**: they place replaceable processes. A project is a folder with a history.
@@ -140,4 +149,5 @@ that there are never two.
 ## Steps
 1. `cl9 registry import / list / refresh`, `cl9 list`, `cl9 -p`, `--local`, `cl9 init LOCATION`, `global doctor` for entries that are gone.
 2. `broadcast` across machines.
-3. `agent attach`; what `global doctor` checks about the machine. Later the web UI (after cl9-bhd).
+3. `cl9 global ui` across machines: `openspec/changes/add-ui-registry`. cl9d's after its login (cl9-bhd).
+4. `agent attach`; what `global doctor` checks about the machine.

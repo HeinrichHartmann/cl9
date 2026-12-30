@@ -10,6 +10,7 @@ import click
 
 from . import env, msgs, privileges, sending
 from .migrate_isolation import ToOperator, ToUser
+from .migrate_tasks import MoveTasks
 from .migration import HANDOVER, Migration, Options, Record
 from .parts import PartError
 from .project import Project
@@ -17,6 +18,7 @@ from .project import Project
 # WHAT -> TARGET -> migration. An empty target stands for any, such as a path.
 KNOWN: dict[str, dict[str, type[Migration]]] = {
     "isolation": {"unix-user": ToUser, "none": ToOperator},
+    "tasks": {"github": MoveTasks},
 }
 
 ASK = (f"This project is about to change: `cl9 migrate {{what}} {{target}}`. You will be ended, and a new conversation goes on in your place. Write what it needs to know "

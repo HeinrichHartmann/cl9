@@ -404,7 +404,7 @@ command(group(BOTH, "presentation", "This project's presentations, in slides/.")
 @click.option("--no-handover", is_flag=True, help="Do not ask the agent to write down what is in work")
 @click.option("--force", is_flag=True, help="Also when the agent is working or waits for an answer")
 def migrate_(what: str, target: str, to: Path | None, public: bool, no_handover: bool, force: bool) -> None:
-    """Change where or how this project lives, and carry its data along: `isolation unix-user`, `isolation none --to PATH`. Shows what it will do and
+    """Change where or how this project lives, and carry its data along: `isolation unix-user`, `isolation none --to PATH`, `tasks github`. Shows what it will do and
     asks. After a failure the same command goes on."""
     project = here()
     if project.spec.standard < STANDARD:

@@ -7,9 +7,9 @@
 - [x] 2.2 Root tests and the texts that name the old command
 
 ## 3. Tasks (branch `feat/migrate-tasks`)
-- [ ] 3.1 `Tasks.take`; GitHub: labels, state, priority, comments, dependencies, no duplicates
-- [ ] 3.2 `migrate_tasks.py`: plan, public repositories, verification, switch
-- [ ] 3.3 Tests with the fake `gh` and the fake `bd`
+- [x] 3.1 `Tasks.take`; GitHub: labels, state, priority, comments, dependencies, no duplicates
+- [x] 3.2 `migrate_tasks.py`: plan, public repositories, verification, switch
+- [x] 3.3 Tests with the fake `gh` and the fake `bd`
 
 ## 4. Location (branch `feat/migrate-location`; needs 2 and `add-registry`)
 - [ ] 4.1 Both ends; pack, unpack, verify
