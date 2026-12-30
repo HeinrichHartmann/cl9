@@ -38,13 +38,16 @@ Changed on 2026-12-30 (#74). Before, each store had a passphrase somebody had to
 What several may read is encrypted once, with `age`, for the public key of each. A project's key travels with its store.
 
 **The owner's machines**
-- `cl9 secret trust --first` makes the owner's key and shows the recovery code once.
-- A new laptop: `cl9 secret trust` there makes a key of that machine, which never leaves it, and prints its public part. `cl9 secret trust KEY` on an old laptop prints the owner's key,
+- `cl9 owner init` makes the owner's key and shows the recovery code once.
+- A new laptop: `cl9 owner join` there makes a key of that machine, which never leaves it, and prints its public part. `cl9 owner admit KEY` on an old laptop prints the owner's key,
   encrypted for the new one, to be pasted there. Without an old laptop, the recovery code is typed in.
+- A machine that only runs projects gets the owner's **public** key once: `cl9 owner set KEY` writes `~/.cl9/owner.pub`, and every project made there takes it over.
 - **No project and no backup changes for a new laptop**: they know the owner's key only.
 - When a laptop is stolen: a new owner's key, `cl9 secret rewrap --all`, and new secrets, since old copies can still be opened with the old key.
 
 **The project's store**
+- **Every new project gets its store and key pair from `cl9 init`**, when gopass and `age` are there and the machine knows the owner's public key. It needs no input from the owner, and the store
+  is open afterwards. Otherwise the project is made without, and `cl9 doctor` says what is missing. For a project that is there already: `cl9 secret init`.
 - `cl9 secret init` makes the store with a random password that nobody sees, encrypted for the owner into `.cl9/unlock.age` together with the project's uuid, and the project's key pair.
   It fails when there is a store already. No other command makes a store.
 - `cl9 secret unlock [--all]` runs on a machine of the owner's, also with `-p` for a project on another one: that one sends `unlock.age`, and only the project's own password goes back,
@@ -59,7 +62,16 @@ What several may read is encrypted once, with `age`, for the public key of each.
 
 **What this does not protect**: whoever can log in as a machine's operator reads the files of its projects, and their secrets while they are unlocked.
 
-**Later**: other projects as readers, and signed messages between projects. `age` encrypts and does not sign, so signing needs a second key.
+**Public keys are found through the registry**
+- Whenever cl9 reads a project for the registry (`registry import`, `refresh`, any other contact), it takes note of its public key, in `~/.cl9/state/keys.json`: uuid, name, key. So a project
+  can be named instead of its key. Each machine finds out for itself; nothing is synchronized (ADR 0025).
+- **The first key seen stays.** When a project shows another one later, cl9 warns and goes on using the first until somebody confirms the new one, as SSH does with a server. Otherwise a machine
+  that was broken into could put its own key in the place of another.
+- The owner's key is never taken from a scan, only from `cl9 owner set`.
+- `cl9 trust PROJECT|KEY` lets another project read what this one encrypts, first of all its backups, from the next run on. `cl9 trust` alone lists who can. The owner always can. Adding a reader
+  asks for a yes on the terminal: an agent does not decide it.
+
+**Later**: signed messages between projects. `age` encrypts and does not sign, so signing needs a second key.
 
 ### 3. How a secret reaches the agent
 `cl9 agent start` and `cl9 run` read it as the project's user and set the variable for the command they start. It is on no command line, in no file and in no

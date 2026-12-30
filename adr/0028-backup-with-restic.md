@@ -39,7 +39,8 @@ exclude  = ["trash"]                                  # optional, relative to th
 
 - **Two ways in** (ADR 0023 §2): the project with its own key, while its store is unlocked; the owner with the owner's key, always, also when nothing is left but the bucket.
 - `keys` is written before `data`, every time, so no data is stored whose password is not there.
-- Another reader later means one more public key in `backup.age`; `data` does not change.
+- Another project as a reader (`cl9 trust`, ADR 0023 §2) means one more public key in `backup.age`; `data` does not change. It can then read all snapshots, older ones too. Taking a reader
+  away needs a new password for `data`.
 - Whoever can read the bucket sees uuids, the manifest and the names of secrets, but no secret and nothing of the project's data.
 - The uuid, not the name, is in the path (ADR 0026): renaming or moving the project changes nothing.
 
