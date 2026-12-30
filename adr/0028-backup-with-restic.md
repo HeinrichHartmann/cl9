@@ -1,9 +1,9 @@
 # ADR 0028: Backups with restic, one repository per project in a shared bucket
 
 **Date**: 2026-12-30
-**Status**: Proposed
-**Changes**: ADR 0023 (the secrets provider gets `generate` and `get`), 0016 (a new optional part `Backup`)
-**Related**: issue #74 (`cl9 secret init` instead of creating the store on `unlock`)
+**Status**: Accepted; not built (#81)
+**Changes**: ADR 0023 (the secrets provider gets `generate`), 0016 (a new optional part `Backup`)
+**Related**: issues #81, #74 (the owner's key, ADR 0023 §2: needed first), #71 (recovery)
 
 ## Context
 A project's folder can hold data that is in no git remote: records and exports that are gitignored on purpose, often personal. Today each project backs
@@ -14,81 +14,80 @@ restic encrypts on the client, with one master key per **repository**. A reposit
 A **snapshot** is one run over some paths, marked with tags, host and paths. Snapshots in one repository share its encryption, so separate keys
 mean separate repositories. Borg and Kopia work the same way.
 
+**A backup has to open without the machine it was made on.** Its password must not be only on that machine and inside the backup.
+
 ## Decision
 
 ### 1. Manifest
 ```toml
 [backup]
-provider = "restic"                 # none | restic   (default none)
-location = "s3:https://s3.us-west-002.backblazeb2.com/cl9-store"   # full restic repository URL: scheme, endpoint, bucket (, prefix)
-exclude  = [".direnv", "trash"]     # optional, relative to the project folder; `.cl9/local` is always left out
+provider = "restic"                                   # none | restic   (default none)
+location = "s3:https://s3.example.com/my-backups"     # full restic URL: scheme, endpoint, bucket (, prefix)
+exclude  = ["trash"]                                  # optional, relative to the project's folder
 ```
-- `location` is a **fully qualified** restic repository URL: backend scheme, endpoint host and bucket, optionally a prefix. Shorthands that
-  depend on the environment to say where they point (`b2:BUCKET`, a bare bucket name, a default region) are rejected by the manifest check. One
-  reads the manifest and knows exactly where the data goes. Backblaze is reached through its S3 API (`s3:https://…`), so the same form works
-  for any S3-compatible store.
-- The repository is `<location>/backup/<uuid>`, where `uuid` is the project's id from ADR 0026, not its name. A rename doesn't move the repository,
-  and the bucket listing shows no project names.
-- `[backup]` needs a secrets provider: `cl9 doctor` reports an **error** when `provider = "restic"` and `[secrets] provider = "none"`.
-- What is backed up: the whole project folder, minus `exclude`, `.cl9/local` and caches (`--exclude-caches`). `.cl9/gopass` is included, since it is
-  encrypted already.
+- `location` is **fully qualified**: scheme, endpoint and bucket, optionally a prefix. What depends on the environment to say where it points (`b2:BUCKET`, a bare bucket name) is
+  refused. Backblaze is reached through its S3 API, so one form works for every S3 store.
+- It needs a secrets provider: with `[secrets] provider = "none"`, `cl9 doctor` reports an error.
+- **What is backed up**: the project's folder, and what the agent noted for itself about the project, which lies outside. Left out: `exclude`, `.cl9/local`, what can be built again
+  (`node_modules`, `.venv`, `__pycache__`), and caches.
 
-### 2. Secrets provider: `generate` and `get`
-Two methods are added to `Secrets` (ADR 0023):
-
-| Method | Does | Locked store |
+### 2. Two repositories for each project
+| Repository | Holds | Opens with |
 |---|---|---|
-| `generate(name, length=40)` | makes a random value, stores it as `name`, and returns nothing; fails if `name` exists | works when the provider can add while locked (gopass can) |
-| `get(name) -> str` | returns the value, for cl9's own use in a child process's environment | `PartError("locked: cl9 secret unlock")` |
+| `<location>/<uuid>/data` | the project | the entry `backup/restic-password` |
+| `<location>/<uuid>/keys` | `.cl9/gopass`, `.cl9/unlock.age` and the manifest | no password of its own (`--insecure-no-password`): the secrets in it are encrypted already |
 
-- cl9 still never prints a secret or puts one on a command line or in a file. `get` exists only to fill the environment of a process cl9 starts.
-  For restic, cl9 uses `RESTIC_PASSWORD_COMMAND` through the provider's `argv`, so the master password does not even pass through cl9's memory.
-- `none` raises `PartError` for both.
+- **`keys` is what makes it recoverable**: the owner's private key opens `unlock.age`, that opens the store, and there is the password for `data` (ADR 0023 §2). It is written before `data`,
+  every time, so no data is stored whose key is not there.
+- Whoever can read the bucket sees uuids, the manifest and the names of secrets, but no secret and nothing of the project's data.
+- The uuid, not the name, is in the path (ADR 0026): renaming or moving the project changes nothing.
 
 ### 3. Entries
 | Entry | What | Made by |
 |---|---|---|
-| `backup/restic-password` | the repository's working key | `generate`, on the first `cl9 backup` |
-| `backup/s3-key-id`, `backup/s3-key` | access to the S3 bucket (for Backblaze: an application key, which works on its S3-compatible API), handed over as `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | the owner: `cl9 run -- gopass insert -f …`; `cl9 doctor` names a missing one |
+| `backup/restic-password` | the password of `data` | cl9, on the first `cl9 backup` |
+| `backup/s3-key-id`, `backup/s3-key` | access to the bucket | the owner: `cl9 run -- gopass insert -f …`; `cl9 doctor` names a missing one |
 
-The bucket key is transport only: holding it gives encrypted bytes. A key limited to the prefix `backup/<uuid>/` is recommended but not required.
+- `Secrets` gets one method: `generate(name)` makes a random entry, returns nothing, and fails if there is one. The entries reach restic as `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID` and
+  `AWS_SECRET_ACCESS_KEY` through the `argv` there is already, so they do not pass through cl9. cl9 first checks that all are there, since `argv` leaves out what is missing.
+- **The bucket key should be limited to the prefix `<uuid>/`**, one for each project. An agent can read its project's secrets, and with a key for the whole bucket it could delete the backups
+  of all projects.
 
-### 4. Commands: `cl9 backup`
-`backup` is used for both the section and the command, as `[secrets]` goes with `cl9 secret`. *Snapshot* is the name of one run and is used
-inside the command (`snapshots`). It is not the name of the feature: `snapshot` would also read as a git or filesystem snapshot.
-
+### 4. Commands
 | Command | Does |
 |---|---|
-| `cl9 backup` | one run. **The first time**: `generate("backup/restic-password")`, `restic init`, then the run |
+| `cl9 backup` | one run: `keys`, then `data`. The first time it makes the password and both repositories |
 | `cl9 backup snapshots` | lists the snapshots |
 | `cl9 backup check [--read 5%]` | `restic check`, with a sample of the data read back |
-| `cl9 backup restore [ID] --target DIR` | restores into `DIR`, which must be empty or not exist; never into the project folder |
-| `cl9 backup restic ARGS…` | runs `restic ARGS…` against the project's repository, with its secrets in the environment: everything cl9 does not wrap |
-| `cl9 backup key add` | adds a second, **recovery** key (asked for on the tty, e.g. kept in a password manager), so the backup opens without `.cl9/gopass` |
+| `cl9 backup restore [ID] --target DIR` | restores into DIR, which must be empty or not exist; never into the project's folder |
+| `cl9 backup restore --from LOCATION/UUID --target DIR` | the same **without the project**, where the owner's private key is. Asks for the bucket key |
+| `cl9 backup restic ARGS…` | restic against `data`, with the secrets set: for everything cl9 does not wrap |
 
-- **Confirmation before upload.** A run that would send more than `confirm_above` (default 100 MB; first runs always) prints the size, the
-  repository and the host's network if it is known, then waits for `yes` on the tty. There is no flag that skips it.
-- **Retention is not cl9's.** cl9 never forgets or prunes, and has no retention setting. The owner uses restic directly:
-  `cl9 backup restic forget --keep-monthly 24 --prune`. This keeps cl9 thin: one wrapper instead of every restic option.
-- **No scheduled backups.** A run is started by hand. Scheduling (`cl9 cron`, ADR 0024, together with a way to confirm without a tty) is left for a
-  later ADR.
+- **After a machine is lost**: `restore --from` on the owner's machine, then `cl9 doctor --fix` in DIR, and `cl9 migrate location` to wherever it shall live. The uuid is in the registry of
+  every machine that knew the project.
+- **Confirmation before upload.** The first run, and every run that would send more than 100 MB, prints size and destination and waits for a yes on the terminal. No option skips it.
+- **Retention is not cl9's.** It never forgets or prunes: `cl9 backup restic forget --keep-monthly 24 --prune`.
+- **No scheduled backups** for now: that needs an answer to the confirmation first.
+- While a project is in migration (ADR 0027), no backup is made.
 
 ### 5. `cl9 doctor`
-- error: `[backup]` without a secrets provider; no bucket-key entries; `location` is not fully qualified.
-- warn: secrets locked; no snapshot yet; the newest snapshot is older than 8 days; no recovery key (`restic key list` shows only one).
-- info: the time and size of the last snapshot.
+It never contacts the bucket: it reports the result of the last run, which is kept in `.cl9/local/`.
+- error: no secrets provider; entries missing; `location` not fully qualified.
+- warn: no backup yet; the last one failed or is older than 8 days.
+- info: time and size of the last one.
 
 ## Consequences
-- One bucket for all projects; each project's data opens only with its own key.
-- No deduplication across projects. Projects rarely share files, so this costs little.
-- **The recovery key is the single point of failure.** The working key lives in `.cl9/gopass`, on the machine and inside the backup it opens.
-  Without a recovery key held elsewhere, losing the machine means losing the backup. Doctor warns until one is added.
-- A whole-bucket key can delete other projects' snapshots, though not read them. Prefix-limited keys or B2 object lock would close that. Both are
-  left for later.
++ One bucket for all projects, and no password to invent or keep: the owner's key opens every backup.
++ A project can read its own backup only.
+- **If all of the owner's keys are lost, all backups are lost.** So there should be two, one of them offline (ADR 0023 §2).
+- No deduplication across projects. They rarely share files.
+- Files that are being written during a run, such as the tickets' database, may arrive half written. The test restores a project whose tickets were written meanwhile; if that shows damage,
+  cl9 exports the tickets first.
 
-## Alternatives considered
-- **One repository, snapshots tagged per project.** This rules out separate keys: every key would read every project.
-- **A bucket per project** (as cloud-admin does for web projects). It works, but the owner does not want to give out buckets.
-- **`[snapshot]` / `cl9 snapshot`.** Rejected because the name is the unit of one run, not the feature (see §4).
-- **The store passphrase as the repository key.** One secret fewer, but the two cannot be rotated apart. Section 4's `key add` gives the same
-  recovery with separate keys.
+## Considered and rejected
+- **The password only in the project's store** (the first version of this ADR): after the machine is lost, the only copy is inside the backup it opens. A recovery key for each project
+  would solve it, but there would be one more to keep for each project.
+- **restic with the owner's public key directly**: restic knows passwords only.
+- **One repository, snapshots tagged for each project**: every key would read every project.
+- **A bucket for each project**: the owner does not want to give out buckets.
+- **`[snapshot]` / `cl9 snapshot`**: that is the name of one run, not of the feature.
