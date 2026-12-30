@@ -24,7 +24,7 @@ class _Isolation(Migration):
         return Project(self.project.path, replace(self.project.spec, isolation="unix-user"))
 
     def _register(self, path: Path) -> None:
-        """`fix` does not register while the migration is unfinished, so the switch does."""
+        """With the switch itself: the index never names a folder that is gone once this is done."""
         idx = index.load()
         if entry := idx.by_uuid(self.project.spec.uuid):
             entry.path = str(path)

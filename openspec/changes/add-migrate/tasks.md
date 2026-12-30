@@ -1,10 +1,10 @@
 ## 1. Base (branch `feat/migrate-base`)
-- [ ] 1.1 `migration.py`: interface and record; `migrate.py`: runner; the command
-- [ ] 1.2 `doctor`, `agent start` and registering respect the record; the brief names the handover
+- [x] 1.1 `migration.py`: interface and record; `migrate.py`: runner; the command
+- [x] 1.2 `doctor`, `agent start` and registering respect the record; the brief names the handover
 
 ## 2. Isolation (branch `feat/migrate-isolation`)
-- [ ] 2.1 `moves()`, `leave(to)`; `migrate_isolation.py`; `doctor --fix --yes` names the command instead
-- [ ] 2.2 Root tests and the texts that name the old command
+- [x] 2.1 `moves()`, `leave(to)`; `migrate_isolation.py`; `doctor --fix --yes` names the command instead
+- [x] 2.2 Root tests and the texts that name the old command
 
 ## 3. Tasks (branch `feat/migrate-tasks`)
 - [ ] 3.1 `Tasks.take`; GitHub: labels, state, priority, comments, dependencies, no duplicates

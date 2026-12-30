@@ -75,6 +75,13 @@ def test_agreed(project, monkeypatch):
     assert Probe.log == ["carry", "switch"] and not (project / RECORD).exists()
 
 
+def test_it_is_finished_before_the_rest_is_repaired(project, monkeypatch):
+    agree(monkeypatch)
+    seen = []
+    monkeypatch.setattr(Project, "fix", lambda self: seen.append((self.path / RECORD).exists()))
+    assert call("probe", "there").exit_code == 0 and seen == [False]
+
+
 def test_a_failure_blocks_until_the_same_command_goes_on(project, monkeypatch):
     agree(monkeypatch)
     monkeypatch.setattr(Probe, "fails", True)

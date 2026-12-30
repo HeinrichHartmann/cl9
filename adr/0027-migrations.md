@@ -30,7 +30,8 @@ cl9 migrate tasks     github
 - Each migration is written for one pair. cl9 refuses the pairs it does not know, and says which there are.
 - **The owner decides.** It shows its plan and asks. Without a terminal it changes nothing.
 - A change that carries nothing along needs no migration: `isolation` from `none` to `nono` stays an edit of the manifest and `doctor --fix`.
-- **Whoever edits the manifest instead** gets a difference from `doctor`, with the command that does it. `doctor` does not do it, with no option. As today, an agent does not start
+- **Whoever edits `[isolation]` in the manifest instead** gets a difference from `doctor`, with the command that does it. (For another task provider `doctor` cannot tell: old
+  tickets stay after a migration too.) `doctor` does not do it, with no option. As today, an agent does not start
   without the isolation its manifest asks for.
 
 ### 2. Every migration goes the same way

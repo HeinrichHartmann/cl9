@@ -74,8 +74,11 @@ def run(project: Project, what: str, target: str, options: Options, handover: bo
     if migration.new_conversation:
         there.state.session = ""
         there.state.save(there.path)
-    there.fix()
-    record.remove(there.path)
+    record.remove(there.path)  # it is done; `fix` would leave an unfinished one alone
+    try:
+        there.fix()
+    except (OSError, RuntimeError) as e:
+        raise PartError(f"the migration is done, but what follows failed: {e}: `cl9 doctor --fix`" + (", then `cl9 agent start`" if record.ran else "")) from None
     if record.ran:
         there.agent.start()
         click.echo(f"{there.spec.name}: started")
