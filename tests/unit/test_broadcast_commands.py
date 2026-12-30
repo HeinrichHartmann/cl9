@@ -108,3 +108,9 @@ def test_a_uuid_in_two_places_is_in_no_selection_to_run(known):
     (t,) = [t for t in gather([], [], False) if t.uuid == MARS]
     assert "several places" in t.problem and "ssh://moon/p/mars" in t.problem
     assert [t.problem for t in gather([MARS], [], True)] == [""]
+
+
+def test_the_table_names_this_node_as_the_attribute_does():
+    from cl9 import lists, registry
+    row = {"project": "p", "uuid": "ab12", "path": "/p", "agent": None, "outdated": False, "machine": registry.LOCAL, "seen": None}
+    assert lists._shown(row, [("ab12", "p")])["node"] == registry.node(None) != registry.LOCAL

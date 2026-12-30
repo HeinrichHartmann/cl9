@@ -113,7 +113,7 @@ def _shown(p: dict, handles: list[tuple[str, str]]) -> dict:
     if note and p["seen"]:
         note += f", seen {local_time(p['seen'])}"
     agent = f"{p['agent']}, outdated" if p["agent"] and p["outdated"] else p["agent"]
-    return {**p, "uuid": projects.shorten(p["uuid"], handles), "node": machine + (f" ({note})" if note else ""),
+    return {**p, "uuid": projects.shorten(p["uuid"], handles), "node": (registry.node(None) if machine == registry.LOCAL else machine) + (f" ({note})" if note else ""),
             "path": home(p["path"]) if machine == registry.LOCAL else p["path"], "agent": "in migration" if p.get("migration") else agent}
 
 

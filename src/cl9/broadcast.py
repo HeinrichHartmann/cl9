@@ -9,7 +9,6 @@ import io
 import json
 import os
 import shlex
-import socket
 import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -189,11 +188,6 @@ def select(uuids: list[str], label: tuple[str, str] | None) -> list[Target]:
     return out
 
 
-def node_of(at: Location | None) -> str:
-    """The attribute `node`: the server's name as in the location, for this node the short host name."""
-    return at.server if at else socket.gethostname().split(".")[0]
-
-
 def gather(uuids: list[str], wanted: list[tuple[str, str]], local: bool) -> list[Target]:
     """The projects of the registry, on all nodes or with `local` on this one, with these uuids (none: all) and all these
     attributes, by name. Each node is asked for the attributes of its projects, unless `uuids` or `node` rules it out. A
@@ -204,7 +198,7 @@ def gather(uuids: list[str], wanted: list[tuple[str, str]], local: bool) -> list
         places.setdefault(uuid.casefold(), []).append(str(at or path))
     want, found = {u.casefold() for u in uuids}, {}
     for uuid, name, at, path in entries:
-        node, key = node_of(at), uuid.casefold()
+        node, key = registry.node(at), uuid.casefold()
         if uuids and key not in want or any(k == "node" and v.casefold() != node.casefold() for k, v in wanted):
             continue
         t = Target(uuid, projects.shorten(uuid, handles), name or registry.MISSING, path, None if at else manifests.get(path), node=node, at=at)

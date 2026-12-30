@@ -12,6 +12,7 @@ import datetime as dt
 import glob
 import json
 import os
+import socket
 import tempfile
 import threading
 from collections.abc import Sequence
@@ -228,6 +229,11 @@ def _state(at: Location, uuid: str, answers: dict[Location, Answer]) -> tuple[st
     if not row["problem"] and row["uuid"] != uuid:
         return OTHER, row
     return row["problem"], row
+
+
+def node(at: Location | None) -> str:
+    """The attribute `node` (ADR 0025 §10): the server's name as in the location, for this node the short host name."""
+    return at.server if at else socket.gethostname().split(".")[0]
 
 
 def entries(local: bool) -> list[tuple[str, str, Location | None, str]]:
