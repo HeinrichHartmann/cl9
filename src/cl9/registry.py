@@ -343,10 +343,12 @@ def _place(p: Place, idx: index.Index, elsewhere: Location | None, answers: dict
     if entry is not None:
         if p.at is None and entry.path == p.path:
             saw({p.uuid: p.name})
-        elif projects.holds(entry.path, p.uuid):
-            twice(entry.path)
-        else:
+            return
+        row = _at_path(Path(entry.path))
+        if row["problem"] in GONE or not row["problem"] and row["uuid"] != p.uuid:
             out.moved.append(p)
+        else:  # it is there, or that cannot be told
+            twice(entry.path, f", and there: {row['problem']}" if row["problem"] else "")
     elif elsewhere is None:
         out.new.append(p)
     elif p.at == elsewhere:

@@ -73,7 +73,7 @@ location = "ssh://server/home/me/planets"
 other cl9 checks that the project at that location has the uuid. If not, nothing runs, and cl9 says so: the project was moved, and `cl9 registry import` tells the registry where to.
 
 **"Last seen" is updated at every contact**, whichever command makes it, for projects here too. It is kept with the name in `~/.cl9/state/seen.json`, apart from the index: it is written
-often, and losing it loses nothing.
+often. Without the file the names of projects elsewhere are unknown until the next `cl9 list`; nothing else is lost.
 
 **The same uuid in two places is an error.** cl9 shows both and picks none.
 

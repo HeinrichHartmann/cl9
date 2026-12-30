@@ -1,7 +1,9 @@
 """The registry across machines (ADR 0025, openspec specs/registry): `registry import`, `list`, `-p`, `init`, `global doctor`."""
 
 import json
+import os
 import shutil
+import subprocess
 import tomllib
 
 import pytest
@@ -148,6 +150,34 @@ def test_wrong_locations(sandbox):
         r = imports(sandbox, wrong, check=False)
         assert r.returncode == 2 and "not a location" in r.stderr, wrong
     assert not calls(sandbox)
+
+
+def test_a_folder_that_cannot_be_read_is_not_gone(sandbox, server):
+    mars = sandbox.project("mars")
+    copy = server.home / "mars"
+    shutil.copytree(mars, copy, symlinks=True)
+    mars.chmod(0)
+    try:
+        r = imports(sandbox, f"ssh://server{copy}", check=False)
+    finally:
+        mars.chmod(0o755)
+    assert r.returncode == 1 and "folder cannot be read" in r.stderr and "is not added" in r.stderr, r.stdout + r.stderr
+    assert [p["path"] for p in index(sandbox.cl9_home)["project"]] == [str(mars)] and not entries(sandbox)
+
+
+def test_a_passphrase_is_never_typed_visibly(sandbox, server):
+    """With a terminal to type in and the output in a pipe, the other machine has no terminal to switch the echo off."""
+    venus = server.project("venus")
+    imports(sandbox, f"ssh://server{venus}")
+    forget_calls(sandbox)
+    ours, theirs = os.openpty()
+    try:
+        r = subprocess.run([sandbox.env["CL9_BIN"], "-p", "venus", "secret", "unlock"], env=sandbox.env, stdin=theirs, capture_output=True, text=True,
+                           check=False)
+    finally:
+        os.close(ours)
+        os.close(theirs)
+    assert r.returncode == 2 and "would show on the screen" in r.stderr and not calls(sandbox), r.stderr
 
 
 def test_two_places_on_two_machines(sandbox, server):

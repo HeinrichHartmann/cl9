@@ -89,6 +89,8 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
     if given.get("file", "-") != "-":
         raise click.UsageError(f"-f names a file on this machine, which {found.at.label} cannot read: pipe it in instead, "
                                "`-f - < FILE`")
+    if name is secret_unlock and sys.stdin.isatty() and not sys.stdout.isatty():
+        raise click.UsageError("the passphrase would show on the screen: do not pipe the output of `secret unlock`")
     ctx.exit(registry.run(found, words))
 
 
