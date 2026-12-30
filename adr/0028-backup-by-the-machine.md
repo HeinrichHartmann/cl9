@@ -27,7 +27,7 @@ cl9 backup setup ssh://SERVER        # from the owner's computer
 ### 2. One repository for each machine, one snapshot for each project
 - `<location>/<machine>`, with the uuid and the name of the project as tags of each snapshot. The uuid stays when a project is renamed or moves; its older snapshots stay with the old machine.
 - **The content is the stream of a move** (ADR 0027 §4): the project's folder with uncommitted work, its tickets, what the agent noted for itself. Left out: what can be built again, `exclude`,
-  `.cl9/local`, and `.cl9/secrets`, of which only the names are kept.
+  `.cl9/local`, and `secrets/` of the provider `envdir`, of which only the names are kept.
 - Each project's stream is made as the user the project runs as, and restic reads it as the operator. So nobody needs new rights, and **a project with a Unix user of its own never sees the password, the
   bucket key or another project's backup**. Projects that run as the operator could read them, as they can read each other's files.
 - Tried with restic 0.18: the second run of a stream of 29 MB with a small change sent 0.8 MB; when the command that makes the stream fails, no snapshot is made.
