@@ -48,6 +48,9 @@ secrets/OPENAI_API_KEY
 - **The Unix user is the identity**, as with SSH keys: files 0600, the folder 0700, owned by the user the project runs as. No daemon, no login, no further key.
 - `cl9 secrets set NAME` reads the value from the terminal without showing it, or from stdin; `cl9 secrets get NAME` prints it; `cl9 secrets list` shows the names. They are only helpers: writing the file is as good.
   All work with `-p`, also for a project on another machine; the value goes over SSH on stdin, never on a command line.
+- **Several projects at once**: `cl9 -p A,B,C secrets set NAME` asks once and stores the value in each, also on other machines. First all projects are looked up, and nothing is stored when one is unknown or keeps no
+  secrets. Then each is reported; one that fails does not stop the others, and the command can be repeated.
+- `cl9 secrets set NAME=VALUE` works too. Then the value is in the shell's history and, for a moment, in the list of processes, so asking is the better way. cl9 itself passes it on by stdin only.
 - `cl9 doctor`: an error when others can read a secret, or when git tracks one; `--fix` corrects the permissions. A credential a part needs and nobody has given is named, as before (ADR 0023 §1):
   for GitHub that is `GH_TOKEN`.
 - They move with the project (ADR 0027). **They are not in the backup** (ADR 0028): a secret is an access card, and one gets a new one. What cannot be issued again is content and belongs to the

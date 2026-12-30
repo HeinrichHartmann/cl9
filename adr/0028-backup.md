@@ -20,15 +20,24 @@ exclude  = ["trash"]                                  # optional, relative to th
 ```
 What depends on the environment to say where it points (`b2:BUCKET`, a bare bucket name) is refused.
 
-### 2. Three secrets, put in by the owner
-| `cl9 secrets set …` | |
-|---|---|
-| `BACKUP_PASSWORD` | encrypts the backup; from the owner's password manager, one for each project |
-| `BACKUP_KEY_ID`, `BACKUP_KEY` | access to the bucket |
+### 2. The secrets it needs, put in by the owner
+| Secret | restic gets | |
+|---|---|---|
+| `BACKUP_RESTIC_PASSWORD` | `RESTIC_PASSWORD` | encrypts the backup; from the owner's password manager |
+| `BACKUP_AWS_ACCESS_KEY_ID` | `AWS_ACCESS_KEY_ID` | access to the bucket (Backblaze: `keyID`) |
+| `BACKUP_AWS_SECRET_ACCESS_KEY` | `AWS_SECRET_ACCESS_KEY` | the same (Backblaze: `applicationKey`) |
 
+- **The rule: cl9 takes `BACKUP_` away and gives the rest to restic.** So the names are those of restic's documentation, and other kinds of storage work too. The prefix keeps them apart from credentials the
+  project uses for its work.
 - cl9 never makes a password and refuses to back up without one. So there is no backup whose password only the project knows.
-- restic gets them as `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The names of our own keep them apart from credentials the project uses for its work.
-- It needs a provider of secrets: with `[secrets] provider = "none"`, `cl9 doctor` reports an error.
+- **The part `Backup` depends on the part `Secrets`**: it says which secrets it needs, as a part says which programs it needs. When there is no provider of secrets, or one is missing, `cl9 backup create` does
+  nothing, names all that is missing at once, and prints the commands to copy; `cl9 doctor` says the same:
+  ```
+  Error: cannot back up yet, 2 secrets are missing. The owner sets them:
+    cl9 -p planets secrets set BACKUP_RESTIC_PASSWORD         # from your password manager; without it nobody can restore
+    cl9 -p planets secrets set BACKUP_AWS_SECRET_ACCESS_KEY
+  ```
+- For several projects at once: `cl9 -p A,B,C secrets set …` (ADR 0029). **Projects with the same password can read each other's backups**, if their bucket key reaches them. Who wants them apart gives each its own password.
 
 ### 3. One repository for each project
 - `<location>/<uuid>`: the uuid, not the name, so renaming or moving a project changes nothing.
@@ -56,12 +65,13 @@ What depends on the environment to say where it points (`b2:BUCKET`, a bare buck
 
 ### 6. `cl9 doctor`
 It never contacts the bucket; it reports the result of the last run.
-- error: a secret is missing; no provider of secrets; `location` not fully qualified.
+- error: a secret is missing, or there is no provider of secrets, with the commands to set them; `location` not fully qualified.
 - warn: no backup yet; the last one failed or is older than 8 days.
 
 ## Consequences
 + Little to build: secrets are there already, restic encrypts.
 + A project can open only its own backup, if it has a Unix user and a password of its own.
+- Backups need another part, `Secrets`: a project with `[secrets] provider = "none"` cannot back up.
 - **If the password is lost, the backup is lost.** One entry for each project in the password manager; should that become a nuisance, passwords can be derived from one master password later.
 - An agent can read its bucket key, and could delete its own backups with it. So the key should reach `<uuid>/` only, and the bucket should keep deleted data for a while. For the same time, `drop` does not free the space.
 - Files written during a run may arrive half written, the tickets' database first of all. The test restores a project whose tickets were written meanwhile; if that shows damage, cl9 exports the tickets first.
