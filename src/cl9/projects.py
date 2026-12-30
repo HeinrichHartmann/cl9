@@ -3,6 +3,8 @@ index; no folder is scanned."""
 
 from __future__ import annotations
 
+import glob
+import os
 import uuid
 from dataclasses import replace
 from pathlib import Path
@@ -84,12 +86,42 @@ def identity_state(project: Project, idx: index.Index) -> tuple[str, index.Entry
         return "unregistered", None
     if e.path == str(project.path):
         return "ok", e
+    return ("copy" if holds(e.path, project.spec.uuid) else "moved"), e
+
+
+def found(patterns: list[str]) -> tuple[list[dict], int]:
+    """The projects at these paths and patterns, without any the registry's own, and how many places were passed over as they
+    are none (ADR 0025 §2). Each with its uuid, name and path, and whether this machine has it registered there. Other machines
+    read this (`cl9 _find`): fields are only added."""
+    idx, passed, out = index.load(), 0, {}
+    folders = [e.path for e in idx.projects] if not patterns else []
+    for pattern in patterns:
+        text = os.path.expanduser(pattern)
+        if any(c in text for c in "*?[") and not os.path.exists(text):
+            fits = [f for f in sorted(glob.glob(text)) if os.path.isdir(f)]
+        else:
+            fits = [] if os.path.isfile(text) else [text]  # the shell gives files too
+        folders += fits
+    for folder in folders:
+        path = Path(folder).resolve()
+        try:
+            m = Manifest.load(path)
+        except ManifestError:
+            m = None
+        if m is None or not m.uuid:
+            passed += 1
+            continue
+        e = idx.by_uuid(m.uuid)
+        out[str(path)] = {"uuid": m.uuid, "project": m.name, "path": str(path), "registered": e is not None and e.path == str(path)}
+    return list(out.values()), passed
+
+
+def holds(folder: str, uuid: str) -> bool:
+    """Whether this folder is that project."""
     try:
-        if Manifest.load(Path(e.path)).uuid == project.spec.uuid:
-            return "copy", e
+        return Manifest.load(Path(folder)).uuid == uuid
     except ManifestError:
-        pass
-    return "moved", e
+        return False
 
 
 def parent_entry(m: Manifest, reg: Registered) -> tuple[index.Entry | None, int]:

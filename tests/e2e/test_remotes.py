@@ -1,32 +1,14 @@
-"""SSH and cl9 on another machine (`providers/ssh.py`, ADR 0025), and `cl9 -p` / `--local`. Other machines are other CL9_HOMEs
-behind the fake ssh."""
+"""SSH and cl9 on another machine (`providers/ssh.py`, ADR 0025), and `cl9 -p` / `--local`. Other machines are other homes
+behind the fake ssh. The registry across machines is in test_registry.py."""
 
 import io
 import json
 import sys
-import tomllib
 
 import pytest
+from machines import Machine, calls, uuid
 
 from cl9.providers import process, ssh
-
-
-class Machine:
-    """Another machine: its own CL9_HOME, reached by the host of its name."""
-
-    def __init__(self, sandbox, name):
-        self.sandbox, self.name = sandbox, name
-        self.home = sandbox.root / "machines" / name
-        self.home.mkdir(parents=True)
-        sandbox.ssh.mkdir(exist_ok=True)
-        (sandbox.ssh / name).write_text(str(self.home))
-        self.env = {"CL9_HOME": str(self.home)}
-
-    def project(self, name, **kw):
-        return self.sandbox.project(name, env=self.env, **kw)
-
-    def mode(self, mode):
-        (self.sandbox.ssh / f"{self.name}.{mode}").write_text("")
 
 
 @pytest.fixture
@@ -42,15 +24,6 @@ def here(sandbox, server, monkeypatch):
             monkeypatch.setenv(key, value)
 
 
-def uuid(project):
-    return tomllib.loads((project / ".cl9/project.toml").read_text())["uuid"]
-
-
-def calls(sandbox):
-    f = sandbox.ssh / "calls"
-    return [json.loads(ln) for ln in f.read_text().splitlines()] if f.exists() else []
-
-
 ODD = ["a 'b' $HOME; *", "", '"q"', "two\nlines", "--", "-p", "--local", "`id`", "$(id)", "ü \\ é", "~"]
 
 
@@ -64,7 +37,7 @@ def test_arguments_and_exit_code_arrive_unchanged(sandbox, server, here):
     assert (r.returncode, r.stdout, r.stderr) == (7, "out\n", "err\n")
     assert ssh.ask("server", ["-p", uuid(venus), "run", "--", "pwd"]).stdout.strip() == str(venus)
     assert [p["project"] for p in json.loads(ssh.ask("server", ["list", "--json"]).stdout)] == ["venus"]
-    assert calls(sandbox)[-1]["command"].endswith("exec cl9 --local list --json")
+    assert calls(sandbox)[-1]["command"].endswith("cl9 --local list --json")
 
 
 def test_stdin_and_large_data(sandbox, server, here, tmp_path):
@@ -81,21 +54,22 @@ def test_stdin_and_large_data(sandbox, server, here, tmp_path):
     assert (tmp_path / "out").read_bytes() == data
 
 
-def test_port_and_the_cl9_there(sandbox, server, here):
-    server.mode("bare")
-    assert ssh.version("server", port=2222, cl9=sandbox.env["CL9_BIN"]).startswith("cl9, version ")
-    assert calls(sandbox)[-1]["options"]["Port"] == "2222"
+def test_the_cl9_there_is_looked_for_in_local_bin(sandbox, server, here):
+    assert ssh.version("me@server", port=2222).startswith("cl9, version ")
+    last = calls(sandbox)[-1]
+    assert (last["host"], last["options"]["Port"]) == ("me@server", "2222")
+    assert last["command"] == 'PATH="$HOME/.local/bin:$PATH" cl9 --local --version'
 
 
 def test_the_errors(sandbox, server, here):
     server.project("venus")
     with pytest.raises(ssh.BrokenOff):
-        ssh.ask("server", ["-p", "venus", "run", "--", "sleep", "30"], timeout=5)
+        ssh.ask("server", ["-p", "venus", "run", "--", "sleep", "5"], timeout=3)
     for call in (ssh.ask, ssh.stream, ssh.attach):
-        server.mode("bare")
+        server.bare()
         with pytest.raises(ssh.NoCl9):
             call("server", ["list"])
-        (sandbox.ssh / "server.bare").unlink()
+        server.install()
         server.mode("drop")
         with pytest.raises(ssh.BrokenOff):
             call("server", ["list"])
@@ -129,7 +103,7 @@ def test_a_terminal_only_when_both_are_one(sandbox, here, monkeypatch, stdin, st
     assert ssh.attach("server", ["doctor"]) == 0
     (argv,) = ran
     assert ("-t" in argv, "-T" in argv, "BatchMode=yes" in argv) == (tty, not tty, batch)
-    assert "ForwardAgent=no" in argv and argv[-3:] == ["--", "server", "cl9 --local doctor"]
+    assert "ForwardAgent=no" in argv and argv[-3:] == ["--", "server", 'PATH="$HOME/.local/bin:$PATH" cl9 --local doctor']
 
 
 # ---- `cl9 -p` and `--local` ---------------------------------------------------------------------

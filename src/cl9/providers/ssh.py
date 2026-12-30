@@ -1,12 +1,12 @@
 """SSH, and cl9 on another machine (ADR 0025 §3): the only code that runs `ssh`, and the only place where cl9 builds a cl9
 command line, always for another machine.
 
-The command is `<cl9> --local ARGS`, quoted once for the POSIX shell that sshd starts there. `--local` ends the chain: the
+The command is `cl9 --local ARGS`, quoted once for the shell that sshd starts there, with `~/.local/bin` on the PATH: `--local` ends the chain: the
 other machine answers for itself only. SSH exits 255 when it fails itself; cl9 takes every 255 for that, so a command that
 exits 255 by its own will (`cl9 run`) is reported as broken off.
 
-The other machine is given by `host`, a destination for ssh (`[user@]host`; address and key may be in ~/.ssh/config), with an
-optional `port`, and `cl9`, the command there. Not a part of a project."""
+The other machine is given by `host`, a destination for ssh (`[user@]server`; address and key may be in ~/.ssh/config), with
+an optional `port`. Not a part of a project."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ CONNECT = 5  # seconds to get a connection
 STARTED = "cl9-started-there"  # said on stderr there just before cl9 starts: what fails after it may have been carried out
 SOCKET = 40 + 17  # characters of ssh's `%C` and of what it appends while it makes the socket
 SOCKET_PATH = 103  # what every system takes
+FIND = 'PATH="$HOME/.local/bin:$PATH" '  # a command over SSH often has a short one
 
 
 class SshError(Exception):
@@ -69,22 +70,22 @@ def _ssh_line(host: str, port: int | None, command: str, batch: bool, tty: bool 
     return [env.ssh(), *options, "-t" if tty else "-T", "--", host, command]
 
 
-def _cl9(cl9: str, args: Sequence[str]) -> str:
-    return shlex.join([cl9, "--local", *args])
+def _cl9(args: Sequence[str]) -> str:
+    return FIND + shlex.join(["cl9", "--local", *args])
 
 
-def _marked(cl9: str, args: Sequence[str]) -> str:
-    return f"echo {STARTED} >&2 && exec {_cl9(cl9, args)}"
+def _marked(args: Sequence[str]) -> str:
+    return f"echo {STARTED} >&2 && {_cl9(args)}"
 
 
-def _result(host: str, port: int | None, cl9: str, code: int, stderr: str) -> str:
+def _result(host: str, port: int | None, code: int, stderr: str) -> str:
     """What a captured command printed on stderr, when it ran; else the error."""
     started = STARTED in stderr
     stderr = stderr.replace(f"{STARTED}\n", "", 1)
     if code == 255:
         raise BrokenOff(_said(stderr)) if started else NotReached(_said(stderr))
     if code in (126, 127):  # the shell's "cannot run it", unless the command said so itself
-        version(host, port=port, cl9=cl9)
+        version(host, port=port)
     return stderr
 
 
@@ -93,10 +94,10 @@ def _timed_out(e: process.Timeout) -> SshError:
     return (BrokenOff if STARTED in stderr else NotReached)(f"no answer within {e.timeout:g} s")
 
 
-def version(host: str, batch: bool = True, *, port: int | None = None, cl9: str = "cl9") -> str:
+def version(host: str, batch: bool = True, *, port: int | None = None) -> str:
     """What `cl9 --version` says there. NotReached, NoCl9. With `batch` off, ssh may ask the user."""
     try:
-        r = process.capture(_ssh_line(host, port, _cl9(cl9, ["--version"]), batch), input="",
+        r = process.capture(_ssh_line(host, port, _cl9(["--version"]), batch), input="",
                             timeout=env.ssh_timeout() if batch else None)
     except process.Timeout as e:
         raise NotReached(f"no answer within {e.timeout:g} s") from None
@@ -109,42 +110,42 @@ def version(host: str, batch: bool = True, *, port: int | None = None, cl9: str 
     return clean(r.stdout.strip())
 
 
-def ask(host: str, args: Sequence[str], input: str | None = None, timeout: float | None = None, *, port: int | None = None,
-        cl9: str = "cl9") -> process.CompletedProcess[str]:
+def ask(host: str, args: Sequence[str], input: str | None = None, timeout: float | None = None, *,
+        port: int | None = None) -> process.CompletedProcess[str]:
     """Run `cl9 --local ARGS` there and return exit code and output, whatever the code. `input` is its stdin (None: empty).
     `timeout`: seconds for all of it, by default a short while. NotReached, NoCl9, BrokenOff."""
     try:
-        r = process.capture(_ssh_line(host, port, _marked(cl9, args), batch=True), input=input or "",
+        r = process.capture(_ssh_line(host, port, _marked(args), batch=True), input=input or "",
                             timeout=env.ssh_timeout() if timeout is None else timeout)
     except process.Timeout as e:
         raise _timed_out(e) from None
     except OSError as e:
         raise NotReached(f"cannot run {env.ssh()}: {e}") from None
-    r.stderr = _result(host, port, cl9, r.returncode, r.stderr)
+    r.stderr = _result(host, port, r.returncode, r.stderr)
     return r
 
 
 def stream(host: str, args: Sequence[str], stdin: IO[bytes] | None = None, stdout: IO[bytes] | None = None,
-           timeout: float | None = None, *, port: int | None = None, cl9: str = "cl9") -> process.CompletedProcess[str]:
+           timeout: float | None = None, *, port: int | None = None) -> process.CompletedProcess[str]:
     """`ask` for large data: stdin and stdout are binary files with a descriptor (a file or a pipe), None for nothing. Returns
     exit code and stderr. Without a time limit, unless one is given. NotReached, NoCl9, BrokenOff."""
     try:
-        r = process.piped(_ssh_line(host, port, _marked(cl9, args), batch=True), stdin, stdout, timeout)
+        r = process.piped(_ssh_line(host, port, _marked(args), batch=True), stdin, stdout, timeout)
     except process.Timeout as e:
         raise _timed_out(e) from None
     except OSError as e:
         raise NotReached(f"cannot run {env.ssh()}: {e}") from None
-    r.stderr = _result(host, port, cl9, r.returncode, r.stderr)
+    r.stderr = _result(host, port, r.returncode, r.stderr)
     return r
 
 
-def attach(host: str, args: Sequence[str], *, port: int | None = None, cl9: str = "cl9") -> int:
+def attach(host: str, args: Sequence[str], *, port: int | None = None) -> int:
     """Run `cl9 --local ARGS` there with the user's stdin, stdout and stderr, in a terminal when stdin and stdout are one, and
     return its exit code. NotReached and NoCl9 are found out first, so nothing ran; BrokenOff after that."""
     answers = sys.stdin.isatty()
-    version(host, batch=not answers, port=port, cl9=cl9)  # also opens the connection that the command then uses
+    version(host, batch=not answers, port=port)  # also opens the connection that the command then uses
     try:
-        code = process.attach(_ssh_line(host, port, _cl9(cl9, args), batch=not answers, tty=answers and sys.stdout.isatty()))
+        code = process.attach(_ssh_line(host, port, _cl9(args), batch=not answers, tty=answers and sys.stdout.isatty()))
     except OSError as e:
         raise NotReached(f"cannot run {env.ssh()}: {e}") from None
     if code == 255:

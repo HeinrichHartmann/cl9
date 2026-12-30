@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import shutil
 import sys
@@ -22,10 +23,11 @@ from . import (
     index,
     listen,
     lists,
+    location,
     msgs,
     privileges,
     projects,
-    remotes,
+    registry,
     schedule,
     sending,
     skills,
@@ -55,21 +57,21 @@ from .providers import launchd
 @click.version_option(__version__, prog_name="cl9")
 @click.option("-p", "--project", "which", metavar="PROJECT",
               help="Run the command for this project, wherever it is: its name or the beginning of its uuid")
-@click.option("--local", is_flag=True, help="This machine only: no remotes are asked")
+@click.option("--local", is_flag=True, help="This machine only: no other one is asked")
 @click.pass_context
 def main(ctx: click.Context, which: str | None, local: bool, words: list[str]) -> None:
     """cl9: scaffold and lint projects to a common standard."""
     privileges.drop()
-    ctx.meta[LOCAL_ONLY] = local
+    ctx.meta[LOCAL_ONLY], ctx.meta[WORDS] = local, words
     if which is not None:
         _for_project(ctx, which, local, words)
 
 
-LOCAL_ONLY = "cl9.local"  # in click's `meta`
+LOCAL_ONLY, WORDS = "cl9.local", "cl9.words"  # in click's `meta`
 
 
 def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) -> None:
-    """`cl9 -p`: a project here is handed to the command that follows; for one on a remote, the words go to the cl9 there."""
+    """`cl9 -p`: a project here is handed to the command that follows; for one elsewhere, the words go to the cl9 there."""
     name, args = _one_project_command(ctx, words)
     given = _given(ctx, name, args)
     if isinstance(given.get("path"), str):
@@ -77,16 +79,16 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
     if given.get("everywhere"):
         raise click.UsageError("-p says which project: no --all with it")
     try:
-        found = remotes.find(which, local)
+        found = registry.find(which, local)
     except LookupError as e:
         raise click.ClickException(str(e.args[0])) from None
-    if found.remote is None:
+    if found.at is None:
         ctx.meta[CHOSEN] = found.uuid, Path(found.path)
         return
     if given.get("file", "-") != "-":
-        raise click.UsageError(f"-f names a file on this machine, which {found.remote.name} cannot read: "
-                               "pipe it in instead, `-f - < FILE`")
-    ctx.exit(remotes.run(found.remote, ["-p", found.uuid, *words]))
+        raise click.UsageError(f"-f names a file on this machine, which {found.at.label} cannot read: pipe it in instead, "
+                               "`-f - < FILE`")
+    ctx.exit(registry.run(found.at, ["-p", found.uuid, *words]))
 
 
 def _one_project_command(ctx: click.Context, words: list[str]) -> tuple[click.Command, list[str]]:
@@ -388,46 +390,12 @@ command(group(BOTH, "presentation", "This project's presentations, in slides/.")
 @main.command("list")
 @_json
 def list_(as_json: bool) -> None:
-    """List all projects, also those of the remotes: what each agent is doing, and the folder."""
+    """List all projects, also those on other machines: what each agent is doing, and the folder."""
     lists.everything(as_json, click.get_current_context().meta[LOCAL_ONLY])
 
 
-@main.group("remote")
-def remote_() -> None:
-    """Other machines with cl9, asked over SSH (~/.cl9/remotes.toml)."""
-
-
-@remote_.command("add")
-@click.argument("name")
-@click.option("--ssh", "host", required=True, metavar="HOST", help="A host for ssh; address, user and key are in ~/.ssh/config")
-@click.option("--cl9", "path", default="cl9", metavar="PATH", help="The cl9 there, when a command over SSH does not find it")
-def remote_add(name: str, host: str, path: str) -> None:
-    """Make NAME stand for another machine, once its cl9 answers. Writes nothing there."""
-    remotes.add(name, host, path)
-    click.echo(f"added {name}")
-
-
-@remote_.command("list")
-def remote_list() -> None:
-    """The remotes: which are reached, and their cl9 version."""
-    found = remotes.load()
-    if not found:
-        click.echo("no remotes: `cl9 remote add NAME --ssh HOST`")
-        return
-    lists.table([(r.name, r.ssh, reached, version) for r, (reached, version) in zip(found.values(), remotes.versions(found), strict=True)],
-                ("NAME", "SSH", "REACHED", "VERSION"))
-
-
-@remote_.command("remove")
-@click.argument("name")
-def remote_remove(name: str) -> None:
-    """Forget a remote. Nothing changes there."""
-    remotes.remove(name)
-    click.echo(f"removed {name}")
-
-
 @main.command()
-@click.argument("path", default=".", type=click.Path(file_okay=False, path_type=Path))
+@click.argument("where", metavar="[LOCATION]", default=".")
 @click.option("-n", "--name", help="Project name (default: folder name)")
 @click.option("-t", "--type", "ptype", type=click.Choice(TYPES), required=True, help="Project type")
 @click.option("--parent", default="", help="Advisory parent project")
@@ -441,10 +409,18 @@ def remote_remove(name: str) -> None:
 @click.option("--screen-manager", type=click.Choice(SCREEN_MANAGERS), default="herdr", show_default=True)
 @click.option("--editor", default="", help="Command line for the editor pane (empty = no editor pane)")
 @click.option("--dry-run", is_flag=True, help="Show what is missing, write nothing")
-def init(path: Path, name: str | None, ptype: str, parent: str, agent: str, agent_args: str, session: str,
+def init(where: str, name: str | None, ptype: str, parent: str, agent: str, agent_args: str, session: str,
          tasks: str | None, storage: str, screen_manager: str, editor: str, dry_run: bool) -> None:
-    """Make PATH a cl9 project: create what is missing and register it. Refuses on a cl9 project."""
-    if not path.is_dir():
+    """Make LOCATION a cl9 project: create what is missing and register it. Refuses on a cl9 project.
+
+    LOCATION is a folder, or `ssh://[user@]server/path` on another machine, whose own cl9 then makes it. The folder is made
+    when only it is missing."""
+    if (at := _location(where)) is not None:
+        _init_there(at, where, dry_run)
+        return
+    path = Path(os.path.expanduser(where))  # a location on this machine comes with its `~`
+    missing = not path.exists() and path.resolve().parent.is_dir()
+    if not (path.is_dir() or missing):
         raise click.UsageError(f"{path} is not a directory")
     root = path.resolve()
     if not dry_run and index.load().old:
@@ -458,11 +434,89 @@ def init(path: Path, name: str | None, ptype: str, parent: str, agent: str, agen
     project = Project(root, spec)
     project.state.session = session
     click.echo(str(root))
+    if missing:
+        if dry_run:
+            click.echo("dry run: the folder would be made; nothing written")
+            return
+        root.mkdir()
     if not dry_run and not doctor.fixed(project):
         sys.exit(1)
     doctor.show(doctor.look(project))
     if dry_run:
         click.echo("dry run: nothing written")
+
+
+def _location(text: str) -> location.Location | None:
+    try:
+        return location.parse(text)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+
+
+def _init_there(at: location.Location, typed: str, dry_run: bool) -> None:
+    """`cl9 init` on another machine: its cl9 gets the words as typed, with the path there, and the project is added here."""
+    ctx = click.get_current_context()
+    if not at.path:
+        raise click.UsageError(f"{typed} is a machine: say which folder, such as {at}/~/name")
+    if ctx.meta[LOCAL_ONLY]:
+        raise click.UsageError("--local: the location is on another machine")
+    if not dry_run and index.load().old:
+        raise index.IndexOld
+    words = list(ctx.meta[WORDS])
+    words[words.index(typed)] = at.path
+    if code := registry.run(at, words):
+        ctx.exit(code)
+    if not dry_run:
+        place = registry.made(at)
+        registry.apply([place])
+        click.echo(f"added {place}")
+
+
+@main.group("registry")
+def registry_() -> None:
+    """The registry: the projects this machine knows, here and on others (~/.cl9/index.toml)."""
+
+
+@registry_.command("import")
+@click.argument("locations", nargs=-1, required=True, metavar="LOCATION...")
+@click.option("--yes", is_flag=True, help="Add what is found without asking")
+def registry_import(locations: tuple[str, ...], yes: bool) -> None:
+    """Add the projects at each LOCATION: a project's folder, a pattern such as 'ssh://server/~/Projects/*', or
+    ssh://server for all projects of that machine. Changes nothing in the projects, nor on the other machine."""
+    ctx = click.get_current_context()
+    if ctx.meta[LOCAL_ONLY] and any(_location(w) for w in locations):
+        raise click.UsageError("--local: a location is on another machine")
+    plan = registry.plan_import(locations)
+    hs = registry.handles(projects.registered(), index.load().remote) + [(p.uuid, p.name) for p in plan.new]
+    for p in [*plan.new, *plan.moved]:
+        click.echo(f"  {projects.shorten(p.uuid, hs)}  {p.name:<24} {p}{'  (new location)' if p in plan.moved else ''}")
+    if plan.passed:
+        click.echo(f"passed over {plan.passed} folder(s) that are not projects")
+    for error in plan.errors:
+        click.echo(f"Error: {error}", err=True)
+    add = plan.new
+    if add and not yes:
+        if sys.stdin.isatty():
+            add = add if click.confirm(f"add {len(add)} project(s)?") else []
+        else:
+            click.echo("Error: confirm on a terminal or pass --yes; nothing added", err=True)
+            ctx.exit(1)
+    if add or plan.moved:
+        registry.apply([*add, *plan.moved])
+    if add or plan.new:
+        click.echo(f"added {len(add)}" if add else "nothing added")
+    elif not plan.errors:
+        click.echo("nothing new")
+    ctx.exit(1 if plan.errors else 0)
+
+
+@main.command("_find", hidden=True)
+@click.argument("patterns", nargs=-1)
+@click.option("--json", "as_json", is_flag=True, help="The only form")
+def find_(patterns: tuple[str, ...], as_json: bool) -> None:
+    """The projects at these paths and patterns, without any those of the registry, for `registry import` on another machine."""
+    found, passed = projects.found(list(patterns))
+    click.echo(json.dumps({"projects": found, "passed": passed}))
 
 
 @main.group()
@@ -542,28 +596,35 @@ def global_doctor_cmd(fix: bool, yes: bool) -> None:
     old = global_doctor.unconverted()
     errors, warns = global_doctor.check()
     reg = projects.registered()
+    gone, unknown = ([], []) if click.get_current_context().meta[LOCAL_ONLY] else registry.gone()
+    warns += unknown
+    hs = registry.handles(reg, index.load().remote)
     if old:
         click.echo(f"  {click.style('error', fg='red')} this machine still has project numbers (before standard 5): "
                    "stop cl9d, then `cl9 global doctor --fix`")
     for e, msg in errors:
         click.echo(f"  {click.style('error', fg='red')} {projects.short(e.uuid, reg)}  {msg}")
+    for r, msg in gone:
+        click.echo(f"  {click.style('error', fg='red')} {projects.shorten(r.uuid, hs)}  {msg}")
     for msg in warns:
         click.echo(f"  {click.style('warn ', fg='yellow')} {msg}")
-    if fix and errors:
+    if fix and (errors or gone):
         click.echo("plan:")
         for e, _ in errors:
             click.echo(f"  remove  {projects.short(e.uuid, reg)}  {e.path}")
+        for r, _ in gone:
+            click.echo(f"  remove  {projects.shorten(r.uuid, hs)}  {r.location}")
         if not yes:
             click.echo("plan only: re-run with --fix --yes to apply")
             click.echo("result: error (plan not applied)")
             sys.exit(1)
         else:
-            click.echo(f"backup: {global_doctor.remove(index.load(), [e for e, _ in errors])}")
-            errors = []
+            click.echo(f"backup: {global_doctor.remove(index.load(), [e for e, _ in errors], [r for r, _ in gone])}")
+            errors, gone = [], []
     elif fix:
         click.echo("nothing to fix")
-    click.echo(f"result: {'error' if errors or old else 'warn' if warns else 'ok'}")
-    sys.exit(1 if errors or old else 0)
+    click.echo(f"result: {'error' if errors or gone or old else 'warn' if warns else 'ok'}")
+    sys.exit(1 if errors or gone or old else 0)
 
 
 def _ui_options(f):

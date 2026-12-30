@@ -25,7 +25,7 @@ UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 
 class Words(click.Group):
-    """A group that keeps the command's words as typed: to say what is going to run, or to send it to another machine."""
+    """A group that keeps the command's words as typed: to say what is going to run, or which command `-p` is for."""
 
     def resolve_command(self, ctx: click.Context, args: list[str]) -> tuple[str | None, click.Command | None, list[str]]:
         ctx.params["words"] = [*args]

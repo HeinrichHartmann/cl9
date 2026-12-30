@@ -69,7 +69,7 @@ def convert() -> list[str]:
             said.append("converted cl9d's records to uuids")
         if idx.old:
             said += _numbers(idx)
-            index.Index(idx.projects).save()
+            index.Index(idx.projects, remote=idx.remote).save()
             said.append("rewrote the index without numbers")
         return said
 
@@ -102,12 +102,14 @@ def _backup(*files: Path) -> Path:
     return bdir
 
 
-def remove(idx: index.Index, entries: list[index.Entry]) -> Path:
+def remove(idx: index.Index, entries: list[index.Entry], elsewhere: list[index.RemoteEntry]) -> Path:
     """Back up the index, then delete these entries from it. Returns the backup folder."""
     if idx.old:
         raise index.IndexOld
     bdir = _backup(index.file())
     gone = {(e.uuid, e.path) for e in entries}
     idx.projects = [e for e in idx.projects if (e.uuid, e.path) not in gone]
+    there = {(r.uuid, r.location) for r in elsewhere}
+    idx.remote = [r for r in idx.remote if (r.uuid, r.location) not in there]
     idx.save()
     return bdir
