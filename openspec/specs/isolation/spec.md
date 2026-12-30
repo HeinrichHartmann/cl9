@@ -112,10 +112,9 @@ is not in the environment. A login for GitHub SHALL NOT be copied.
 - **WHEN** a needed program cannot be provided
 - **THEN** `cl9 start` exits 1 with its name, and no session is recorded
 
-### Requirement: An isolated agent does not ask for approval
-With isolation `nono` or `unix-user` the agent SHALL run without approval prompts. `doctor` SHALL report a profile without that flag, and `doctor --fix`
-SHALL change it, keeping the other flags of the project. Projects without isolation SHALL NOT be changed.
+### Requirement: Isolation and approval prompts are independent
+No isolation SHALL change the harness profile or its flags, and `doctor` SHALL NOT report or change a profile because of the isolation.
 
-#### Scenario: Flags added by hand
-- **WHEN** an isolated project has no profile and `--model Sonnet` in its old `resume` line, and `cl9 doctor --fix` runs
-- **THEN** its own profile has `--model Sonnet` and `--dangerously-skip-permissions`
+#### Scenario: Every combination
+- **WHEN** a project has any isolation and either the profile `claude` or `claude-yolo`, and `cl9 doctor --fix` runs
+- **THEN** the profile and the flags are as before

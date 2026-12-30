@@ -21,7 +21,7 @@ SETTINGS = Path(".claude/settings.local.json")
 SESSIONS = Path(".cl9/sessions")  # retired
 MASTER_PID = Path(".cl9/master.pid")
 EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "Notification", "SessionEnd")
-YOLO, YOLO_KNOWN = profiles.YOLO, "skipDangerousModePermissionPrompt"
+YOLO, YOLO_KNOWN = "--dangerously-skip-permissions", "skipDangerousModePermissionPrompt"
 SKILL = ".agents/skills/cl9/SKILL.md"
 SUFFIX = '.cl9/hooks/status.sh"'  # recognises cl9's entries whatever root they point at
 

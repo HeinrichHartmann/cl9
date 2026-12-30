@@ -137,3 +137,23 @@ def test_cl9_does_not_load_the_environment_of_an_isolated_project(make, monkeypa
     monkeypatch.setattr("cl9.providers.direnv.shutil.which", lambda *a, **k: "/bin/direnv")
     (p.path / ".envrc").write_text("export X=1\n")
     assert "X" not in p.environment.vars()
+
+
+@pytest.mark.parametrize("isolation", ["none", "nono", "unix-user"])
+@pytest.mark.parametrize(("main", "yolo"), [
+    (Main(profile="claude"), False), (Main(profile="claude-yolo"), True),
+    (Main(session="S", resume=["claude", "--resume", "S", "--model", "Sonnet"]), False)])
+def test_isolation_does_not_touch_the_profile(make, monkeypatch, isolation, main, yolo):
+    """#63: whether an agent asks is the owner's choice, with every isolation."""
+    p = make(isolation)
+    p.spec.main, p.spec.storage, p.spec.tasks_provider = Main(**vars(main)), "none", "none"
+    p.save()
+    monkeypatch.setattr("cl9.providers.unix_user.UnixUser.diff", lambda self: [])
+    for _ in range(2):  # and doctor is done after once
+        p = Project.load(p.path)
+        assert not [d.text for d in p.diff("project") if "profile" in d.text or "approval" in d.text]
+        p.fix()
+    p = Project.load(p.path)
+    assert p.spec.main == main
+    monkeypatch.setattr(type(p.isolation), "argv", lambda self, command: [*command])
+    assert ("--dangerously-skip-permissions" in p.agent.command()) is yolo
