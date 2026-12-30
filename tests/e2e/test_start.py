@@ -103,7 +103,7 @@ def test_stop_and_restart_keep_the_conversation_and_the_flags(sandbox, tmux):
     assert "up to date" in sandbox.cl9("agent", "restart", "--outdated", cwd=p).stdout
     assert "outdated" not in sandbox.cl9("list").stdout
     f.write_text(f.read_text().replace('["--model", "sonnet"]', '["--dangerously-skip-permissions"]'))
-    assert "started, outdated" in sandbox.cl9("list").stdout
+    assert "idle, outdated" in sandbox.cl9("list").stdout
     old = read_pid_file(p)["pid"]
     sandbox.cl9("agent", "restart", "--outdated", cwd=p)
     line = running(p)[0]

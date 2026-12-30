@@ -110,7 +110,8 @@ def read_master_pid(root: Path) -> tuple[Running, str] | None:
     """The hook's record, and the start time of its process."""
     try:
         kv = dict(ln.split("=", 1) for ln in (root / MASTER_PID).read_text().splitlines() if "=" in ln)
-        return Running(kv["session"], int(kv["pid"]), kv.get("terminal", "-"), kv.get("state", ""), kv.get("since", "")), kv.get("started", "")
+        return Running(kv["session"], int(kv["pid"]), kv.get("terminal", "-"), "idle" if kv.get("state") == "started" else kv.get("state", ""),  # it came up and has nothing to do
+                       kv.get("since", "")), kv.get("started", "")
     except (OSError, KeyError, ValueError):
         return None
 

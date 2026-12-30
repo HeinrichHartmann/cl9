@@ -51,7 +51,7 @@ def test_agent_in_nono(sandbox, tmux, projects, preset):
     sandbox.cl9("agent", "start", cwd=p, env=env)
     master = lambda: json.loads(sandbox.cl9("info", "--json", cwd=p, env=env).stdout)["master"]
     end = time.time() + 20
-    while master()["state"] != "started":
+    while master()["state"] != "idle":
         assert time.time() < end, (master(), [tmux.capture(x["id"]) for x in tmux.panes()])
         time.sleep(0.2)
     sandbox.cl9("send", "hello", cwd=p, env=env)

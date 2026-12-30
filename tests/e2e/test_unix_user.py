@@ -133,7 +133,7 @@ def test_from_a_folder_to_a_running_agent_of_its_own_user(sandbox, tmux, make):
     sandbox.cl9("agent", "start", cwd=new)
     end = time.time() + 15
     info = lambda: json.loads(sandbox.cl9("info", "--json", cwd=new).stdout)["master"]
-    while info()["state"] != "started":
+    while info()["state"] != "idle":
         assert time.time() < end, (info(), [tmux.capture(p["id"]) for p in tmux.panes()])
         time.sleep(0.1)
     assert info()["terminal"].startswith("tmux:%")

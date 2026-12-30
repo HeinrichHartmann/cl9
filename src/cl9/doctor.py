@@ -54,6 +54,8 @@ def agreed(project: Project) -> Project | None:
     if not lines:
         return project
     click.echo("this needs your OK:\n" + "\n".join(f"  {ln}" for ln in lines))
+    if also := [d.text for d in project.diff("project", "agent") if d.severity != "info"]:
+        click.echo("and `--fix` takes care of what it can of this, without asking:\n" + "\n".join(f"  {ln}" for ln in also))
     if not privileges.is_root() and not (sys.stdin.isatty() and click.confirm("do it?")):
         click.echo("not agreed to, nothing changed" + ("" if sys.stdin.isatty() else ": confirm on a terminal"))
         return None

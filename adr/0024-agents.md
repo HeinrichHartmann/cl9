@@ -83,7 +83,7 @@ Claude Code runs `.cl9/hooks/status.sh` at certain moments and hands it the conv
 | `session` | whose note this is | |
 | `pid`, `started` | which process; the start time tells it from a later one with the same number | is it still true? After a crash the note stays, the process does not |
 | `terminal` | where it is: `herdr:ID` or `tmux:PANE` | **delivering messages**: `cl9 send` types there |
-| `state`, `since` | started, working, idle, blocked, ended | `send` and scheduled prompts (0018) deliver only when it is free |
+| `state`, `since` | started, working, idle, blocked, ended. cl9 shows `started` as idle: the agent came up and has nothing to do | `send` and scheduled prompts (0018) deliver only when it is free |
 
 So "running" means: the note is about the registered conversation, does not say `ended`, and its process is alive. `start`, `stop`, `send`, `list`, the web UI and cl9d all ask
 this one question. A second process that resumes the same conversation is told that it is a duplicate.

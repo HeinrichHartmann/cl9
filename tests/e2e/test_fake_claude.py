@@ -172,7 +172,7 @@ def test_status_hook_end_to_end(sandbox):
 
     p = start("--resume", "S1", cwd=proj, env={**sandbox.env, "FAKE_CLAUDE_BLOCK": "1", "FAKE_CLAUDE_IDLE_PROMPT": "1"})
     p.stdout.readline()
-    assert wait_for(lambda: master_state(sandbox, proj)["state"] == "started")
+    assert wait_for(lambda: master_state(sandbox, proj)["state"] == "idle")
     send(p, "hello")
     assert wait_for(lambda: master_state(sandbox, proj)["state"] == "blocked")
     send(p, "y")

@@ -215,7 +215,7 @@ class Running:
     session: str
     pid: int
     terminal: str  # herdr:<id> | tmux:<pane> | -
-    state: str  # started | working | idle | blocked
+    state: str  # working | idle | blocked
     since: str
 
 
