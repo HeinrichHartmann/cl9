@@ -124,7 +124,7 @@ cl9 agent reset                # forget the conversation; the next start begins 
 `preset` only chooses the file to start from; for another one, delete `.cl9/nono.json` and run `cl9 doctor --fix` again.
 
 **A Unix user of its own.** With `provider = "unix-user"` under `[isolation]` in `.cl9/project.toml`, a project runs as a Linux user of its own in
-`/home/cl9-NAME/FOLDER`. The host needs `sudo`, `acl`, git, Claude Code for all users, and [mise](https://mise.jdx.dev).
+`/home/cl9-NAME/FOLDER`. That user stays the same when you rename the project. The host needs `sudo`, `acl`, git, Claude Code for all users, and [mise](https://mise.jdx.dev).
 
 ```bash
 cl9 doctor --fix --yes          # shows the commands that need root, asks, moves the project, sets it up

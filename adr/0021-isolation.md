@@ -34,7 +34,7 @@ reports it, `doctor --fix --yes` shows what is pending and asks, in the same way
 nothing else: with the isolation there is, or not at all.
 
 ### 2. `unix-user`: the project gets an account and lives in its home (Linux)
-- User `cl9-NAME` (the project's name in lower case, other characters as `-`), group `cl9-agents`, folder
+- User `cl9-NAME` (the project's name at setup in lower case, other characters as `-`), group `cl9-agents`, folder
   `/home/cl9-NAME/FOLDER` (ADR 0022). Not the home itself: the user's `~/.claude` and the repository's `.claude` must not collide.
 - The project's own files are open to the operator and to the project (ACLs), and closed to everyone else.
 - **The record is `/etc/passwd`**: the account's comment names the project's uuid, and the folder's owner says where it
@@ -53,7 +53,7 @@ nothing else: with the isolation there is, or not at all.
 ### 4. Names and groups
 | | |
 |---|---|
-| User | `cl9-` and the project's name, lower case, every other character as `-`: `HeinrichHartmann.com` is `cl9-heinrichhartmann-com`. At most 32 characters |
+| User | `cl9-` and the project's name, lower case, every other character as `-`: `HeinrichHartmann.com` is `cl9-heinrichhartmann-com`. At most 32 characters. If that name is taken, the first 4 characters of the uuid are added: `cl9-math-b0a1`. The user is found by the uuid in its comment, so it keeps its name when the project gets another one (ADR 0026) |
 | Own group | the same name, no other members |
 | `cl9-agents` | all project users, and nobody else. It gives access to nothing; it is there for the sudo rule, and later for the inbox |
 
