@@ -9,9 +9,9 @@ from dataclasses import asdict
 
 import click
 
-from . import privileges, skills
+from . import env, privileges, skills
 from .parts import Difference
-from .project import Project
+from .project import Project, disk_diff
 
 COLORS = {"error": "red", "warn": "yellow", "info": "cyan", "ok": "green"}  # the worst first
 Found = dict[str, list[Difference]]  # by the part's name
@@ -20,6 +20,7 @@ Found = dict[str, list[Difference]]  # by the part's name
 def look(project: Project) -> Found:
     sev, msg = skills.status()
     return {**{name: project.diff(name) for name in ("project", *project.parts)},
+            "disk": disk_diff({"project folder": project.path, str(env.home()): env.home()}),
             "skill": [] if sev == "ok" else [Difference(sev, f"{msg}: cl9 skill install")]}
 
 
@@ -86,4 +87,5 @@ def run(project: Project, verbose: bool, strict: bool, fix: bool, as_json: bool,
     else:
         show(found, verbose)
         click.echo(f"result: {click.style(result, fg=COLORS[result])}")
-    return 1 if result == "error" or (strict and result == "warn") else 0
+    strictly = worst({name: ds for name, ds in found.items() if name != "disk"})  # the disk never changes the exit code
+    return 1 if result == "error" or (strict and strictly == "warn") else 0

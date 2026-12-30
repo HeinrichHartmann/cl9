@@ -1,0 +1,2 @@
+#!/bin/sh
+echo '{"filesystems": [{"source": "tmpfs", "fstype": "tmpfs"}]}'

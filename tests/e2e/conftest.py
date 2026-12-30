@@ -1,5 +1,5 @@
 """End-to-end harness: real cl9 subprocesses against throw-away state, driven only by the CL9_*
-overrides. HOME, PATH and git config are never touched."""
+overrides. HOME and git config are never touched; PATH only gets the stand-ins of tests/conftest.py in front."""
 
 from __future__ import annotations
 

@@ -11,10 +11,11 @@ import click
 
 from . import daemon, env, index, projects, schedule
 from .migration import moves, moving_lines
+from .project import disk_diff
 
 
 def check() -> tuple[list[tuple[index.Entry, str]], list[str]]:
-    """(errors: entry and message, warnings) for the entries; reads manifests and the schedule, runs nothing."""
+    """(errors: entry and message, warnings) for the entries and the disk; reads manifests and the schedule, starts no project's tool."""
     errors: list[tuple[index.Entry, str]] = []
     reg = projects.registered()
     names: dict[str, list[str]] = {}
@@ -34,6 +35,8 @@ def check() -> tuple[list[tuple[index.Entry, str]], list[str]]:
         warns += [f"{schedule.file()}: [{name}] does not run: {why}" for name, why in schedule.load().problems.items()]
     except schedule.ScheduleError as e:
         warns.append(e.message)
+    folders = [env.home(), *(Path(e.path) for e, _ in reg if Path(e.path).is_dir())]  # one line for them all
+    warns += [f"disk {d.text}" for d in disk_diff({str(f): f for f in folders})]
     return errors, warns
 
 
