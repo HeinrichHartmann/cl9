@@ -15,6 +15,9 @@ most of its questions came from that: which machine it is, how it learns of a mo
 **The registry says which projects this machine knows, and where each one is.** It is today's index; a location may now be on another machine. Every machine is complete by itself and
 has a registry of its own. There is no controller and no shared state: seeing a project is a view, not a right.
 
+**Registries are never synchronized.** A registry changes only by a command on its own machine. cl9 looks into another machine's registry in one case: when the owner says
+`cl9 registry import ssh://server`. Everything else goes to the location that is written here.
+
 A machine that knows only its own projects works as before and never starts SSH.
 
 ## Decision
@@ -32,8 +35,10 @@ The account is the operator of that machine (0021 §5).
 | | |
 |---|---|
 | `cl9 registry import LOCATION…` | adds what is there: see below |
+| `cl9 registry list` | what the registry holds: name, uuid, location, last seen. Asks nobody |
+| `cl9 registry refresh` | goes to every project: is the machine reached, is the project at its location, can its folder be listed? Then updates "last seen" |
 | `cl9 init LOCATION` | makes a project there and adds it. On another machine its own cl9 makes it, and registers it there too |
-| `cl9 list` | the registry, with what each agent is doing. A column says the machine as soon as there is another one |
+| `cl9 list` | the projects of the registry, with what each agent is doing now. A column says the machine as soon as there is another one |
 | `cl9 -p NAME CMD` | runs a command for one project, wherever it is |
 | `cl9 --local …` | only this machine |
 | `cl9 migrate location LOCATION` | moves a project (0027), and changes the registries |
@@ -46,10 +51,13 @@ The account is the operator of that machine (0021 §5).
 | a pattern, `~/Projects/*` or `'ssh://server/~/Projects/*'` | every project it fits; other folders are passed over |
 | `ssh://server` | all projects in that machine's own registry |
 
-It shows what it found and asks; projects that are known already are not asked about. It changes nothing in the projects or on the other machine. A pattern for another machine is
+It shows what it found and asks; projects that are known already are not asked about, unless they are at another location now: then it offers to change that. It changes nothing in the projects or on the other machine. A pattern for another machine is
 quoted, or some shells refuse it; one for this machine may be expanded by the shell, which is why several locations are allowed.
 
-**There is no command to remove an entry.** It goes when the project is gone: `cl9 global doctor --fix --yes`, which asks the other machine first.
+**`refresh` changes nothing but "last seen".** It names each project it could not get to and why (machine not reached, no cl9 there, nothing at the location, another project there,
+folder cannot be read), and exits 1 if there is one.
+
+**There is no command to remove an entry.** It goes when the project is gone: `cl9 global doctor --fix --yes`, which looks at the location first.
 
 ### 3. What the registry holds
 ```toml
@@ -60,20 +68,22 @@ path = "/home/me/Projects/math"
 [[remote]]                       # there
 uuid = "2540…"
 location = "ssh://server/home/me/planets"
-name = "planets"                 # as last seen, with the time, for when the machine is not reached
-seen = "2026-12-30T14:00:00+01:00"
 ```
 **The uuid says which project, the location only where to look.** The two kinds are apart in the file, so that nothing takes a path on another machine for one here. Before a command the
-other machine checks the uuid. When the project has another place there by now, its cl9 finds it in its own registry, and the entry here is corrected.
+other cl9 checks that the project at that location has the uuid. If not, nothing runs, and cl9 says so: the project was moved, and `cl9 registry import` tells the registry where to.
+
+**"Last seen" is updated at every contact**, whichever command makes it, for projects here too. It is kept with the name in `~/.cl9/state/seen.json`, apart from the index: it is written
+often, and losing it loses nothing.
 
 **The same uuid in two places is an error.** cl9 shows both and picks none.
 
 ### 4. Asking and acting
 Both are the other machine's own cl9, over SSH:
 ```
-ssh server -- cl9 --local list --json
-ssh server -- cl9 --local -p 25404251-2375-… agent start
+ssh server -- cl9 --local _look /home/me/planets … --json          # who is there, and what is the agent doing?
+ssh server -- cl9 --local _at /home/me/planets 25404251-2375-… agent start
 ```
+- Both name the location. The project need not be in the other machine's registry.
 - **`--local` also ends the chain**: a machine that is asked answers for its own folders only.
 - `cl9` is looked for in `~/.local/bin` too: a command over SSH often has a short PATH.
 - Which project (0026): the name or the beginning of the uuid must fit exactly one entry of the registry. A command for a local project does not wait for the network.
@@ -81,7 +91,7 @@ ssh server -- cl9 --local -p 25404251-2375-… agent start
 - Where a command asks something, it gets a terminal (`ssh -t`). Without one it does not run, as today.
 - SSH keeps the connection open between commands (ControlMaster). Measured: 700 ms for a new connection, 115 ms on an open one.
 - A `Project` stays a real local folder (0016), and no provider learns about SSH. One module runs cl9 on another machine, and nothing runs it here.
-- **Versions may differ.** A command runs completely in the other cl9. Only `list --json` has to be understood on both sides: fields are added, never renamed or removed.
+- **Versions may differ.** A command runs completely in the other cl9. Only the answer of `_look` has to be understood on both sides: fields are added, never renamed or removed.
 
 ### 5. When a machine is not reached
 **Not reached is not missing.** `cl9 list` shows its projects as "not reached", with the time they were last seen. Each machine gets a short time limit. Nothing is removed, repaired
@@ -110,6 +120,8 @@ that there are never two.
 - **One controller with the only list**: see Context.
 - **A list of machines instead of projects** (`cl9 remote add`), asked each time: new projects would appear by themselves, but it is a second concept next to the registry, and one
   sees everything or nothing of a machine.
+- **Synchronizing registries**, also in small ways, such as correcting a location from the other machine's registry or pointing out projects that are only there: then two registries
+  have a say in one, and the question who is right is back.
 - **`registry add` next to `import`**: one command that takes any location does both.
 - **A daemon with an API on each machine**: a second way to log in, versions to keep compatible, one more thing that has to run.
 - **Mounting folders of other machines**: git, SQLite and locks suffer, and processes and terminals would still be on the other side.
@@ -126,6 +138,6 @@ that there are never two.
   `cl9 global doctor` should say what a machine lacks.
 
 ## Steps
-1. `cl9 registry import`, `cl9 list`, `cl9 -p`, `--local`, `cl9 init LOCATION`, `global doctor` for entries that are gone.
+1. `cl9 registry import / list / refresh`, `cl9 list`, `cl9 -p`, `--local`, `cl9 init LOCATION`, `global doctor` for entries that are gone.
 2. `broadcast` across machines.
 3. `agent attach`; what `global doctor` checks about the machine. Later the web UI (after cl9-bhd).
