@@ -43,6 +43,8 @@ class NoTasks(Tasks):
         raise PartError("This project has no task provider.")
 
     def list(self, everything: bool = False) -> list[TaskRow]:
+        if everything:  # for a migration, which counts them: there never were any
+            return []
         raise PartError("This project has no task provider.")
 
     def check_take(self, tasks: Sequence[tuple[Task, Sequence[Comment]]]) -> Takeover:
@@ -78,6 +80,9 @@ class NoIsolation(Isolation):
 
     def moves(self) -> bool:
         return False
+
+    def bound(self) -> str:
+        return self._foreign()
 
     def leave(self, to: Path) -> list[str]:
         return []
@@ -173,6 +178,9 @@ class UnknownAgent(Agent):
 
     def outdated(self) -> bool:
         return False
+
+    def memory(self) -> Path | None:
+        return None
 
     def here(self) -> str:
         return ""

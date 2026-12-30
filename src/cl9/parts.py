@@ -77,7 +77,7 @@ class Part(ABC):
     def help(self) -> str:
         """How agents work with it, for the generated .cl9/AGENTS.md; empty when there is nothing to say."""
 
-    # Three more that most parts have nothing to say to.
+    # Four more that most parts have nothing to say to.
 
     def needs(self) -> list[str]:
         """Programs that have to be on the PATH of the project's environment. Where they come from is the environment's business."""
@@ -86,6 +86,11 @@ class Part(ABC):
     def credentials(self) -> list[Credential]:
         """Credentials this part works with, declared like a program it needs."""
         return []
+
+    def tools(self) -> dict[str, str | None]:
+        """Programs of the host, outside of the project's folder, that another machine has to have too: each with its version
+        here when that matters, "" when not, None when it is not installed."""
+        return {}
 
     def home(self, home: Home) -> list[Missing]:
         """What is still missing in the home of the project's own user for this part to work there."""
@@ -128,6 +133,10 @@ class Isolation(Part):
     @abstractmethod
     def moves(self) -> bool:
         """Is what is pending a move of the project, or the making of its user? Then it is `cl9 migrate`'s to do, not `doctor`'s."""
+
+    @abstractmethod
+    def bound(self) -> str:
+        """Why the folder cannot be taken to another path or machine as it is (`cl9 migrate location`); empty when it can."""
 
     @abstractmethod
     def leave(self, to: Path) -> list[str]:
@@ -251,6 +260,10 @@ class Agent(Part):
     @abstractmethod
     def here(self) -> str:
         """The conversation cl9 was called from; empty when it was not called by such an agent."""
+
+    @abstractmethod
+    def memory(self) -> Path | None:
+        """The folder, outside of the project's, where the agent keeps notes for itself about it; None when it has none."""
 
     @abstractmethod
     def command(self) -> list[str]:

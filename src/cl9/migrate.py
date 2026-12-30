@@ -26,7 +26,8 @@ ASK = (f"This project is about to change: `cl9 migrate {{what}} {{target}}`. You
 
 
 def known() -> str:
-    return "\n".join(f"  cl9 migrate {what} {target or 'PATH'}" for what, targets in KNOWN.items() for target in targets) or "  none yet"
+    lines = [f"  cl9 migrate {what} {target or 'PATH'}" for what, targets in KNOWN.items() for target in targets]
+    return "\n".join([*lines, "  cl9 migrate location PATH | ssh://SERVER/PATH"])  # `migrate_location`: it has two ends, not one folder
 
 
 def find(what: str, target: str) -> type[Migration]:
@@ -49,7 +50,7 @@ def run(project: Project, what: str, target: str, options: Options, handover: bo
     if not lines and not again:
         click.echo("nothing to do")
         return True
-    _may_stop(project, force)
+    may_stop(project, force)
     rec = project.agent.status()
     writes = bool(rec and handover and migration.new_conversation)
     click.echo("this needs your OK:\n" + "\n".join(f"  {ln}" for ln in lines))
@@ -61,7 +62,7 @@ def run(project: Project, what: str, target: str, options: Options, handover: bo
         click.echo("not agreed to, nothing changed" + ("" if sys.stdin.isatty() else ": confirm on a terminal"))
         return False
     if writes:
-        _hand_over(project, what, target, force)
+        hand_over(project, what, target, force)
     if project.agent.status():
         project.agent.stop()
     record.ran = record.ran or rec is not None
@@ -87,7 +88,7 @@ def run(project: Project, what: str, target: str, options: Options, handover: bo
     return True
 
 
-def _may_stop(project: Project, force: bool) -> None:
+def may_stop(project: Project, force: bool) -> None:
     rec = project.agent.status()
     if rec and project.agent.here() == rec.session:
         raise PartError("called by the project's own agent, which has to be stopped for it: the owner runs this in another terminal")
@@ -95,7 +96,7 @@ def _may_stop(project: Project, force: bool) -> None:
         raise PartError(f"the agent is {rec.state}; wait, or use --force")
 
 
-def _hand_over(project: Project, what: str, target: str, force: bool) -> None:
+def hand_over(project: Project, what: str, target: str, force: bool) -> None:
     """Ask the agent for the handover and wait for its reply. Without one nothing goes on."""
     msg = msgs.new_id()
     try:

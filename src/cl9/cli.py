@@ -26,6 +26,7 @@ from . import (
     lists,
     location,
     migrate,
+    migrate_location,
     migration,
     msgs,
     privileges,
@@ -49,6 +50,7 @@ from .manifest import (
     TYPES,
     AgentSpec,
     Manifest,
+    ManifestError,
     find_root,
 )
 from .parts import PartError
@@ -71,10 +73,17 @@ def main(ctx: click.Context, which: str | None, local: bool, words: list[str]) -
 
 
 LOCAL_ONLY, WORDS = "cl9.local", "cl9.words"  # in click's `meta`
+MOVED_FROM = "cl9.moving"  # there too: the place `-p` chose for `migrate location`
 
 
 def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) -> None:
-    """`cl9 -p`: a project here is handed to the command that follows; for one elsewhere, the words go to the cl9 there."""
+    """`cl9 -p`: a project here is handed to the command that follows; for one elsewhere, the words go to the cl9 there.
+    `migrate location` runs here for both: it has this machine as one of its ends, or passes the files through it."""
+    if words[:1] == ["migrate"]:
+        given = _given(ctx, migrate_, words[1:])
+        if given.get("what") == "location":
+            ctx.meta[MOVED_FROM] = _moved_from(which, local, str(given.get("target")))
+            return
     name, args = _one_project_command(ctx, words)
     given = _given(ctx, name, args)
     _refuse_elsewhere(given)
@@ -93,6 +102,16 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
     if name is secret_unlock and sys.stdin.isatty() and not sys.stdout.isatty():
         raise click.UsageError("the passphrase would show on the screen: do not pipe the output of `secret unlock`")
     ctx.exit(registry.run(found, words))
+
+
+def _moved_from(which: str, local: bool, target: str) -> registry.Place:
+    """The source of `-p WHICH migrate location TARGET`: of a move that has begun, else as the registry says."""
+    try:
+        return migrate_location.unfinished(which, target) or registry.find(which, local)
+    except LookupError as e:
+        raise click.ClickException(str(e.args[0])) from None
+    except PartError as e:
+        raise click.ClickException(str(e)) from None
 
 
 def _refuse_elsewhere(given: dict[str, object]) -> None:
@@ -407,14 +426,34 @@ command(group(BOTH, "presentation", "This project's presentations, in slides/.")
 @click.option("--no-handover", is_flag=True, help="Do not ask the agent to write down what is in work")
 @click.option("--force", is_flag=True, help="Also when the agent is working or waits for an answer")
 def migrate_(what: str, target: str, to: Path | None, public: bool, no_handover: bool, force: bool) -> None:
-    """Change where or how this project lives, and carry its data along: `isolation unix-user`, `isolation none --to PATH`, `tasks github`. Shows what it will do and
-    asks. After a failure the same command goes on."""
+    """Change where or how this project lives, and carry its data along: `isolation unix-user`, `isolation none --to PATH`, `tasks github`,
+    `location PATH` or `location ssh://SERVER/PATH`. Shows what it will do and asks. After a failure the same command goes on."""
+    if what == "location":
+        if to or public:
+            raise click.UsageError("`location` takes no --to and no --public: TARGET says where")
+        _move(target, not no_handover, force)
     project = here()
     if project.spec.standard < STANDARD:
         raise click.ClickException("needs `cl9 doctor --fix`")
     try:
         done = migrate.run(project, what, target, migration.Options(to.resolve() if to else None, public), not no_handover, force)
     except (OSError, RuntimeError) as e:
+        raise click.ClickException(str(e)) from None
+    sys.exit(0 if done else 1)
+
+
+def _move(target: str, handover: bool, force: bool) -> None:
+    """`migrate location`: from the folder we are in, or the place `-p` chose."""
+    ctx = click.get_current_context()
+    source = ctx.meta.get(MOVED_FROM)
+    if source is None:
+        root = find_root(Path.cwd())
+        if root is None:
+            raise click.ClickException("not in a cl9 project (no .cl9/project.toml above here)")
+        source = registry.Place("", "", str(root))
+    try:
+        done = migrate_location.run(source, target, handover, force)
+    except (OSError, RuntimeError, ManifestError) as e:
         raise click.ClickException(str(e)) from None
     sys.exit(0 if done else 1)
 

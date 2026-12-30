@@ -48,8 +48,14 @@ class Record:
 
     def text(self) -> str:
         to = f" --to {shlex.quote(self.done['to'])}" if "to" in self.done else ""
-        return f"this project has moved to {self.target}; what is here was left behind" if self.moved else \
-            f"unfinished: `cl9 migrate {self.what} {self.target}{to}` goes on with it"
+        again = f"`cl9 migrate {self.what} {self.target}{to}`"
+        if "arriving" in self.done:  # the copy at the target of a move
+            return "arriving here by `cl9 migrate location`, which has not finished: run it again where it was typed"
+        if not self.moved:
+            return f"unfinished: {again} goes on with it"
+        there = f"{self.target} on the machine it was fetched from" if "elsewhere" in self.done else self.target
+        unfinished = f"; {again} finishes the move" if self.what == "location" and "finished" not in self.done else ""
+        return f"this project has moved to {there}; what is here was left behind{unfinished}"
 
 
 def hindrance(root: Path) -> str:

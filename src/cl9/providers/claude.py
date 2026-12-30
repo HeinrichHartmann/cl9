@@ -147,8 +147,8 @@ def same_process(pid: int, started: str) -> bool:
 
 
 def _memory(project: Path) -> str:
-    """Where Claude Code keeps an agent's notes about a folder."""
-    return f".claude/projects/{re.sub(r'[^A-Za-z0-9]', '-', str(project))}/memory"
+    """Where Claude Code keeps an agent's notes about a folder, below its own folder, `~/.claude`."""
+    return f"projects/{re.sub(r'[^A-Za-z0-9]', '-', str(project))}/memory"
 
 
 class ClaudeCode(Agent):
@@ -200,8 +200,8 @@ class ClaudeCode(Agent):
         if home.read(SKILL) != skills.rendered():
             out.append(home.write(SKILL, skills.rendered(), "cl9's skill"))
             out.append(Missing("link ~/.claude/skills/cl9 to it", ("sh", "-c", 'mkdir -p ~/.claude/skills && ln -sfn ../../.agents/skills/cl9 ~/.claude/skills/cl9')))
-        for f in sorted((Path.home() / _memory(home.before)).glob("*.md")) if home.before != home.project else []:
-            if f.is_file() and not home.read(name := f"{_memory(home.project)}/{f.name}"):
+        for f in sorted((env.claude_home() / _memory(home.before)).glob("*.md")) if home.before != home.project else []:
+            if f.is_file() and not home.read(name := f".claude/{_memory(home.project)}/{f.name}"):
                 out.append(home.write(name, f.read_text(), "the agent's memory of this project"))
         return out
 
@@ -212,6 +212,9 @@ class ClaudeCode(Agent):
         if rec and session and rec.session == session and rec.state != "ended" and same_process(rec.pid, started):
             return rec
         return None
+
+    def memory(self) -> Path | None:
+        return env.claude_home() / _memory(self.project.path)
 
     def command(self) -> list[str]:
         session = self.project.state.session

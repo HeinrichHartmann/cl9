@@ -60,7 +60,7 @@ if not (where / server).is_file():
 if (where / f"{server}.slow").exists():
     os.execvp("sleep", ["sleep", "5"])
 home = (where / server).read_text().strip()
-env = {**os.environ, "HOME": home, "CL9_HOME": f"{home}/.cl9", "PATH": "/usr/bin:/bin"}  # sshd's PATH is short
+env = {**os.environ, "HOME": home, "CL9_HOME": f"{home}/.cl9", "CLAUDE_CONFIG_DIR": f"{home}/.claude", "PATH": "/usr/bin:/bin"}  # sshd's PATH is short
 os.chdir(home)  # sshd starts there, not where the caller is
 if (where / f"{server}.answer").exists() and " --json" in command:
     print("cl9-started-there", file=sys.stderr)

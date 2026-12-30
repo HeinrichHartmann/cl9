@@ -61,6 +61,14 @@ class Manifest:
     labels: dict = field(default_factory=dict)
 
     @classmethod
+    def parse(cls, text: str) -> Manifest:
+        """Of a manifest that is not in a folder here, as another machine sent it. ManifestError."""
+        try:
+            return cls._from(tomllib.loads(text))
+        except (tomllib.TOMLDecodeError, AttributeError, TypeError, ValueError, OverflowError) as e:
+            raise ManifestError(f"not a manifest: {e}") from None
+
+    @classmethod
     def load(cls, root: Path) -> Manifest:
         path = root / MANIFEST
         try:

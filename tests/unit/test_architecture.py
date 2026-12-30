@@ -18,17 +18,17 @@ SRC = Path(__file__).parents[2] / "src" / "cl9"
 # interface -> (what it has besides COMMON, its providers). Exact: a method more is a decision, made here and in the ADR.
 PARTS = {
     "Storage": ({"changes"}, {"GitHub", "Git", "Fs"}),
-    "Isolation": ({"argv", "inside", "pending", "moves", "leave", "apply", "trusts_env"}, {"NoIsolation", "UnknownIsolation", "UnixUser", "Nono"}),
+    "Isolation": ({"argv", "inside", "pending", "moves", "bound", "leave", "apply", "trusts_env"}, {"NoIsolation", "UnknownIsolation", "UnixUser", "Nono"}),
     "Environment": ({"vars", "argv", "supply", "run", "has", "ready"}, {"Direnv", "Mise"}),
     "Secrets": ({"names", "argv", "ready", "unlock", "lock"}, {"NoSecrets", "Gopass"}),
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
     "Tasks": ({"list", "get", "comments", "create", "check_take", "take"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
     "Screen": ({"run", "send", "close"}, {"Herdr", "Tmux", "NoScreen"}),
-    "Agent": ({"status", "start", "stop", "outdated", "here", "command"}, {"ClaudeCode", "OpenCode", "UnknownAgent"}),
+    "Agent": ({"status", "start", "stop", "outdated", "here", "memory", "command"}, {"ClaudeCode", "OpenCode", "UnknownAgent"}),
 }
 COMMON = {"diff", "fix", "help"}  # every provider has these three
-OPTIONAL = {"needs", "home", "credentials"}  # with a default in Part: most parts have nothing to say to them
+OPTIONAL = {"needs", "tools", "home", "credentials"}  # with a default in Part: most parts have nothing to say to them
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
 PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode", "unix-user", "nono", "direnv", "mise", "gopass"}  # as written in the spec
 PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "isolation", "environment", "secrets", "provider", "manager"}

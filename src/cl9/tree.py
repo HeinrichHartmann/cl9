@@ -1,0 +1,218 @@
+"""The files of a project that move (ADR 0027 §4): which there are, their checksums, and a tar stream of them.
+
+A stream may come from a machine that is not to be trusted: `unpack` writes files, folders and links that stay below the folder
+it was given, and no more of them than it was told to expect."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import stat
+import tarfile
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import IO
+
+REBUILT = ("node_modules", ".venv", "__pycache__")  # can be built again
+MOVING = ".cl9-moving"  # our unfinished copy, beside the folder it is to become
+PROCESS_STATE = (".cl9/master.pid", ".cl9/migration.json")
+TREE, NOTES = "tree", "notes"  # the two folders of a stream: the project, and what its agent noted for itself
+
+Item = tuple[str, str, str]  # name in the stream, kind (f, d, l), path here
+
+
+class Refused(RuntimeError):
+    """A stream that is not what it should be."""
+
+
+@dataclass
+class Found:
+    items: list[Item] = field(default_factory=list)
+    left: list[str] = field(default_factory=list)  # can be built again, or is ours and unfinished
+    links: list[str] = field(default_factory=list)  # symlinks that lead out of the folder
+    special: list[str] = field(default_factory=list)  # sockets and the like
+    size: int = 0
+
+
+def walk(root: Path, prefix: str = TREE) -> Found:
+    """All that moves below `root`, sorted. OSError when a folder cannot be read: nothing is left out in silence."""
+    found, real = Found(items=[(prefix, "d", str(root))]), os.path.realpath(root)
+
+    def visit(folder: Path, rel: str) -> None:
+        with os.scandir(folder) as entries:
+            for e in sorted(entries, key=lambda e: e.name):
+                name = f"{rel}{e.name}"
+                mode = e.stat(follow_symlinks=False).st_mode
+                if name in PROCESS_STATE or name.startswith(".cl9/.migration.json."):
+                    continue
+                if not stat.S_ISREG(mode) and (e.name in REBUILT or e.name.endswith(MOVING)):
+                    found.left.append(name)
+                elif stat.S_ISLNK(mode):
+                    if os.path.isabs(os.readlink(e.path)) or not _below(os.path.realpath(e.path), real):
+                        found.links.append(name)
+                    else:
+                        found.items.append((f"{prefix}/{name}", "l", e.path))
+                elif stat.S_ISDIR(mode):
+                    found.items.append((f"{prefix}/{name}", "d", e.path))
+                    visit(Path(e.path), f"{name}/")
+                elif stat.S_ISREG(mode):
+                    found.items.append((f"{prefix}/{name}", "f", e.path))
+                    found.size += e.stat(follow_symlinks=False).st_size
+                else:
+                    found.special.append(name)
+
+    visit(root, "")
+    return found
+
+
+def notes(folder: Path | None) -> Found:
+    """The files of the agent's notes: plain files only, and the folders above them as needed."""
+    if folder is None or not folder.is_dir():
+        return Found()
+    all_of = walk(folder, NOTES)
+    files = [i for i in all_of.items if i[1] == "f"]
+    return Found(files, size=all_of.size)
+
+
+def digest(path: str | Path) -> str:
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def listing(items: Iterable[Item]) -> list[list]:
+    """[name, kind, mode, size, checksum or link target] of each."""
+    out = []
+    for name, kind, path in items:
+        st = os.lstat(path)
+        if kind == "f":
+            out.append([name, kind, st.st_mode & 0o777, st.st_size, digest(path)])
+        elif kind == "d":
+            out.append([name, kind, 0 if name == NOTES else st.st_mode & 0o777, 0, ""])
+        else:
+            out.append([name, kind, 0, 0, os.readlink(path)])
+    return out
+
+
+def differences(sent: Sequence[list], there: Sequence[list]) -> list[str]:
+    a, b = {row[0]: row[1:] for row in sent}, {row[0]: row[1:] for row in there}
+    return [*(f"missing: {n}" for n in a if n not in b), *(f"added: {n}" for n in b if n not in a),
+            *(f"changed: {n}" for n, row in a.items() if n in b and b[n] != row)]
+
+
+def pack(items: Iterable[Item], out: IO[bytes]) -> None:
+    with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT, errors="surrogateescape") as tar:
+        for name, kind, path in items:
+            st = os.lstat(path)
+            info = tarfile.TarInfo(name)
+            info.mode, info.mtime = st.st_mode & 0o777, st.st_mtime
+            if kind == "f":
+                info.size = st.st_size
+                with open(path, "rb") as f:
+                    tar.addfile(info, f)
+                continue
+            info.type = tarfile.DIRTYPE if kind == "d" else tarfile.SYMTYPE
+            info.linkname = os.readlink(path) if kind == "l" else ""
+            tar.addfile(info)
+
+
+class _Limited:
+    """The stream, but not more of it than announced: a header can claim any length."""
+
+    def __init__(self, raw: IO[bytes], limit: int):
+        self.raw, self.left = raw, limit
+
+    def read(self, size: int) -> bytes:
+        data = self.raw.read(min(size, self.left + 1))
+        self.left -= len(data)
+        if self.left < 0:
+            raise Refused("more data than the other side announced")
+        return data
+
+
+def _place(base: Path, name: str) -> Path:
+    """Where `name` goes below `base`; its folders are made. Nothing on the way may be a link or a file."""
+    parts = name.split("/")
+    if parts[0] not in (TREE, NOTES) or any(p in ("", ".", "..") or "\0" in p for p in parts):
+        raise Refused(f"a name that does not belong here: {name!r}")
+    at = base
+    for part in parts[:-1]:
+        at /= part
+        if not os.path.lexists(at):
+            at.mkdir(mode=0o700)
+        elif not stat.S_ISDIR(os.lstat(at).st_mode):
+            raise Refused(f"{name!r} would be written through a link or a file")
+    return at / parts[-1]
+
+
+def unpack(stream: IO[bytes], base: Path, size: int, entries: int) -> None:
+    """Below `base`/tree and `base`/notes. `size` bytes in `entries` files, folders and links were announced; a little
+    more is taken, for what was written since. Refused, OSError."""
+    most, count = size + size // 10 + 16 * 1024 * 1024, entries + entries // 10 + 100
+    limited = _Limited(stream, most + count * 4096)
+    links: list[tuple[str, Path]] = []
+    folders: list[tuple[Path, int, float]] = []
+    try:
+        with tarfile.open(fileobj=limited, mode="r|", errors="surrogateescape") as tar:  # pyright: ignore[reportCallIssue, reportArgumentType]
+            for member in tar:
+                count, most = count - 1, most - max(member.size, 0)
+                if count < 0 or most < 0:
+                    raise Refused("more files or data than the other side announced")
+                path = _place(base, member.name)
+                if member.isdir():
+                    if not path.is_dir() or path.is_symlink():
+                        path.mkdir(mode=0o700)
+                    folders.append((path, member.mode & 0o777, member.mtime))
+                elif member.issym() and member.name.startswith(f"{TREE}/") and not os.path.isabs(member.linkname):
+                    links.append((member.linkname, path))
+                elif member.isreg() and not member.issparse():
+                    _write(tar, member, path)
+                else:
+                    raise Refused(f"{member.name!r} is no file, folder or link inside the project")
+        while limited.read(65536):  # the rest of the last record, or the sender finds its pipe closed
+            pass
+    except tarfile.TarError as e:
+        raise Refused(f"the stream is damaged: {e}") from None
+    _link(base, links)
+    for path, mode, mtime in reversed(folders):  # the innermost first: a folder may not be writable afterwards
+        os.utime(path, (mtime, mtime))
+        path.chmod(mode)
+
+
+def _write(tar: tarfile.TarFile, member: tarfile.TarInfo, path: Path) -> None:
+    """A new file: what is there already is never written over. No setuid or the like."""
+    source = tar.extractfile(member)
+    assert source is not None  # a regular file
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        shutil.copyfileobj(source, f)
+        os.fchmod(f.fileno(), member.mode & 0o777)
+    os.utime(path, (member.mtime, member.mtime))
+
+
+def _link(base: Path, links: list[tuple[str, Path]]) -> None:
+    """The links come last, so that nothing is written through one; then each has to end inside the project."""
+    root = os.path.realpath(base / TREE)
+    for target, path in links:
+        if os.path.realpath(path.parent) != os.path.normpath(os.path.join(root, path.parent.relative_to(base / TREE))):
+            raise Refused(f"{path} would be made through a link")
+        os.symlink(target, path)
+    if out := [str(p) for _, p in links if not _below(os.path.realpath(p), root)]:
+        for _, path in links:
+            path.unlink()
+        raise Refused(f"a link leads out of the project: {out[0]}")
+
+
+def _below(path: str, folder: str) -> bool:
+    return path == folder or path.startswith(folder + os.sep)
+
+
+def remove(folder: Path) -> None:
+    """Also when some folder in it is read-only."""
+    for at, names, _ in os.walk(folder):
+        for name in names:
+            path = os.path.join(at, name)
+            if not os.path.islink(path):
+                os.chmod(path, 0o700)
+    shutil.rmtree(folder)

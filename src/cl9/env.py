@@ -23,6 +23,11 @@ def skill_home() -> Path:
     return Path(os.environ.get("CL9_SKILL_HOME") or Path.home())
 
 
+def claude_home() -> Path:
+    """Claude Code's own folder (CLAUDE_CONFIG_DIR, its own override; default ~/.claude)."""
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+
+
 def claude_cmd(argv: list[str]) -> list[str]:
     """A stored Claude command line, with CL9_CLAUDE in place of `claude` (manifests keep `claude`)."""
     exe = os.environ.get("CL9_CLAUDE")
