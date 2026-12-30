@@ -35,7 +35,6 @@ status.)
 ```toml
 # .cl9/state.toml: written by cl9, do not edit
 uuid = "…"            # identity in the index
-id = 4                # slot in the index
 parent_uuid = "…"     # what the spec's `parent` resolved to
 
 [agent]
@@ -106,7 +105,7 @@ A pane closed by hand is drift and comes back. To keep it closed, change the spe
 - Something that exists and is not in the state is never taken over silently. `doctor` names it, and
   `cl9 adopt` records it (Terraform's `import`). This replaces writing ids into the manifest by hand.
 - What the spec does not declare is left as it is (ADR 0013).
-- Losing `state.toml` is repairable: uuid and id come from the index by path, the rest by adopting.
+- Losing `state.toml` is repairable: the uuid comes from the index by path, the rest by adopting.
 
 ### 7. Commands
 Each changes the spec and reconciles at once, so spec and status never part ways:

@@ -2,6 +2,7 @@
 
 **Date**: 2026-12-24
 **Status**: Accepted; partly built (index, broadcast, start), 2026-12-24
+**Changed by**: 0025: the numeric `id` is calculated from the order of the index and no longer stored; an entry can name a node
 **Design**: docs/design.md §10
 
 ## Context
@@ -41,7 +42,7 @@ registered = 2026-12-24T09:21:34+01:00
   - `uuid`: identity, generated once at `init`, never changes; recorded in the manifest and the
     index. `doctor` classifies a folder by uuid: unregistered, moved (registered path gone) or
     copied (registered path still holds that uuid).
-  - `id`: the index slot, a low integer (1, 2, 3, …) assigned in registration order, only ever
+  - `id` (*stored today; to be calculated, ADR 0025 §2*): the index slot, a low integer (1, 2, 3, …) assigned in registration order, only ever
     increasing, never reused (also after an entry is removed); mirrored into the manifest; used for
     selection.
   - `path`: location, stored resolved so symlinked spellings are one entry.
