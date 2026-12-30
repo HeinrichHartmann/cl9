@@ -5,10 +5,9 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from urllib.parse import urlencode
 
 from .. import env
-from ..parts import PartError, Secret
+from ..parts import PartError
 from .process import Timeout, capture
 
 SLUG = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
@@ -65,12 +64,3 @@ def call(vars: Mapping[str, str], *args: str, input: str | None = None, timeout:
         lines = (r.stderr or r.stdout).strip().splitlines()
         raise GhError(f"gh {' '.join(args[:2])}: {lines[-1] if lines else 'failed'}")
     return r.stdout
-
-
-def github_secret(slug: str) -> Secret:
-    """A token for one repository. The link fills in everything but the repository, which GitHub lets nobody preset."""
-    owner, _, name = slug.partition("/")
-    link = ("https://github.com/settings/personal-access-tokens/new?" + urlencode({
-        "name": f"cl9 {name}"[:40], "description": f"cl9 agent of {slug}", "target_name": owner, "expires_in": 365,
-        "contents": "write", "issues": "write", "pull_requests": "write", "actions": "read"}))
-    return Secret("GH_TOKEN", "github/token", f"A fine-grained GitHub token for only {slug}: {link}.")

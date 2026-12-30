@@ -1,7 +1,7 @@
 # ADR 0023: Secrets in gopass, asked for by the parts
 
 **Date**: 2026-12-29
-**Status**: Accepted as a spike; built
+**Status**: Accepted as a spike; built, except making and renewing credentials
 **Changes**: ADR 0022 (Claude comes from the host), 0016 (a new part `Secrets`, a third optional question to every part)
 **Related**: issues #48, #49, #60
 
@@ -11,12 +11,21 @@ reboot shall be enough. The aim is to prevent accidents, not to withstand an att
 
 ## Decision
 
-### 1. A part asks, the secrets provider has it
-- `secrets()`: what a part works better with: a variable, the name of the entry, and how somebody gets one. A repository on GitHub
-  asks for `GH_TOKEN` from `github/token`.
-- `[secrets] provider = "gopass"` (default `none`) keeps them, in a store of the project's own: `.cl9/gopass`, encrypted with age.
-- `cl9 doctor` names what is missing, with a link that makes a fitting token, and the command that stores it:
-  `cl9 run -- gopass insert -f github/token`. Whoever looks after the host does that. cl9 has no commands of its own for entries.
+### 1. A part declares, the environment provides, the secrets provider keeps
+Corrected on 2026-12-30 (#60, #62): the first version let the part say how its token is made and in which variable it goes.
+
+| | Knows | Does not know |
+|---|---|---|
+| **Part** (`credentials()`) | that it needs `github` for `owner/repository`, as it needs the program `git` | how a token is made, kept or handed over |
+| **Environment** (`supply(command)`) | how each kind is provided: made, looked up, which variable it goes in | which part asked |
+| **Secrets provider** (`gopass`) | names and values | what they are for |
+
+- `[secrets] provider = "gopass"` (default `none`) keeps entries in a store of the project's own: `.cl9/gopass`, encrypted with age.
+- For `github` the environment looks up the entry `github/token` and hands it over as `GH_TOKEN`. `cl9 doctor` names a missing one, with a link that
+  makes a fitting token and the command that stores it: `cl9 run -- gopass insert -f github/token`. cl9 has no commands of its own for entries.
+- **Not there yet: making credentials.** A GitHub App (#62) gives tokens for one repository that last an hour. The environment will make and renew them; the
+  App's own key is an ordinary secret in the store of whoever provisions. A variable set at the start does not fit a token that expires: how a running
+  agent gets the renewed one is open.
 
 ### 2. Locked until somebody unlocks it
 - `cl9 secret unlock [--all]` asks for the passphrase, or reads it from stdin, so it can be sent over SSH from another machine. The first time it makes

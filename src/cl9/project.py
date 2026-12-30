@@ -19,13 +19,13 @@ from . import migrations, profiles, projects, section, textfile
 from .manifest import LOCAL_DIR, MANIFEST, STANDARD, Manifest
 from .parts import (
     Agent,
+    Credential,
     Difference,
     Environment,
     Isolation,
     Part,
     Presentations,
     Screen,
-    Secret,
     Secrets,
     Storage,
     Tasks,
@@ -116,9 +116,9 @@ class Project:
         """The programs its parts need, each once."""
         return [*dict.fromkeys(n for part in self.parts.values() for n in part.needs())]
 
-    def wanted(self) -> list[Secret]:
-        """The secrets its parts would like to have, each once."""
-        return [*{s.name: s for part in self.parts.values() for s in part.secrets()}.values()]
+    def credentials(self) -> list[Credential]:
+        """The credentials its parts need, each once."""
+        return [*dict.fromkeys(c for part in self.parts.values() for c in part.credentials())]
 
     def diff(self, *names: str) -> list[Difference]:
         """What differs from the spec: `project` (what makes the folder one) and every part, or only those named."""

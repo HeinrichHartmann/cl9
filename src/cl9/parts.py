@@ -43,11 +43,10 @@ class Missing:
 
 
 @dataclass(frozen=True)
-class Secret:
-    """A secret a part would like to have."""
-    var: str  # the variable programs look for it in
-    name: str  # the entry in the store
-    hint: str  # how somebody gets one
+class Credential:
+    """What a part needs to be let in somewhere. How it is made, kept and handed over is the environment's business."""
+    kind: str  # github
+    scope: str  # what for, and nothing beyond: owner/repository
 
 
 @dataclass(frozen=True)
@@ -84,8 +83,8 @@ class Part(ABC):
         """Programs that have to be on the PATH of the project's environment. Where they come from is the environment's business."""
         return []
 
-    def secrets(self) -> list[Secret]:
-        """Secrets this part works better with. Where they are kept is the secrets provider's business."""
+    def credentials(self) -> list[Credential]:
+        """Credentials this part works with, declared like a program it needs."""
         return []
 
     def home(self, home: Home) -> list[Missing]:
@@ -156,16 +155,25 @@ class Environment(Part):
         """Is this program there, or will it be once the environment is made ready?"""
 
     @abstractmethod
+    def supply(self, command: Sequence[str]) -> list[str]:
+        """Like `argv`, with the credentials the parts need: for the agent, and for what the user runs."""
+
+    @abstractmethod
     def ready(self) -> None:
-        """Make the environment real, before something is started in it. PartError when it lacks what the parts need."""
+        """Make the environment real, before the agent is started in it: tools, and access to the credentials. PartError when it
+        lacks what the parts need."""
 
 
 class Secrets(Part):
-    """Keeps the project's secrets and hands them to what runs for it."""
+    """Keeps the project's secrets. It does not know what they are for."""
 
     @abstractmethod
-    def argv(self, command: Sequence[str]) -> list[str]:
-        """A command line that runs `command` with the secrets the parts ask for in its variables, as far as they are there."""
+    def names(self) -> list[str] | None:
+        """The entries there are; readable while locked. None: the project keeps no secrets."""
+
+    @abstractmethod
+    def argv(self, command: Sequence[str], variables: Mapping[str, str]) -> list[str]:
+        """A command line that runs `command` with these entries in these variables, as far as they are there."""
 
     @abstractmethod
     def ready(self) -> None:

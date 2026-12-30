@@ -4,7 +4,7 @@ memory after `cl9 secret unlock`; after a reboot it is locked again. cl9 never p
 from __future__ import annotations
 
 import shlex
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..parts import Difference, PartError, Secrets
@@ -26,22 +26,20 @@ class Gopass(Secrets):
     def diff(self) -> list[Difference]:
         if not self._exists():
             return [Difference("error", "no store for secrets yet: `cl9 secret unlock` makes one, with the passphrase you give it")]
-        out = [Difference("warn", "the secrets are locked: `cl9 secret unlock`")] if self._locked() else []
-        there = self._gopass("ls", "--flat").stdout.split()
-        return out + [Difference("warn", f"missing: {s.name}. {s.hint} Then, in the project: `cl9 run -- gopass insert -f {s.name}`")
-                      for s in self.project.wanted() if s.name not in there]
+        return [Difference("warn", "the secrets are locked: `cl9 secret unlock`")] if self._locked() else []
 
     def fix(self) -> None:
         """Nothing: a store needs a passphrase, and a secret somebody who has it."""
 
     def help(self) -> str:
-        given = ", ".join(f"`{s.var}` (`{s.name}`)" for s in self.project.wanted())
-        return ("- Secrets: this project's own gopass store. " + (f"Set in your environment at the start, when they are there: {given}. " if given else "")
-                + "Others: `gopass ls`, `gopass show -o NAME`. Never print one, and never write one into a file, a message or a command line. "
-                "When one is missing or the store is locked, ask the owner.")
+        return ("- Secrets: this project's own gopass store: `gopass ls`, `gopass show -o NAME`. Never print one, and never write one into a file, a message "
+                "or a command line. When one is missing or the store is locked, ask the owner.")
 
-    def argv(self, command: Sequence[str]) -> list[str]:
-        pairs = [x for s in self.project.wanted() for x in (s.var, s.name)]
+    def names(self) -> list[str]:
+        return self._gopass("ls", "--flat").stdout.split() if self._exists() else []
+
+    def argv(self, command: Sequence[str], variables: Mapping[str, str]) -> list[str]:
+        pairs = [x for pair in variables.items() for x in pair]
         return ["sh", "-c", WITH, "sh", str(self.project.path / STORE), str(len(pairs) // 2), *pairs, *command]
 
     def ready(self) -> None:

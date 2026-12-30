@@ -7,9 +7,9 @@ from click.testing import CliRunner
 
 from cl9.cli import main
 from cl9.manifest import Main, Manifest
-from cl9.parts import PartError
+from cl9.parts import Credential, PartError
 from cl9.project import Project
-from cl9.providers import git, repo
+from cl9.providers import git, supplied
 
 FAKE = """#!/bin/sh
 echo "$*" >> "$GOPASS_HOMEDIR/../calls"
@@ -43,18 +43,18 @@ def project(tmp_path, monkeypatch):
 
 
 def texts(project):
-    return " | ".join(d.text for d in project.secrets.diff())
+    return " | ".join(d.text for d in [*project.secrets.diff(), *project.environment._lacking()])
 
 
 def test_from_nothing_to_a_token_in_the_environment(project):
-    seen = lambda: subprocess.run(project.secrets.argv(["sh", "-c", "echo ${GH_TOKEN:-none}"]), capture_output=True, text=True, check=True).stdout.strip()
+    seen = lambda: subprocess.run(project.environment.supply(["sh", "-c", "echo ${GH_TOKEN:-none}"]), capture_output=True, text=True, check=True).stdout.strip()
     assert "no store for secrets yet" in texts(project)
     with pytest.raises(PartError, match="cl9 secret unlock"):
-        project.secrets.ready()
+        project.environment.ready()
     unlock = lambda p: CliRunner().invoke(main, ["secret", "unlock"], input=f"{p}\n")
     assert unlock("pass").exit_code == 0
     project.secrets.ready()
-    assert "missing: github/token" in texts(project) and "target_name=me" in texts(project) and seen() == "none"
+    assert "credential missing: github for me/demo" in texts(project) and "target_name=me" in texts(project) and seen() == "none"
     entries = project.path / ".cl9/gopass/entries"
     entries.mkdir()
     (entries / "github__token").write_text("s3cret")
@@ -68,13 +68,13 @@ def test_from_nothing_to_a_token_in_the_environment(project):
 
 
 def test_the_link_asks_for_what_the_agent_needs_and_no_more():
-    hint = repo.github_secret("me/demo").hint
+    hint = supplied.how_to_get(Credential("github", "me/demo"))
     assert "contents=write" in hint and "issues=write" in hint and "actions=read" in hint and "administration" not in hint
 
 
 def test_without_a_provider(project):
     project.spec.secrets = "none"
     p = Project(project.path, project.spec)
-    assert p.secrets.argv(["x"]) == ["x"] and p.secrets.diff() == []
+    assert p.environment.supply(["x"]) == ["x"] and p.secrets.diff() == [] and p.environment._lacking() == []
     with pytest.raises(PartError, match="no secrets provider"):
         p.secrets.unlock("x")

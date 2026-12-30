@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..parts import (
@@ -103,7 +103,10 @@ class NoSecrets(Secrets):
     def help(self) -> str:
         return ""
 
-    def argv(self, command: Sequence[str]) -> list[str]:
+    def names(self) -> list[str] | None:
+        return None
+
+    def argv(self, command: Sequence[str], variables: Mapping[str, str]) -> list[str]:
         return [*command]
 
     def ready(self) -> None: ...

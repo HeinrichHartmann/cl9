@@ -10,14 +10,15 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from ..manifest import MANIFEST
-from ..parts import Difference, Environment, PartError
+from ..parts import Difference, PartError
 from .process import attach, capture, found
+from .supplied import Supplied
 
 if TYPE_CHECKING:
     from ..project import Project
 
 
-class Direnv(Environment):
+class Direnv(Supplied):
     def __init__(self, project: Project):
         super().__init__(project)
         self._loaded: dict[str, str] | None = None
@@ -30,13 +31,13 @@ class Direnv(Environment):
             out.append(Difference("info", f"no CLI tools declared: list them under [tools] cli in {MANIFEST}"))
         elif missing := [t for t in tools if not found(t, env)]:
             out.append(Difference("error", f"not on PATH: {', '.join(missing)}: install or expose via .envrc"))
-        return out
+        return out + self._lacking()
 
     def fix(self) -> None:
         """Nothing: `.envrc` and the tools are the owner's."""
 
     def help(self) -> str:
-        return ""
+        return self._given()
 
     def vars(self) -> Mapping[str, str]:
         if self._loaded is None:
@@ -57,20 +58,20 @@ class Direnv(Environment):
 
     def run(self, command: Sequence[str]) -> int:
         """PartError when direnv refuses the .envrc: the command never runs in another environment than it was meant for."""
-        command = self.project.secrets.argv(command)
-        plain = self.argv(command)
+        plain = self.supply(command)
         if (isolated := self.project.isolation.argv(plain)) != plain:
             return attach(isolated, self.project.path, os.environ)
         env = self.vars()
         if self._refused:
             raise PartError(f"direnv did not load .envrc, nothing ran: {self._refused}")
-        return attach([*command], self.project.path, env)
+        return attach(self.project.secrets.argv(command, self._variables()), self.project.path, env)
 
     def has(self, program: str) -> bool:
         return found(program, self.vars())
 
     def ready(self) -> None:
-        """Nothing: direnv loads the environment when the command starts."""
+        """direnv loads the environment when the command starts."""
+        self.project.secrets.ready()
 
     def _used(self) -> bool:
         return (self.project.path / ".envrc").exists() and shutil.which("direnv") is not None

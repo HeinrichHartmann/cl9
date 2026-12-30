@@ -19,8 +19,8 @@ SRC = Path(__file__).parents[2] / "src" / "cl9"
 PARTS = {
     "Storage": ({"changes"}, {"GitHub", "Git", "Fs"}),
     "Isolation": ({"argv", "inside", "pending", "apply", "trusts_env"}, {"NoIsolation", "UnknownIsolation", "UnixUser", "Nono"}),
-    "Environment": ({"vars", "argv", "run", "has", "ready"}, {"Direnv", "Mise"}),
-    "Secrets": ({"argv", "ready", "unlock", "lock"}, {"NoSecrets", "Gopass"}),
+    "Environment": ({"vars", "argv", "supply", "run", "has", "ready"}, {"Direnv", "Mise"}),
+    "Secrets": ({"names", "argv", "ready", "unlock", "lock"}, {"NoSecrets", "Gopass"}),
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
     "Tasks": ({"list", "get", "comments", "create"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
@@ -28,7 +28,7 @@ PARTS = {
     "Agent": ({"status", "start", "command"}, {"ClaudeCode", "OpenCode"}),
 }
 COMMON = {"diff", "fix", "help"}  # every provider has these three
-OPTIONAL = {"needs", "home", "secrets"}  # with a default in Part: most parts have nothing to say to them
+OPTIONAL = {"needs", "home", "credentials"}  # with a default in Part: most parts have nothing to say to them
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
 PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode", "unix-user", "nono", "direnv", "mise", "gopass"}  # as written in the spec
 PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "isolation", "environment", "secrets", "provider", "manager"}

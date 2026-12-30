@@ -8,9 +8,10 @@ import os
 from collections.abc import Mapping, Sequence
 
 from .. import __version__, env
-from ..parts import Difference, Environment, Home, Missing, PartError
+from ..parts import Difference, Home, Missing, PartError
 from .account import other as owned
 from .process import attach, capture, found
+from .supplied import Supplied
 
 TOOLS = {"cl9": "pipx:HeinrichHartmann/cl9", "bd": "github:gastownhall/beads", "gh": "gh", "opencode": "opencode", "gopass": "gopass"}
 # mise does not take a version younger than a day when asked for the latest: cl9 is asked for as the operator has it
@@ -20,20 +21,21 @@ EVERYBODY = "/usr/local/bin:/usr/bin:/bin:/usr/local/share/mise/shims"
 INSTALL = "curl https://mise.run | sh"
 
 
-class Mise(Environment):
+class Mise(Supplied):
     _vars: Mapping[str, str] | None = None
 
     def diff(self) -> list[Difference]:
         if not found(env.mise(), os.environ):
             return [Difference("error", f"mise is not installed: {INSTALL}")]
         return [Difference("error", f"`{n}` is not installed: the host has to provide it, for all users")
-                for n in self.project.needs() if not self.has(n)]
+                for n in self.project.needs() if not self.has(n)] + self._lacking()
 
     def fix(self) -> None:
         """Nothing: tools are installed when they are needed (`ready`)."""
 
     def help(self) -> str:
-        return "- Tools: mise. A tool this project needs goes into `mise.toml`; it is installed at the next start, or now with `mise install`."
+        return ("- Tools: mise. A tool this project needs goes into `mise.toml`; it is installed at the next start, or now with `mise install`."
+                + (f"\n{given}" if (given := self._given()) else ""))
 
     def home(self, home: Home) -> list[Missing]:
         """What the parts need, in the user's own mise file: the repository's is not cl9's to change."""
@@ -52,6 +54,10 @@ class Mise(Environment):
         return program in TOOLS or capture(theirs, cwd=home, env={"PATH": EVERYBODY}).returncode == 0
 
     def ready(self) -> None:
+        self._install()
+        self.project.secrets.ready()
+
+    def _install(self) -> None:
         """Install what is declared and missing, then look for each program."""
         if not found(env.mise(), os.environ):
             raise PartError(f"mise is not installed: {INSTALL}")
@@ -78,8 +84,8 @@ class Mise(Environment):
         return [env.mise(), "exec", "--", *command]
 
     def run(self, command: Sequence[str]) -> int:
-        self.ready()
-        return attach(self.project.isolation.argv(self.argv(self.project.secrets.argv(command))), self.project.path, os.environ)
+        self._install()  # also with locked secrets: `gopass insert` works then
+        return attach(self.project.isolation.argv(self.supply(command)), self.project.path, os.environ)
 
     @staticmethod
     def _said(err: str) -> str:
