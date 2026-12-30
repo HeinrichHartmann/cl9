@@ -2,9 +2,9 @@
 
 **Date**: 2026-12-30
 **Status**: Accepted 2026-12-30; nothing built
-**Changes**: 0005 (an index entry names its node; numbers are no longer stored), 0016 §4 ("cl9 does not start cl9" gets one exception), 0018 (cl9d also delivers to
-agents on workers; the schedule names projects by uuid)
-**Builds on**: 0015 and 0016 (unknown is not missing), 0021 (the operator), 0024 (the agent is a conversation)
+**Changes**: 0005 (an index entry names its node), 0016 §4 ("cl9 does not start cl9" gets one exception), 0018 (cl9d also delivers to
+agents on workers)
+**Builds on**: 0026 (uuids and names, no numbers; built first), 0015 and 0016 (unknown is not missing), 0021 (the operator), 0024 (the agent is a conversation)
 **Related**: issues #65 (the proposal this follows), #64 (tools per node), #60 (provisioning); cl9-45k (moving projects), cl9-bhd (login for the web UI)
 
 ## Context
@@ -45,18 +45,14 @@ cl9 = "/home/ops/.local/bin/cl9" # optional: a command over SSH often has a shor
 uuid = "b0a1…"
 node = "5e0c…"                   # the node's uuid; missing: local
 path = "/home/cl9-finance/finance"
+name = "finance"                 # only for projects on workers: as last seen, for when the worker is not reached
 ```
-- **cl9 works with uuids only.** The uuid is the identity; node and path are where it is.
-- **Numbers are for people, and calculated.** A project's number is its position among the entries of its node, in the order of the file: `7` on the controller itself,
-  `hetzner/3` on a worker. cl9 turns it into a uuid as soon as it reads it, and stores or sends it nowhere: not in the index, the manifest, the schedule or cl9d's records.
-- New entries go to the end, and removed ones keep their place (0005). So numbers stay as they are and are not used again. Only pruning removed entries would shift them; that is
-  rare, and harmless because nothing has kept a number.
-- **A worker's `index.toml` is a copy** of the entries for that worker, in the same order, so `3` there is `hetzner/3` here. Its cl9 needs them to work in a project without the controller. When the two
+- Projects are named as on one machine (0026): by name or the beginning of the uuid, which must fit exactly one project **on any node**. Node and path only say where it is.
+- **A worker's `index.toml` is a copy** of the entries for that worker. Its cl9 needs them to work in a project without the controller. When the two
   differ, the controller's counts, and `cl9 node doctor` reports it.
 - On a worker, `cl9 init` and registering refuse and name the way: `cl9 init --node hetzner PATH` on the controller. Everything else works there as usual.
-- Projects a machine had before it became a worker are taken in with `cl9 node import NAME`, by uuid and in their order, so they keep their numbers. The
-  command shows the list and asks. A uuid that is already registered elsewhere is reported and not taken in; a removed entry does not count, it is what a project leaves behind
-  that has moved.
+- Projects a machine had before it became a worker are taken in with `cl9 node import NAME`, by uuid. The command shows the list and asks. Nothing
+  changes in the projects. A uuid that is already registered elsewhere is reported and not taken in.
 
 ### 3. Remote is decided once, at the command
 A `Project` stays what it is: a real local folder (0016). No provider learns about SSH.
@@ -75,7 +71,7 @@ ssh hetzner -- /home/ops/.local/bin/cl9 at b0a1… agent start
 | Command | In a cluster |
 |---|---|
 | `cl9 list`, `broadcast …` | all projects of all nodes; the nodes are asked at the same time, each once |
-| `cl9 broadcast 7 agent start`, `… hetzner/3 send TEXT` | the way to a single project, from anywhere on the controller; as today |
+| `cl9 broadcast -p planets agent start`, `… -p planets send TEXT` | the way to a single project, from anywhere on the controller; as today |
 | `cl9 node list / add / import / remove` | the nodes. `remove` refuses while projects are registered there |
 | `cl9 node doctor` | reached? same cl9 version? what the host has to provide (0022 §4)? are the index entries the same? Installing is #64 |
 
@@ -102,7 +98,7 @@ nothing in the project says that it is on a worker.
 - Agents cannot write to agents on other nodes yet, as isolated ones cannot on one machine (0021). That is for the inbox (#50) or a mail service, in an ADR of its own.
 
 ### 6. When a node is not reached
-**Not reached is not missing.** Its projects stay in the index, and are shown as "not reached" with the time they were last seen. Nothing is tombstoned, repaired or started
+**Not reached is not missing.** Its projects stay in the index, and are shown as "not reached" with the time they were last seen. Nothing is removed, repaired or started
 elsewhere because of it.
 
 | Off | Goes on | Waits |
@@ -129,8 +125,6 @@ take the place of the lock planned there.
 - **Mounting the workers' folders on the controller**: git, SQLite and locks suffer, and processes and terminals would still be on the other side.
 - **SSH inside the providers**, each running its tool remotely: every provider and every file access would have two ways. One command per project is a much narrower gap.
 - **Kubernetes, Nomad or similar**: they place replaceable processes. A project is a folder with a history, and has one home.
-- **Stored numbers for the whole cluster**: one place has to give them out, and taking in a machine renumbers its projects.
-- **Numbers from the sorted uuids**: also calculated, but a new project lands anywhere in the list and shifts the others.
 - **A second controller for failover**: needs consensus. Agents go on without the controller; a backup of `~/.cl9` is enough.
 
 ## Consequences
@@ -144,7 +138,6 @@ take the place of the lock planned there.
 
 ## Steps
 Each its own pull request, usable by itself:
-0. Numbers are calculated, `id` and `next_id` go away (standard 5). No cluster needed.
 1. `cluster.toml`, `node` in the index, `cl9 node add / list / doctor`, `cl9 at`.
 2. `cl9 list` and `broadcast` across nodes; `init --node`; `node import`.
 3. `agent attach`, cl9d's delivery to workers.

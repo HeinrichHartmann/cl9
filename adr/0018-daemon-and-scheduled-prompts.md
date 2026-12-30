@@ -24,7 +24,7 @@ permanent process for all projects, but it is started by hand and does not survi
 ```toml
 [morning]
 cron = "30 7 * * mon-fri"    # local time
-to = "status=active"         # a label, as `broadcast -l`; or ids "1,4" (uuids instead, ADR 0025); or "all"
+to = "status=active"         # a label, as `broadcast -l`; or ids "1,4" (uuids instead, ADR 0026); or "all"
 text = "Morning routine: check open tasks and tell me what needs me."
 ```
 - There is one file at user level and none in the projects. A file in a project could be written by its
