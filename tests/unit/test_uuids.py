@@ -85,7 +85,7 @@ def test_the_schedule_takes_no_names_and_no_numbers(fleet, to):  # noqa: F811
 
 def test_terminal_names(tmp_path, monkeypatch):
     name = lambda n: Project(tmp_path, Manifest(n, "research", uuid=MATH, agent=AgentSpec())).screen._name()
-    assert (name("Math"), name("Heinrich.com: a b"), name("..."), name("a_b-1")) == ("math-b0a1", "heinrich-com--a-b-b0a1", "cl9-b0a1", "a_b-1-b0a1")
+    assert (name("Math"), name("My.site: a b"), name("..."), name("a_b-1")) == ("math-b0a1", "my-site--a-b-b0a1", "cl9-b0a1", "a_b-1-b0a1")
     assert len(name("x" * 80)) == 32 and name("x" * 80).endswith("-b0a1")  # Herdr's limit
 
 

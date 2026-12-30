@@ -66,6 +66,7 @@ Terminals are called after the name and the uuid, such as `math-b0a1`.
 
 ```bash
 cl9 daemon uninstall               # stop cl9d (or end `cl9 daemon run`)
+make install && cl9 skill install  # the new cl9
 cl9 global doctor --fix            # backs up, converts cl9d's records and the index; prints which uuid each number was
 cl9 broadcast --yes doctor --fix   # each project: removes `id` from its manifest
 # in ~/.cl9/cron.toml, replace numbers in `to` by whole uuids
