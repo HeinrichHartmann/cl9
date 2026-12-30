@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Stand-in for restic (CL9_RESTIC), for where restic is not installed. A repository is a folder below $FAKE_RESTIC_DIR; `calls`
+there has one line for each call, with its arguments and the variables that matter. A file `exit-WORD` makes `WORD` fail with
+the code in it. It does not exclude anything: the arguments say what would be."""
+
+import hashlib
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+where = Path(os.environ["FAKE_RESTIC_DIR"])
+where.mkdir(exist_ok=True)
+args = sys.argv[1:]
+words = [a for a in args if not a.startswith("-")]
+command = words[0] if words else ""
+with (where / "calls").open("a") as f:
+    f.write(json.dumps({"args": args, "env": {k: v for k, v in os.environ.items() if k.startswith(("RESTIC_", "AWS_", "BACKUP_", "OTHER"))}}) + "\n")
+if (forced := where / f"exit-{command}").exists():
+    print(f"Fatal: {command} was told to fail", file=sys.stderr)
+    sys.exit(int(forced.read_text()))
+url = os.environ["RESTIC_REPOSITORY"]
+repo = where / hashlib.sha256(url.encode()).hexdigest()[:16]
+password = os.environ.get("RESTIC_PASSWORD", "")
+if command == "init":
+    repo.mkdir()
+    (repo / "password").write_text(password)
+    sys.exit(0)
+if command == "backup" and "--dry-run" in args:
+    print(json.dumps({"message_type": "summary", "total_bytes_processed": 4321}))
+    sys.exit(0)
+if not repo.is_dir():
+    print("Fatal: repository does not exist", file=sys.stderr)
+    sys.exit(10)
+if (repo / "password").read_text() != password:
+    print("Fatal: wrong password or no key found", file=sys.stderr)
+    sys.exit(12)
+index = repo / "snapshots.json"
+snapshots = json.loads(index.read_text()) if index.exists() else []
+if command == "backup":
+    ident = hashlib.sha256(str(len(list(repo.iterdir()))).encode()).hexdigest()
+    shutil.copytree(".", repo / ident, symlinks=True)
+    snapshots.append({"id": ident, "time": f"2026-01-01T00:00:{len(snapshots):02d}.123456789+01:00", "summary": {"total_bytes_processed": 4321}})
+    print(json.dumps({"message_type": "summary", "snapshot_id": ident, "total_bytes_processed": 4321}))
+elif command == "snapshots":
+    print(json.dumps(snapshots))
+elif command == "restore":
+    ident = snapshots[-1]["id"] if words[1] == "latest" else next(s["id"] for s in snapshots if s["id"].startswith(words[1]))
+    shutil.copytree(repo / ident, args[args.index("--target") + 1], symlinks=True, dirs_exist_ok=True)
+elif command == "forget":
+    snapshots = [s for s in snapshots if s["id"] != words[1]]
+elif command == "check":
+    print("no errors were found")
+index.write_text(json.dumps(snapshots))

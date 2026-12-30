@@ -24,15 +24,16 @@ PARTS = {
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
     "Tasks": ({"list", "get", "comments", "create", "check_take", "take"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
+    "Backup": ({"create", "list", "restore", "check", "drop", "run"}, {"Restic", "NoBackup"}),
     "Screen": ({"run", "send", "close", "terminals"}, {"Herdr", "Tmux", "NoScreen"}),
     "Agent": ({"status", "start", "stop", "outdated", "here", "memory", "command"}, {"ClaudeCode", "OpenCode", "UnknownAgent"}),
 }
 COMMON = {"diff", "fix", "help"}  # every provider has these three
-OPTIONAL = {"needs", "tools", "home", "credentials"}  # with a default in Part: most parts have nothing to say to them
+OPTIONAL = {"needs", "tools", "home", "credentials", "export"}  # with a default in Part: most parts have nothing to say to them
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
-PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode", "unix-user", "nono", "direnv", "mise", "envdir"}  # as written in the spec
-PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "isolation", "environment", "secrets", "provider", "manager"}
-TOOLS = {"bd", "gh", "td", "linear", "hc", "launchctl", "ssh", "tmux_server", "tmux_conf", "claude_cmd", "nono", "mise"}  # cl9.env: how to call each tool
+PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode", "unix-user", "nono", "direnv", "mise", "envdir", "restic"}  # as written in the spec
+PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "isolation", "environment", "secrets", "backup", "provider", "manager"}
+TOOLS = {"bd", "gh", "td", "linear", "hc", "launchctl", "ssh", "restic", "tmux_server", "tmux_conf", "claude_cmd", "nono", "mise"}  # cl9.env: how to call each tool
 
 
 PROCESS = "providers/process.py"  # the one file that starts processes; providers go through it

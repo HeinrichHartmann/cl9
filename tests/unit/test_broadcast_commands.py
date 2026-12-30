@@ -22,7 +22,8 @@ def leaves(group: click.Group, path: tuple[str, ...] = ()) -> dict[tuple[str, ..
 
 
 def per_project() -> dict[tuple[str, ...], click.Command]:
-    return {p: c for p, c in leaves(main).items() if p[0] not in ABOUT_ALL and p != ("secrets", "get")}  # a value is printed for one
+    one = {("secrets", "get"), ("backup", "restore"), ("backup", "drop"), ("backup", "restic")}  # a value, a folder, a yes, a terminal: for one
+    return {p: c for p, c in leaves(main).items() if p[0] not in ABOUT_ALL and p not in one}
 
 
 def broadcast() -> click.Group:

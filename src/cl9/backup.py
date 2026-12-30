@@ -1,0 +1,145 @@
+"""`cl9 backup` (ADR 0028): what goes into a backup, and what the owner is asked. How it is stored is the part's: `project.backup`."""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+import tempfile
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import TypeVar
+
+import click
+
+from . import migration, projects, tree
+from .manifest import LOCAL_DIR, ManifestError, backup_secrets, location_problem
+from .parts import PartError, Snapshot
+from .project import Project
+
+# never in a backup, relative to the project's folder: the secrets (one gets new ones), what is this machine's or this run's,
+# and what can be built again
+LEFT_OUT = ("secrets", str(LOCAL_DIR), *tree.PROCESS_STATE, f"**/*{tree.MOVING}", *(f"**/{name}" for name in tree.REBUILT))
+
+
+T = TypeVar("T")
+
+
+def _size(n: int) -> str:
+    size, unit = float(n), "B"
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if size < 1024 or unit == "TiB":
+            break
+        size /= 1024
+    return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+
+
+def _line(s: Snapshot) -> str:
+    return f"{s.id[:8]}  {datetime.fromisoformat(s.time).astimezone():%Y-%m-%d %H:%M}  {_size(s.size)}"
+
+
+def _part(do: Callable[[], T]) -> T:
+    try:
+        return do()
+    except (OSError, PartError) as e:
+        raise click.ClickException(str(e)) from None
+
+
+def create(project: Project) -> None:
+    """Back up now: the folder with uncommitted work, its tickets, the agent's notes and the names of the secrets. The first
+    time shows the size and asks."""
+    if why := migration.hindrance(project.path) or migration.moving_lines().get(project.spec.uuid):
+        raise click.ClickException(f"not backed up, the project is in migration: {why}")
+    try:
+        names = project.secrets.names() or []
+    except PartError:  # the backup says what is wrong
+        names = []
+    paths: dict[str, Path | str] = {"secrets.txt": "".join(f"{n}\n" for n in names)}
+    if memory := project.agent.memory():
+        paths["notes"] = memory
+    for part in project.parts.values():
+        paths |= _part(part.export)
+
+    def agree(size: int) -> None:
+        click.echo(f"no repository yet at {project.spec.backup_location}: the first backup, {_size(size)}")
+        if not sys.stdin.isatty():
+            raise click.ClickException("the first backup needs your yes: run it on a terminal; nothing was made")
+        if not click.confirm("make the repository and back up?"):
+            raise click.ClickException("nothing made")
+
+    done = _part(lambda: project.backup.create(paths, [*LEFT_OUT, *project.spec.backup_exclude], agree))
+    click.echo(f"{project.spec.name}: backed up, {_line(done)}")
+
+
+def snapshots(project: Project) -> None:
+    """Show the snapshots: ID, time, size."""
+    for s in _part(project.backup.list):
+        click.echo(_line(s))
+
+
+def check(project: Project) -> None:
+    """Is the repository intact and readable? Reads a sample of the data."""
+    _part(project.backup.check)
+
+
+def drop(project: Project, wanted: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]+", wanted):
+        raise click.ClickException(f"{wanted!r} is no ID: name one snapshot by its ID, whole or its beginning, as `cl9 backup list` shows it")
+    if not sys.stdin.isatty():
+        raise click.ClickException("a backup is deleted only after a yes on a terminal; nothing deleted")
+    there = _part(project.backup.list)
+    found = [s for s in there if s.id.startswith(wanted)]
+    if len(found) != 1:
+        raise click.ClickException((f"several snapshots begin with {wanted}: " + ", ".join(s.id[:12] for s in found) if found
+                                    else f"no snapshot begins with {wanted}") + "; nothing deleted")
+    click.echo(_line(found[0]))
+    if len(there) == 1:
+        click.echo("this is the last snapshot: afterwards there is no backup")
+    click.confirm("delete it? This cannot be undone", abort=True)
+    _part(lambda: project.backup.drop(found[0].id))
+
+
+def restore(project: Project, id: str, to: str) -> None:
+    target = Path(os.path.abspath(os.path.expanduser(to)))
+    _part(lambda: project.backup.restore(id, target))
+    click.echo(f"restored to {target}; it is not registered")
+    _say_rest(target)
+
+
+def restore_from(source: str, id: str, to: str, ask: Callable[[str], str]) -> None:
+    """Without the project: LOCATION/UUID says where, and the secrets come from the environment or the terminal."""
+    location, _, uuid = source.rstrip("/").rpartition("/")
+    if not projects.UUID.fullmatch(uuid):
+        raise click.ClickException(f"--from takes LOCATION/UUID, the project's uuid last (got {source!r})")
+    if problem := location_problem(location):
+        raise click.ClickException(problem.replace("`backup.location`", "the location"))
+    target = Path(os.path.abspath(os.path.expanduser(to)))
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+        raise click.ClickException(f"{target} is not a new or empty folder")
+    missing = [n for n in backup_secrets(location) if not os.environ.get(n)]
+    if missing and not sys.stdin.isatty():
+        raise click.ClickException(f"set {', '.join(missing)} in the environment, or run it on a terminal to be asked")
+    for name in missing:
+        if not (value := ask(name).removesuffix("\n")):
+            raise click.ClickException("empty value, nothing restored")
+        os.environ[name] = value
+    with tempfile.TemporaryDirectory() as empty:
+        restore(Project.of_backup(Path(empty), location, uuid), id, str(target))
+
+
+def _say_rest(target: Path) -> None:
+    """What the files alone do not bring back."""
+    restored = target / ".cl9" / "restored"
+    try:
+        memory = Project.load(target).agent.memory()
+        if (restored / "notes").is_dir():
+            click.echo(f"the agent's notes are in {restored / 'notes'}" + (f"; its place for them is {memory}" if memory else ""))
+        if (restored / "tickets.jsonl").is_file():
+            click.echo(f"the tickets are also exported to {restored / 'tickets.jsonl'}, should their database not open")
+        names = (restored / "secrets.txt").read_text().split()
+    except (OSError, ManifestError):
+        return
+    if names:
+        click.echo("secrets are not in a backup; give these again, in the restored project: " + ", ".join(names)
+                   + "\n" + "\n".join(f"  cl9 secrets set {n}" for n in names))

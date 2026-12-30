@@ -74,6 +74,11 @@ def tmux_conf() -> str:
     return os.environ.get("CL9_TMUX_CONF") or ""
 
 
+def restic() -> str:
+    """The backup program (CL9_RESTIC, default restic)."""
+    return os.environ.get("CL9_RESTIC") or "restic"
+
+
 def nono() -> str:
     """The sandbox program (CL9_NONO, default nono)."""
     return os.environ.get("CL9_NONO") or "nono"

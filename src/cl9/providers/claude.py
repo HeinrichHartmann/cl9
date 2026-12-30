@@ -23,6 +23,7 @@ from ..parts import (
     Running,
     ScreenError,
 )
+from . import account
 from .process import Timeout, capture
 
 SCRIPT = Path(".cl9/hooks/status.sh")
@@ -220,6 +221,9 @@ class ClaudeCode(Agent):
         return None
 
     def memory(self) -> Path | None:
+        who = account.owner(self.project.path)
+        if who and who.pw_uid != os.geteuid():  # the project has a user of its own: the notes are in that home
+            return Path(who.pw_dir) / _memory(self.project.path)
         return _own_memory(self.project.path)
 
     def command(self) -> list[str]:
