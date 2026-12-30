@@ -31,6 +31,7 @@ from .parts import (
     Tasks,
     Wiki,
 )
+from .providers import disk
 from .providers.beads import Beads
 from .providers.claude import ClaudeCode
 from .providers.direnv import Direnv
@@ -69,6 +70,11 @@ SECRETS: dict[str, type[Secrets]] = {"envdir": Envdir, "none": NoSecrets}
 SCREENS: dict[str, type[Screen]] = {"herdr": Herdr, "tmux": Tmux, "none": NoScreen}
 AGENTS: dict[str, type[Agent]] = {"claude": ClaudeCode, "opencode": OpenCode}
 IGNORED = (".cl9/", ".claude/settings.local.json")  # all cl9 state, and the machine-local hook registration
+
+
+def disk_diff(places: dict[str, Path]) -> list[Difference]:
+    """Whether these folders, and the swap, are on encrypted disks (ADR 0029 §2): the machine's matter, so no part's."""
+    return disk.diff(places)
 
 
 class Project:

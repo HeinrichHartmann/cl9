@@ -11,7 +11,7 @@ from cl9.cli import main
 from cl9.manifest import Manifest
 from cl9.parts import PartError
 from cl9.project import Project
-from cl9.providers import direnv, process
+from cl9.providers import direnv, disk, process
 from cl9.providers.envdir import Envdir
 
 
@@ -58,6 +58,7 @@ def test_a_plain_folder_never_starts_a_tool(tmp_path, plain, monkeypatch):
 
     for verb in ("diff", "fix"):  # its folder of secrets is made and looked at by a shell, which is no tool of the project's
         monkeypatch.setattr(Envdir, verb, lambda self, v=verb: [] if v == "diff" else None)
+    monkeypatch.setattr(disk, "diff", lambda places: [])  # nor are the programs that look at the machine's disk
     monkeypatch.setattr(process, "subprocess", Nothing())
     monkeypatch.setattr(subprocess, "Popen", Nothing())
     cl9 = lambda *args: CliRunner().invoke(main, [*args])

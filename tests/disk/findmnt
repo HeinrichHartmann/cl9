@@ -1,0 +1,2 @@
+#!/bin/sh
+echo '{"filesystems": [{"source": "/dev/mapper/stand-in", "fstype": "ext4"}]}'
