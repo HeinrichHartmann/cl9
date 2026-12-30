@@ -6,6 +6,8 @@ import socket
 import pytest
 from machines import Machine, calls, forget_calls, uuid
 from test_secrets import typed_at
+from test_send import show, start
+from test_start import wait_for
 
 HERE = socket.gethostname().split(".")[0]
 VALUE = "s3cret $HOME `id`\n  'two' \"lines\" = grüße"
@@ -76,11 +78,20 @@ def test_changing_commands_and_exit_codes(sandbox, nodes):
     assert r.returncode == 1 and "4 failed" in r.stdout
 
 
-def test_one_message_id_on_all_nodes(sandbox, nodes):
-    _, _, found = nodes
-    r = sandbox.cl9("broadcast", "--yes", "--keep-going", "send", "hello", check=False)
+def test_one_message_id_on_all_nodes(sandbox, tmux):
+    server = Machine(sandbox, "server")
+    mars, venus = sandbox.project("mars"), server.project("venus")
+    for p, env in ((mars, {}), (venus, server.env)):
+        f = p / ".cl9/project.toml"
+        f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
+        sandbox.cl9("activate", cwd=p, env=env)
+        start(sandbox, p, **env)
+    sandbox.cl9("registry", "import", "ssh://server", "--yes")
+    r = sandbox.cl9("broadcast", "--yes", "send", "hello")
     msg = r.stdout.split("msg id: ")[1].split()[0]
-    assert [c for c in calls(sandbox) if f"--once=msg_id={msg} {found['venus']}" in c["command"]], r.stdout
+    for p in (mars, venus):
+        wait_for(lambda p=p: show(sandbox, p, msg)["replied"])
+        assert [f.name for f in (p / ".cl9/msgs").glob("*.sent")] == [f"{msg}.sent"], r.stdout
 
 
 def test_one_broadcast_does_not_set_off_another(sandbox, nodes):
@@ -177,3 +188,68 @@ def test_p_is_for_one_project(sandbox, args):
     assert r.returncode == 2 and "cl9 broadcast -p mars,venus run touch ran" in r.stderr and not list(sandbox.root.rglob("ran"))
     r = sandbox.cl9(*args, "secrets", "set", "TOKEN=hidden", check=False)
     assert r.returncode == 2 and "secrets set TOKEN" in r.stderr and "hidden" not in r.stderr
+
+
+def test_stdin_is_read_once_for_all(sandbox):
+    server = Machine(sandbox, "server")
+    found = [sandbox.project("mars", tasks_provider="beads"), sandbox.project("io", tasks_provider="beads"),
+             server.project("venus", tasks_provider="beads")]
+    sandbox.cl9("registry", "import", "ssh://server", "--yes")
+    has = lambda p, text: any(text in f.read_text(errors="replace") for f in (p / ".beads").rglob("*") if f.is_file())
+    sandbox.cl9("broadcast", "--yes", "task", "create", "one", "-f", "-", input="from-stdin grüße\n")
+    assert all(has(p, "from-stdin") for p in found)
+    (sandbox.root / "text").write_text("from-a-file\n")  # opened once: each project has all of it too
+    sandbox.cl9("broadcast", "--local", "--yes", "task", "create", "two", "-f", sandbox.root / "text")
+    assert all(has(p, "from-a-file") for p in found[:2])
+    for p in found:
+        (p / ".cl9/msgs").mkdir(exist_ok=True)
+        (p / ".cl9/msgs/m1.sent").write_text("hello\n")
+    for how, text in ((["-f", "-"], "answer-dash"), ([], "answer-default")):
+        sandbox.cl9("broadcast", "--yes", "msg", "reply", "m1", *how, input=text)
+        assert all(text in (p / ".cl9/msgs/m1.reply.md").read_text() for p in found), how
+
+
+@pytest.mark.parametrize("command", [["run", "touch", "ran"], ["secrets", "set", "T=v"]])
+def test_another_project_at_a_registered_path(sandbox, command):
+    mars, venus = sandbox.project("mars"), sandbox.project("venus")
+    index = sandbox.cl9_home / "index.toml"
+    old = uuid(mars)
+    f = mars / ".cl9/project.toml"
+    f.write_text(f.read_text().replace(old, "0000aaaa-0000-0000-0000-000000000000"))  # another lies there now
+    before = index.read_text()
+    r = sandbox.cl9("broadcast", "--yes", "-p", old, *command, check=False)
+    assert r.returncode == 1 and "another project there" in r.stdout and "nothing ran" in r.stderr, r.stdout + r.stderr
+    r = sandbox.cl9("broadcast", "--yes", "--keep-going", *command, check=False)
+    assert r.returncode == 1 and "1 ok" in r.stdout and "1 left out" in r.stdout, r.stdout
+    assert not (mars / "ran").exists() and not (mars / "secrets/T").exists() and index.read_text() == before
+    f.write_text(f.read_text().replace("0000aaaa-0000-0000-0000-000000000000", old.upper()))  # case does not matter
+    assert "2 ok" in sandbox.cl9("broadcast", "--yes", *command).stdout
+    f.write_text(f.read_text().replace(old.upper(), ""))  # and none is allowed, as with -p
+    assert "2 ok" in sandbox.cl9("broadcast", "--yes", *command).stdout
+    assert venus.exists()
+
+
+def test_a_project_here_that_is_gone(sandbox):
+    mars, venus = sandbox.project("mars"), sandbox.project("venus")
+    (mars / ".cl9/project.toml").unlink()
+    r = sandbox.cl9("broadcast", "--yes", "run", "touch", "ran", check=False)
+    assert r.returncode == 1 and "manifest missing" in r.stdout and "nothing ran" in r.stderr and not (venus / "ran").exists()
+    r = sandbox.cl9("broadcast", "--yes", "--keep-going", "run", "touch", "ran", check=False)
+    assert r.returncode == 1 and "1 ok" in r.stdout and "1 left out" in r.stdout and (venus / "ran").exists()
+    r = sandbox.cl9("broadcast", "info")  # reading: as before
+    assert "(manifest missing)| skipped: manifest missing" in r.stdout and "1 ok, 0 failed, 1 skipped" in r.stdout
+
+
+@pytest.mark.parametrize("args", [
+    ["-p", "mars,venus", "broadcast", "secrets", "set", "T=hidden"], ["-p", "mars,venus", "secrets", "set", "T=one", "hidden"],
+    ["-p", "mars,venus", "secrets", "set", "--", "T=hidden"], ["broadcast", "secrets", "set", "T=one", "hidden"],
+    ["broadcast", "secrets", "set", "T=one", "--hidden"], ["secrets", "set", "T=one", "hidden"], ["-p", "mars", "secrets", "set", "T=one", "hidden"],
+    ["-p", "venus", "secrets", "set", "T=one", "hidden"], ["-p", "venus", "secrets", "set", "T=one", "--hidden"]])
+def test_no_error_repeats_a_value(sandbox, args):
+    mars = sandbox.project("mars")
+    Machine(sandbox, "server").project("venus")
+    sandbox.cl9("registry", "import", "ssh://server", "--yes")
+    r = sandbox.cl9(*args, cwd=mars, check=False)
+    said = r.stdout + r.stderr
+    assert r.returncode == 2 and "hidden" not in said and "one" not in said.replace("one project", "") and not list(sandbox.root.rglob("T")), said
+    assert "quotes" in said or "secrets set" in said and "-p names one project" in said

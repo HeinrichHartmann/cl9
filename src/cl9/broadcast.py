@@ -40,6 +40,21 @@ class OneProject(click.Command):
     """A command about one project: what `cl9 -p PROJECT` can run."""
 
 
+class Unrepeated(click.Command):
+    """A command with a secret among its words: what is wrong with them is said without repeating any."""
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        try:
+            return super().parse_args(ctx, args)
+        except click.UsageError:
+            raise click.UsageError(f"`{self.name}` takes NAME or NAME=VALUE and nothing more: a value with spaces has to be in quotes",
+                                   ctx) from None
+
+
+class OneSecret(Unrepeated, OneProject):
+    pass
+
+
 CHOSEN = "cl9.project"  # in click's `meta`: uuid and folder of the project that `-p` chose on this machine
 ONCE = "cl9.once"  # there too: arguments made on the node that broadcasts, the same for all projects
 LOCAL_ONLY = "cl9.local"  # there too: `cl9 --local`
@@ -101,6 +116,7 @@ class Command:
     once: Callable[[], dict[str, str]]  # more arguments, made once for all projects
     # for a command with an argument NAME[=VALUE] whose value is a secret: how to ask for the value of NAME
     secret: Callable[[str], str] | None = None
+    reads: bool = False  # it reads stdin when no -f says otherwise
 
     def here(self, path: Path | None = None, **values: object) -> None:
         ctx = click.get_current_context()
@@ -138,13 +154,15 @@ def apart(values: dict[str, object]) -> dict[str, object]:
 
 
 def command(groups: tuple[click.Group, click.Group], *names: str, changes: bool | str, old_standard: bool = False,
-            once: Callable[[], dict[str, str]] = dict, secret: Callable[[str], str] | None = None, **settings: bool) -> Callable[[Callable[..., int | None]], Callable[..., int | None]]:
+            once: Callable[[], dict[str, str]] = dict, secret: Callable[[str], str] | None = None, reads: bool = False,
+            **settings: bool) -> Callable[[Callable[..., int | None]], Callable[..., int | None]]:
     """Register a function under both groups, by its click options and docstring. `names`: the name and its aliases."""
     def register(f: Callable[..., int | None]) -> Callable[..., int | None]:
-        params, c = [*reversed(getattr(f, "__click_params__", []))], Command(names[0], f, changes, old_standard, once, secret)
+        params, c = [*reversed(getattr(f, "__click_params__", []))], Command(names[0], f, changes, old_standard, once, secret, reads)
+        one, many = (OneSecret, Unrepeated) if secret else (OneProject, click.Command)
         for group, run in zip(groups, (c.here, c.everywhere), strict=True):
             for name in names:
-                kind = OneProject if group is groups[0] else click.Command
+                kind = one if group is groups[0] else many
                 group.add_command(kind(name, params=params, callback=run, help=f.__doc__, context_settings={**settings}))
         return f
     return register
@@ -188,10 +206,11 @@ def select(uuids: list[str], label: tuple[str, str] | None) -> list[Target]:
     return out
 
 
-def gather(uuids: list[str], wanted: list[tuple[str, str]], local: bool) -> list[Target]:
+def gather(uuids: list[str], wanted: list[tuple[str, str]], local: bool, changing: bool = False) -> list[Target]:
     """The projects of the registry, on all nodes or with `local` on this one, with these uuids (none: all) and all these
     attributes, by name. Each node is asked for the attributes of its projects, unless `uuids` or `node` rules it out. A
-    project whose attributes cannot be had is in the list, with the reason."""
+    project whose attributes cannot be had is in the list, with the reason; so is, for a `changing` command, one here that is
+    gone."""
     entries, manifests = registry.entries(local), {e.path: m for e, m in projects.registered()}
     handles, places = [(uuid, name) for uuid, name, _, _ in entries], {}
     for uuid, _, at, path in entries:
@@ -203,7 +222,14 @@ def gather(uuids: list[str], wanted: list[tuple[str, str]], local: bool) -> list
             continue
         t = Target(uuid, projects.shorten(uuid, handles), name or registry.MISSING, path, None if at else manifests.get(path), node=node, at=at)
         if not at:
-            t.labels, t.standard = (t.manifest.selector_labels(), t.manifest.standard) if t.manifest else ({}, 0)
+            if t.manifest and t.manifest.uuid.casefold() not in ("", key):  # another project lies there now
+                t.name, t.problem = registry.seen().get(uuid, ("", ""))[1] or registry.MISSING, registry.OTHER
+            elif t.manifest:
+                t.labels, t.standard = t.manifest.selector_labels(), t.manifest.standard
+            elif changing:
+                t.problem = "manifest missing"
+            else:
+                t.labels = {}
         if len(places[key]) > 1:  # it never picks one (ADR 0025 §3)
             t.problem = "its uuid is in several places: " + ", ".join(places[key])
         found.setdefault(key, t)  # once, also when it is in several places
@@ -261,26 +287,31 @@ class Prefixed(io.TextIOBase):
 
 
 @contextlib.contextmanager
-def streams(out: TextIO | io.TextIOBase, err: TextIO | io.TextIOBase) -> Iterator[None]:
-    """Print there, and read nothing."""
+def streams(out: TextIO | io.TextIOBase, err: TextIO | io.TextIOBase, feed: bytes | None = None) -> Iterator[None]:
+    """Print there, and read `feed`, or nothing."""
     stdin = sys.stdin
-    with open(os.devnull) as sys.stdin, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    with open(os.devnull) if feed is None else io.TextIOWrapper(io.BytesIO(feed), encoding="utf-8") as sys.stdin, \
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
             yield
         finally:
             sys.stdin = stdin
 
 
-def run_one(c: Command, t: Target, values: dict[str, object], as_json: bool, there: list[str], once: dict[str, str]) -> None:
-    """In this process for a project here; on another node its cl9 runs the words `there`, as for `cl9 -p`."""
+def run_one(c: Command, t: Target, values: dict[str, object], as_json: bool, there: list[str], once: dict[str, str],
+            feed: bytes | None) -> None:
+    """In this process for a project here; on another node its cl9 runs the words `there`, as for `cl9 -p`. `feed`: what each
+    project gets as its stdin."""
     buffer, lines = io.StringIO(), Prefixed(sys.stdout, f"{t.short} {t.name}| ")
-    with streams(buffer, sys.stderr) if as_json else streams(lines, lines):
+    with streams(buffer, sys.stderr, feed) if as_json else streams(lines, lines, feed):
         try:
             if t.at:
-                stdin = os.fsencode(str(values["value"])) if c.secret else b""
+                stdin = os.fsencode(str(values["value"])) if c.secret else feed or b""
                 t.exit = registry.run(registry.Place(t.uuid, t.name, t.path, t.at), there, stdin, once)
             else:
                 assert t.manifest is not None  # else it was skipped
+                if feed is not None and hasattr(values.get("file"), "read"):  # opened once: each gets its own copy
+                    values = {**values, "file": sys.stdin}
                 t.exit = c.f(Project(Path(t.path), t.manifest), **values) or 0
         except click.ClickException as e:
             click.echo(f"Error: {e.format_message()}", err=True)
@@ -305,6 +336,16 @@ def _file_named(value: object) -> bool:
     return value is not None and str(value if isinstance(value, Path) else getattr(value, "name", value)) not in ("-", "<stdin>")
 
 
+def _feed(c: Command, given: object) -> bytes | None:
+    """What all projects read: stdin, where the command takes it, or the file that click opened for -f. Read once."""
+    if given is None and not c.reads or isinstance(given, Path) and _file_named(given):
+        return None  # no stdin, or a path that each project reads by itself
+    try:
+        return given.read().encode() if _file_named(given) else sys.stdin.buffer.read()  # type: ignore[attr-defined]
+    except (OSError, UnicodeDecodeError) as e:
+        raise click.ClickException(str(e)) from None
+
+
 def run_all(c: Command, values: dict[str, object], changing: bool, *, which: tuple[str, ...], words: list[str], selectors: tuple[str, ...],
             local: bool, yes: bool, keep_going: bool, as_json: bool) -> None:
     """Run a command in the selected projects, in the order of their names."""
@@ -323,7 +364,7 @@ def run_all(c: Command, values: dict[str, object], changing: bool, *, which: tup
             raise click.ClickException("empty value, nothing stored")
         there, shown = [*words[:n], "--", str(values["name"])], [*words[:n], str(values["name"])]
     local = local or click.get_current_context().meta.get(LOCAL_ONLY, False)
-    targets = gather(named(which, local) if which else [], wanted, local)
+    targets = gather(named(which, local) if which else [], wanted, local, changing)
     run, left = [t for t in targets if not t.problem], [t for t in targets if t.problem]
     say = lambda s="": click.echo(s, err=as_json)
     say(f"cl9 {shlex.join(shown)}  on {len(run)} projects:")
@@ -350,6 +391,7 @@ def run_all(c: Command, values: dict[str, object], changing: bool, *, which: tup
         click.confirm("run?", abort=True)
     if c.secret and run:
         values = c.read(values)
+    feed = _feed(c, values.get("file")) if run else None
     stopped = False
     for t in run:
         reason = "manifest missing" if not t.at and t.manifest is None else \
@@ -360,7 +402,7 @@ def run_all(c: Command, values: dict[str, object], changing: bool, *, which: tup
         elif stopped:
             t.state = "not run"
         else:
-            run_one(c, t, values, as_json, there, once)
+            run_one(c, t, values, as_json, there, once, feed)
             stopped = t.state == "failed" and changing and not keep_going
     count = {s: sum(t.state == s for t in targets) for s in ("ok", "failed", "skipped", "not run")}
     if as_json:
@@ -374,6 +416,8 @@ def run_all(c: Command, values: dict[str, object], changing: bool, *, which: tup
 
 def _parse(text: str):
     try:
-        return json.loads(text)
-    except ValueError:
+        value = json.loads(text)
+        json.dumps([{"result": value}], indent=2)  # as it will be printed: too deep for that is no answer either
+    except (ValueError, RecursionError):
         return None
+    return value
