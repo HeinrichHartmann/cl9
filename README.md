@@ -22,10 +22,12 @@ v1 (the session manager) lives on the `v1` branch.
 ## Commands
 
 ```bash
-cl9 init [PATH] -t <type> [--parent P] [--agent claude|opencode] [--agent-args ARGS] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
+cl9 init [LOCATION] -t <type> [--parent P] [--agent claude|opencode] [--agent-args ARGS] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates, registers, repairs
-cl9 list [--json]                                              # all projects: name, uuid, what the agent is doing, folder
+cl9 list [--json]                                              # all projects, also on other machines: name, uuid, what the agent is doing, folder
+cl9 -p PROJECT COMMAND                                         # run a command for that project from anywhere, wherever it is
+cl9 registry import LOCATION... | list | refresh               # the projects this machine knows, see "Projects on other machines"
 cl9 task|wiki|presentation list [--json]                       # this project's tasks (--all: closed too), wiki pages, presentations
 cl9 task create TITLE [-d TEXT | -f FILE] [--to PROJECT] [--public]
                                                                # add a task here, or leave one for another project (GitHub issues, beads); --public: where everybody can read it
@@ -194,6 +196,21 @@ or whose port is taken, is tried again.
 On another system than macOS, run `cl9 daemon run` under your own supervisor.
 
 Types: development, project, domain, operations, research, publishing.
+
+## Projects on other machines
+```
+cl9 registry import ssh://server                    # all projects of that machine; shows them and asks
+cl9 registry import 'ssh://server/~/Projects/*'     # or a folder or a pattern, here or there
+cl9 list                                            # everything in one list
+cl9 -p planets agent start                          # runs there; so does any other command about one project
+cl9 init ssh://server/~/Projects/new -t project     # makes a project there and adds it here
+cl9 registry list                                   # what is registered, and when each was last reached; asks nobody
+cl9 registry refresh                                # goes to every project and says what it could not get to
+```
+- It needs SSH access that works without a question, and cl9 on the other machine (`~/.local/bin` is searched too). Nothing else runs there.
+- Each machine has a registry of its own, and they are never synchronized. A project made elsewhere appears here after an import.
+- If a project has moved, commands for it stop with an error, and importing it again offers the new location. Entries of projects that are gone are removed by `cl9 global doctor --fix --yes`.
+- `cl9 --local` leaves other machines out. `cl9 broadcast`, the schedule and the web UI are about local projects so far.
 
 ## Development
 

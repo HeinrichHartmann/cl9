@@ -4,4 +4,5 @@
 - [x] 1.3 `cl9 list` and `-p` across machines, "not reached"; last seen, `registry list`, `registry refresh`
 - [x] 1.4 `cl9 init LOCATION`, `global doctor`
 ## 2. Roll out
-- [ ] 2.1 README, skill, release; tried between two real machines
+- [x] 2.1 README, skill
+- [ ] 2.2 Release; tried between two real machines
