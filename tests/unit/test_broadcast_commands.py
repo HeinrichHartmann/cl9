@@ -1,13 +1,12 @@
 """`cl9 X` and `cl9 broadcast X` are one definition, registered twice (ADR 0016): checked on the click objects."""
 
-import json
 import socket
 
 import click
 import pytest
 
 from cl9 import index, registry
-from cl9.broadcast import _parse, gather
+from cl9.broadcast import DEEPEST, _parse, gather
 from cl9.cli import main
 from cl9.manifest import Manifest
 
@@ -117,6 +116,8 @@ def test_the_table_names_this_node_as_the_attribute_does():
     assert lists._shown(row, [("ab12", "p")])["node"] == registry.node(None) != registry.LOCAL
 
 
-@pytest.mark.parametrize("depth", [500, 990, 100000])
-def test_an_answer_nested_too_deep_loses_no_other(depth):
-    json.dumps([{"result": _parse("[" * depth + "]" * depth)}, {"result": _parse("1")}], indent=2)
+@pytest.mark.parametrize("depth, taken", [(1, True), (DEEPEST, True), (DEEPEST + 1, False), (20_000, False), (100_000, False)])
+def test_an_answer_nested_too_deep_is_none(depth, taken):
+    """How deep Python itself goes depends on its version; printing what it took once filled the memory of the machine."""
+    for text in ("[" * depth + "]" * depth, '{"a":' * (depth - 1) + "{}" + "}" * (depth - 1)):
+        assert (_parse(text) is not None) == taken

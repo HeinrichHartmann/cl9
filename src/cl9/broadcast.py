@@ -58,6 +58,7 @@ class OneSecret(Unrepeated, OneProject):
 CHOSEN = "cl9.project"  # in click's `meta`: uuid and folder of the project that `-p` chose on this machine
 ONCE = "cl9.once"  # there too: arguments made on the node that broadcasts, the same for all projects
 LOCAL_ONLY = "cl9.local"  # there too: `cl9 --local`
+DEEPEST = 100  # how deep an answer may be nested
 
 
 @click.group(cls=Broadcast)
@@ -415,9 +416,15 @@ def run_all(c: Command, values: dict[str, object], changing: bool, *, which: tup
 
 
 def _parse(text: str):
+    """The JSON a project answered; None when it is none, or nested deeper than any real answer: indented, its size grows with the
+    square of the depth, and a few kilobytes would fill the memory."""
     try:
         value = json.loads(text)
-        json.dumps([{"result": value}], indent=2)  # as it will be printed: too deep for that is no answer either
     except (ValueError, RecursionError):
         return None
-    return value
+    level = [value]
+    for _ in range(DEEPEST):
+        level = [x for v in level if isinstance(v, (list, dict)) for x in (v.values() if isinstance(v, dict) else v)]
+        if not level:
+            return value
+    return None
