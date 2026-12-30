@@ -27,6 +27,7 @@ dev = [
     "ruff>=0.6.0",
     "pytest>=8.0",
     "pyright>=1.1.414",
+    "pytest-xdist>=3.6",
 ]
 
 [tool.pyright]
@@ -39,6 +40,7 @@ packages = ["src/cl9"]
 testpaths = ["tests"]
 markers = [
     "e2e: end-to-end tests (real cl9 subprocesses, sandboxed; select with -m e2e)",
+    "slow: a file whose tests take long; `make test` leaves it out, CI and `make test-all` run it",
     "real_bd: runs the real bd (slow); excluded by default, run with make e2e-real",
     "real_nono: runs the real nono and writes a temporary folder in the home; excluded by default, run with make e2e-nono",
     "real_sudo: creates Unix accounts; only with CL9_TEST_SUDO=1 on a throwaway Linux machine, make e2e-sudo",

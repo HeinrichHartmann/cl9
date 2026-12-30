@@ -11,6 +11,8 @@ from machines import Machine, calls, forget_calls, uuid
 from test_send import show, start
 from test_start import wait_for
 
+pytestmark = pytest.mark.slow
+
 OLD = "2020-01-01T00:00:00+00:00"
 
 

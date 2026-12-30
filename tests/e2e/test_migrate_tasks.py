@@ -10,6 +10,8 @@ from cl9.cli import main
 from cl9.migration import RECORD
 from cl9.providers import github_drafts
 
+pytestmark = pytest.mark.slow
+
 SIGNED = "Left by the agent of the cl9 project neighbour."
 
 

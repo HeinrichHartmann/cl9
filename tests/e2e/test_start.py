@@ -7,6 +7,8 @@ import tomllib
 
 import pytest
 
+pytestmark = pytest.mark.slow
+
 
 def make(sandbox, name, manager="tmux", status="active"):
     p = sandbox.project(name)

@@ -28,6 +28,8 @@ from cl9.migration import RECORD, Record, hindrance, locked
 from cl9.parts import PartError
 from cl9.providers import direnv, ssh
 
+pytestmark = pytest.mark.slow
+
 __all__ = ["away", "here", "server"]  # fixtures
 THERE = "ssh://server/~/Projects/math"
 

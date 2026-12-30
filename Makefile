@@ -1,11 +1,17 @@
-.PHONY: test typecheck e2e e2e-real e2e-sudo e2e-nono vm-test vm-clean lint install ui ui-check ui-dev
+.PHONY: test test-all typecheck e2e e2e-real e2e-sudo e2e-nono vm-test vm-clean lint install ui ui-check ui-dev
 UV ?= uv
-test: typecheck
-	$(UV) run pytest -q
+# tests at the same time: 5 on CI, else as many as there are CPUs, at most 5
+JOBS ?= $(if $(CI),5,auto)
+PYTEST = $(UV) run pytest -q -n $(JOBS) --maxprocesses 5 --dist worksteal
+NORMAL = not real_bd and not real_sudo and not real_nono
+test: $(if $(CI),test-all,typecheck)  # the fast ones; on CI all
+	$(if $(CI),,$(PYTEST) -m 'not slow and $(NORMAL)')
+test-all: typecheck
+	$(PYTEST) -m '$(NORMAL)'
 typecheck:
 	$(UV) run pyright
 e2e:
-	$(UV) run pytest -q -m 'e2e and not real_bd and not real_sudo and not real_nono'
+	$(PYTEST) -m 'e2e and $(NORMAL)'
 e2e-real:
 	$(UV) run pytest -q -m real_bd
 e2e-sudo:  # creates and removes Unix accounts: for CI and the VM, never on your own machine

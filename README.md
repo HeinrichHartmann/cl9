@@ -324,7 +324,7 @@ It runs where you type it, also with `-p`, and shows a plan before it asks
 ## Development
 
 ```bash
-make test    # pytest
+make test    # the fast tests
 make lint    # ruff
 make install # uv tool install
 ```
@@ -343,11 +343,14 @@ and `/files` to it; `CL9_UI_API` overrides the target).
 ## Testing
 
 ```bash
-make test    # typecheck (pyright on src), then unit and end-to-end tests, under 30 s
+make test    # typecheck (pyright on src), then the fast tests: unit, and short end-to-end ones
+make test-all  # typecheck and all tests, 5 at a time at most (JOBS=2 for fewer); CI does this
 make typecheck  # pyright on src only
 make e2e     # only the end-to-end tests (-m e2e)
 make e2e-real  # the one test against the real bd (slow, marked real_bd; not in make test)
 ```
+
+A file of tests that take long is marked `pytestmark = pytest.mark.slow`. Run the one you work on by its name: `uv run pytest tests/e2e/test_backup.py`.
 
 End-to-end tests run the working tree's `cl9` as a subprocess against throw-away projects, with real
 git, a fake Claude (`tests/e2e/bin/fake-claude`), a fake bd (`tests/e2e/bin/fake-bd`) and a private
