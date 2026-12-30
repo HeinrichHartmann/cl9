@@ -110,15 +110,19 @@ or started elsewhere because of it. If the connection breaks during a command, c
   This is accepted: we trust them (0021 §6).
 - Agent forwarding is off, whatever `~/.ssh/config` says.
 - What another machine answers is data: control characters are removed, and nothing in it is run.
-- **The web UI has no login yet** (cl9-bhd): whoever reaches its address reads everything it shows, other users of the machine too, such as the projects' own. So cl9d, which serves
-  all the time and also on the network, shows local projects only until there is one.
+- **The web UI has no login: the network protects it.** Whoever reaches its address can read all projects of the registry, other users of the machine too. The owner accepts that (2026-12-30)
+  and lists only addresses in a private network (ADR 0018 §5). What must not happen is that somebody gets to run something through it: see §8.
 
 ### 8. The web UI
-`cl9 global ui` shows the whole registry, on the machine it is started on and for as long as it runs. The selector says which machine a project is on, and which are not reached.
+`cl9 global ui` and cl9d show the whole registry. The selector says which machine a project is on, and which are not reached.
 
 **The other cl9 reads, this one shows.** When a project elsewhere is opened, one command runs there, `cl9 --local _watch PATH UUID`. It sends tasks, wiki and slides, then every change, as
 lines of JSON over the SSH connection, and answers when the browser wants a comment or an image. It ends when nobody looks any more. Nothing listens on the other machine, no port is
 forwarded, and nothing is stored here.
+
+**Reading must never become running.** The UI only reads. Machine, path and uuid of a command come from the registry here, never from the browser, which only picks a project by its uuid.
+What the browser asks for within a project goes as data over stdin, never into a command line. Anything that writes, comments to an agent too, needs a login first (cl9-bhd): a prompt to
+an agent is a way to run commands.
 
 ### 9. A project has one home; moving it is a command
 A project is on one machine. `cl9 migrate location` moves it (0027). It keeps its uuid, and it is gone from the old machine's own projects before its agent starts on the new one, so
@@ -149,5 +153,5 @@ that there are never two.
 ## Steps
 1. `cl9 registry import / list / refresh`, `cl9 list`, `cl9 -p`, `--local`, `cl9 init LOCATION`, `global doctor` for entries that are gone.
 2. `broadcast` across machines.
-3. `cl9 global ui` across machines: `openspec/changes/add-ui-registry`. cl9d's after its login (cl9-bhd).
+3. `cl9 global ui` across machines: `openspec/changes/add-ui-registry`.
 4. `agent attach`; what `global doctor` checks about the machine.

@@ -7,5 +7,7 @@
   stays with a note, and it is tried again with growing pauses while somebody looks.
 - **The selector never waits for a machine.** It shows the last known state at once and asks `_look` in the background, at most every 15 s and only while somebody has the UI open.
 - What arrives is data: known types and fields, a limit for a line and for an image, images only with the suffixes allowed today, served with the same content security policy.
-- cl9d gets the hub of local projects, `cl9 global ui` the one of the registry.
+- cl9d and `cl9 global ui` share the hub of the registry. cl9d has no terminal: ssh runs in batch mode, and a key that needs a passphrase means "not reached", with that reason.
+- **The browser never reaches a command line.** It names a project by uuid, which is looked up in the registry here; an unknown one is a 404 and starts nothing. Task ids, deck names and
+  file paths go as JSON over stdin; the other side checks them as it does for its own UI (files only inside `wiki/` and the deck's folder, a task id only as one that is in the list).
 - The frontend shows the machine and "not reached, last seen …" in the selector, and a line above the content while it is not up to date.
