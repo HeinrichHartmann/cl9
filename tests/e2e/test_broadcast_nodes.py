@@ -9,6 +9,8 @@ from test_secrets import typed_at
 from test_send import show, start
 from test_start import wait_for
 
+pytestmark = pytest.mark.slow
+
 HERE = socket.gethostname().split(".")[0]
 VALUE = "s3cret $HOME `id`\n  'two' \"lines\" = grüße"
 

@@ -16,6 +16,8 @@ from cl9.cli import main
 from cl9.migration import RECORD, hindrance
 from cl9.parts import PartError
 
+pytestmark = pytest.mark.slow
+
 
 @pytest.fixture
 def here(sandbox, monkeypatch):

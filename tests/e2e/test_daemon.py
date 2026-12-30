@@ -19,6 +19,8 @@ from conftest import DEV_CL9
 from test_send import pid_record, show, start
 from test_start import make, wait_for
 
+pytestmark = pytest.mark.slow
+
 mac = pytest.mark.skipif(sys.platform != "darwin", reason="launchd is macOS's")
 
 

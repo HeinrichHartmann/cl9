@@ -14,6 +14,8 @@ import pytest
 from conftest import FAKE_CLAUDE
 from machines import Machine, calls
 
+pytestmark = pytest.mark.slow
+
 VALUE = "line one\n  \"two\" 'three' $HOME `id` \\n\tgrüße 雪\r\n\nlast"
 SHOW = ["run", "--", "python3", "-c", "import os, sys; sys.stdout.buffer.write(b'|'.join(os.environb.get(n.encode(), b'-') for n in sys.argv[1:]))"]
 

@@ -13,6 +13,8 @@ from test_backup import PASSWORD, first, ids, tty, uuid_of, with_backup
 
 from cl9.providers.restic import CLEAR, PUT, STAGE
 
+pytestmark = pytest.mark.slow
+
 LOCATION = "s3:https://storage.invalid/backups"
 
 

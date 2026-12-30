@@ -15,7 +15,8 @@ import pytest
 from conftest import DEV_CL9, FAKE_SSH
 from machines import Machine
 
-pytestmark = pytest.mark.skipif(not shutil.which("restic"), reason="restic is not installed: `cl9 backup` is not run against it")
+pytestmark = [pytest.mark.slow,
+              pytest.mark.skipif(not shutil.which("restic"), reason="restic is not installed: `cl9 backup` is not run against it")]
 PASSWORD = "correct-horse-battery-staple"
 
 

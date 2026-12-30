@@ -123,8 +123,13 @@ to simulate a machine restart.
 
 ### Requirement: Marked, selectable and fast
 End-to-end tests SHALL carry the `e2e` marker, SHALL be skipped (not failed) when `tmux` (or, for
-the `real_bd` test, `bd`) is missing, and the default test suite SHALL finish in under 30 seconds on
-the owner's machine.
+the `real_bd` test, `bd`) is missing. Files whose tests take long SHALL carry the `slow` marker.
+`make test` SHALL run the tests without it and finish in about a minute; CI and `make test-all` SHALL
+run all. Tests SHALL be independent of each other, so that several run at the same time.
+
+#### Scenario: On a developer's machine and on CI
+- **WHEN** `make test` runs
+- **THEN** the `slow` tests are left out, except on CI (`CI` is set), where they run too
 
 #### Scenario: Selecting e2e tests
 - **WHEN** the suite is run with `-m e2e`

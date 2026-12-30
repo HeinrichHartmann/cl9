@@ -22,6 +22,8 @@ from cl9.project import Project
 from cl9.providers import ssh
 from cl9.ui import remote, watch
 
+pytestmark = pytest.mark.slow
+
 PNG = b"\x89PNG\r\n\x1a\n-not-really"
 HOSTILE = ["$(touch PWNED)", "`touch PWNED`", "; touch PWNED #", "--help", "-oProxyCommand=touch PWNED", "a' b\" c", "../../.cl9/index.toml",
            "x\ny", "x\x00y"]
