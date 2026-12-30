@@ -89,6 +89,16 @@ def launch_agents() -> Path:
     return Path(os.environ.get("CL9_LAUNCH_AGENTS") or Path.home() / "Library" / "LaunchAgents")
 
 
+def ssh() -> str:
+    """The SSH client cl9 asks other machines with (CL9_SSH, default ssh)."""
+    return os.environ.get("CL9_SSH") or "ssh"
+
+
+def ssh_timeout() -> float:
+    """Seconds another machine has to answer a question (CL9_SSH_TIMEOUT, default 15). Only the tests set it."""
+    return float(os.environ.get("CL9_SSH_TIMEOUT") or 15)
+
+
 def daemon_round() -> float:
     """Seconds between two rounds of the scheduler (CL9_DAEMON_ROUND, default 30). Only the tests set it."""
     return float(os.environ.get("CL9_DAEMON_ROUND") or 30)

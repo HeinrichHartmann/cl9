@@ -29,7 +29,7 @@ from . import (
     sending,
     skills,
 )
-from .broadcast import broadcast, command, group, here
+from .broadcast import CHOSEN, OneProject, Words, broadcast, command, group, here
 from .doctor import COLORS
 from .manifest import (
     AGENT_PROVIDERS,
@@ -50,11 +50,52 @@ from .project import Project
 from .providers import launchd
 
 
-@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+@click.group(cls=Words, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, prog_name="cl9")
-def main() -> None:
+@click.option("-p", "--project", "which", metavar="PROJECT",
+              help="Run the command for this project: its name or the beginning of its uuid")
+@click.option("--local", is_flag=True, help="This machine only, as another machine asks for it")
+@click.pass_context
+def main(ctx: click.Context, which: str | None, local: bool, words: list[str]) -> None:
     """cl9: scaffold and lint projects to a common standard."""
+    # --local has nothing to leave out yet: a machine that is asked is given it, so that it never asks on (ADR 0025 §3)
     privileges.drop()
+    if which is not None:
+        _for_project(ctx, which, words)
+
+
+def _for_project(ctx: click.Context, which: str, words: list[str]) -> None:
+    """`cl9 -p`: the project is handed to the command that follows."""
+    name, args = _one_project_command(ctx, words)
+    given = _given(ctx, name, args)
+    if isinstance(given.get("path"), str):
+        raise click.UsageError("-p says which project: no PATH with it")
+    if given.get("everywhere"):
+        raise click.UsageError("-p says which project: no --all with it")
+    try:
+        found = projects.resolve(which, projects.registered())
+    except LookupError as e:
+        raise click.ClickException(f"{e.args[0]}; nothing ran") from None
+    ctx.meta[CHOSEN] = found.uuid, Path(found.path)
+
+
+def _one_project_command(ctx: click.Context, words: list[str]) -> tuple[click.Command, list[str]]:
+    """The command that `words` call, and its own words. UsageError unless it is about one project."""
+    cmd, n = main.get_command(ctx, words[0]), 1
+    while isinstance(cmd, click.Group) and n < len(words) and words[n] in cmd.commands:
+        cmd, n = cmd.commands[words[n]], n + 1
+    # a group without a command: click says what is missing, or shows its help
+    leaves = cmd.commands.values() if isinstance(cmd, click.Group) else [cmd]
+    if cmd is None or not all(isinstance(c, OneProject) for c in leaves):
+        raise click.UsageError(f"-p goes with the commands about one project, not with `cl9 {' '.join(words[:n])}`")
+    return cmd, words[n:]
+
+
+def _given(ctx: click.Context, cmd: click.Command, args: list[str]) -> dict[str, object]:
+    """What the words say, by parameter, as text: nothing is converted, so no file is opened and no path looked up."""
+    sub = cmd.context_class(cmd, info_name=cmd.name, parent=ctx, **cmd.context_settings)
+    opts, _, _ = cmd.make_parser(sub).parse_args(args=list(args))
+    return opts
 
 
 main.add_command(broadcast)
@@ -262,7 +303,7 @@ def msg_reply(project: Project, msg_id: str, file: Path | None, state: str) -> N
     if not msgs.sent_path(project.path, msg_id).exists():
         raise click.ClickException(f"no message {msg_id} was sent to this project")
     try:
-        body = file.read_text() if file else sys.stdin.read()
+        body = file.read_text() if file and str(file) != "-" else sys.stdin.read()
     except OSError as e:
         raise click.ClickException(str(e)) from None
     msgs.add_reply(project.path, project.spec.name, msg_id, state, body)
@@ -411,7 +452,7 @@ def _stores(everywhere: bool) -> list[Project]:
     return [Project(Path(e.path), m) for e, m in projects.registered() if m is not None and m.secrets != Manifest("", "").secrets]
 
 
-@secret_.command("unlock")
+@secret_.command("unlock", cls=OneProject)
 @click.option("--all", "everywhere", is_flag=True, help="Every project on this machine that has a store, with the same passphrase")
 def secret_unlock(everywhere: bool) -> None:
     """Unlock until the next reboot. Asks for the passphrase, or reads it from stdin. Makes the store when there is none."""
@@ -422,7 +463,7 @@ def secret_unlock(everywhere: bool) -> None:
     _each(stores, lambda p: p.secrets.unlock(passphrase), "unlocked")
 
 
-@secret_.command("lock")
+@secret_.command("lock", cls=OneProject)
 @click.option("--all", "everywhere", is_flag=True, help="Every project on this machine that has a store")
 def secret_lock(everywhere: bool) -> None:
     """Lock it now. What an agent has already read stays with it."""

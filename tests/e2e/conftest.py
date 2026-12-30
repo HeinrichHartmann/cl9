@@ -20,6 +20,7 @@ FAKE_GH = HERE / "bin" / "fake-gh"  # GitHub is a folder in the sandbox
 FAKE_TD = HERE / "bin" / "fake-td"  # and so is Todoist
 FAKE_LINEAR = HERE / "bin" / "fake-linear"  # and Linear
 FAKE_LAUNCHCTL = HERE / "bin" / "fake-launchctl"  # no test reaches the real launchd
+FAKE_SSH = HERE / "bin" / "fake-ssh"  # other machines are folders in the sandbox; no test reaches the real ssh
 DEV_CL9 = Path(sys.executable).parent / "cl9"  # the venv's editable build of the working tree
 REAL_PATHS = [Path.home() / ".cl9", Path.home() / ".claude/skills/cl9", Path.home() / ".agents/skills/cl9",
               Path.home() / "Library/LaunchAgents/cl9d.plist"]
@@ -65,6 +66,7 @@ class Sandbox:
         self.linear = root / "linear"
         self.launchd = root / "launchd"
         self.launch_agents = root / "launch-agents"
+        self.ssh = root / "ssh"
         env = {k: v for k, v in os.environ.items() if k not in CLEARED and not k.startswith(CLEARED_PREFIXES)}
         env.update(CL9_HOME=str(self.cl9_home), CL9_SKILL_HOME=str(self.skill_home),
                    CL9_CLAUDE=str(FAKE_CLAUDE), CL9_HC=str(FAKE_HC),
@@ -75,6 +77,7 @@ class Sandbox:
                    CL9_TD=str(FAKE_TD), FAKE_TD_DIR=str(self.todoist),
                    CL9_LINEAR=str(FAKE_LINEAR), FAKE_LINEAR_DIR=str(self.linear),
                    CL9_LAUNCHCTL=str(FAKE_LAUNCHCTL), CL9_LAUNCH_AGENTS=str(self.launch_agents), FAKE_LAUNCHCTL_DIR=str(self.launchd),
+                   CL9_SSH=str(FAKE_SSH), FAKE_SSH_DIR=str(self.ssh),
                    DO_NOT_TRACK="1")  # bd's own switch: without it every bd call queues a metrics file under ~/.beads
         self.env = env
         self.bd = str(FAKE_BD)
@@ -91,6 +94,7 @@ class Sandbox:
         # send types into panes: never without the private tmux server and the failing herdr stub
         assert full.get("CL9_TMUX", "").startswith("cl9-test-") and full.get("CL9_HC") == str(FAKE_HC), "unsafe sandbox env"
         assert full.get("CL9_LAUNCHCTL") == str(FAKE_LAUNCHCTL) and full.get("CL9_LAUNCH_AGENTS") == str(self.launch_agents), "unsafe sandbox env"
+        assert full.get("CL9_SSH") == str(FAKE_SSH), "unsafe sandbox env"
         r = subprocess.run([str(a) for a in argv], cwd=cwd, env=full, input=input,
                            capture_output=True, text=True, check=False, timeout=300)
         if check and r.returncode != 0:
@@ -105,7 +109,7 @@ class Sandbox:
         return self.run(["git", "-C", path, *ident, *args], **kw)
 
     def project(self, name: str, type: str = "development", parent: str = "", upstream: bool = False,
-                envrc: bool = False, tasks_provider: str = "none") -> Path:
+                envrc: bool = False, tasks_provider: str = "none", env: dict | None = None) -> Path:
         """A git repo with an initial commit, an optional bare `origin` and `.envrc` (never allowed),
         initialised with the real `cl9 init` and committed, so it starts out clean."""
         path = self.projects / name
@@ -115,7 +119,7 @@ class Sandbox:
         if envrc:
             (path / ".envrc").write_text("export CL9_E2E=1\n")
         args = ["init", path, "-t", type, "--tasks", tasks_provider]
-        self.cl9(*args, *(["--parent", parent] if parent else []))
+        self.cl9(*args, *(["--parent", parent] if parent else []), env=env)
         self.git(path, "add", "-A")
         self.git(path, "commit", "-q", "-m", "cl9 init")
         if upstream:
@@ -221,6 +225,8 @@ def old_project(sandbox: Sandbox) -> Path:
 def sandbox(tmp_path):
     sb = Sandbox(tmp_path)
     yield sb
+    if (sb.ssh / "violations").exists():
+        pytest.fail(f"ssh was called wrongly:\n{(sb.ssh / 'violations').read_text()}")
     if shutil.which("tmux"):  # whatever `cl9 start` left on the private server
         subprocess.run(["tmux", "-L", sb.env["CL9_TMUX"], "kill-server"], capture_output=True, check=False)
 
