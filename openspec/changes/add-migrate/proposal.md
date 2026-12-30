@@ -3,7 +3,7 @@ Some changes of a project carry its data along: a user of its own, another machi
 others are done by hand (ADR 0027; issues #68, #69).
 
 ## What Changes
-- `cl9 migrate WHAT TARGET`: `isolation unix-user | none --to PATH`, `location PATH | ssh://REMOTE[/PATH]`, `tasks github`.
+- `cl9 migrate WHAT TARGET`: `isolation unix-user | none --to PATH`, `location PATH | ssh://SERVER[/PATH]`, `tasks github`.
 - One runner for all: plan, yes on a terminal, handover, stop, copy and verify, switch, start. A record in the project, so that an interrupted one goes on where it was.
 - **BREAKING**: `doctor --fix --yes` no longer creates a project's user or moves the project. It names the command. It still repairs the home of a user that is set up.
 
@@ -15,7 +15,7 @@ others are done by hand (ADR 0027; issues #68, #69).
 
 ## Impact
 `migration.py` (interface and record), `migrate.py` (runner), one module for each migration; `Isolation` and `Tasks` in `parts.py`; doctor, start, registering.
-`location ssh://` needs the change `add-remotes`.
+`location ssh://` needs the change `add-registry`.
 
 ## Out of scope
 Harness and wiki migrations, giving up half way, schedules, and committing the manifest (ADR 0027 §6).

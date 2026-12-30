@@ -51,13 +51,13 @@ without `--public`.
 - **THEN** no issue is created
 
 ### Requirement: Location
-`cl9 migrate location TARGET` SHALL move the project to a path on this machine, or with `ssh://REMOTE[/PATH]` to a remote, and with `-p` fetch it from one. It SHALL carry
+`cl9 migrate location TARGET` SHALL move the project to a path on this machine, or with `ssh://SERVER[/PATH]` to another machine, and with `-p` fetch it from one. It SHALL carry
 uncommitted work, local tickets and the agent's memory, keep uuid and name, verify the copy by checksums, and say what does not come along. It SHALL refuse a target that lacks what
 the project needs or its isolation, or where something is already.
 
-#### Scenario: To a remote
-- **WHEN** a project moves to a remote
-- **THEN** the remote's `cl9 list` has it with the same uuid, the local index does not, and `cl9 doctor --fix` in the old folder does not register it again
+#### Scenario: To another machine
+- **WHEN** a project moves to another machine
+- **THEN** that machine lists it with the same uuid, here it is registered at the new location, and `cl9 doctor --fix` in the old folder does not register it again
 
 #### Scenario: Never two agents
 - **WHEN** the connection breaks at any moment
