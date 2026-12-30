@@ -9,7 +9,7 @@ A project has three handles: a uuid, a name and a number. The number is stored i
 index for good. It says nothing by itself, and with several machines (0025) each would have its own 1, 2, 3.
 
 ## Decision
-**The uuid is the identity. The name is for people. There is nothing else.** This is how git and Docker do it. Machines are only named, by whoever has them as a remote (0025).
+**The uuid is the identity. The name is for people. There is nothing else.** This is how git and Docker do it. Machines have no identity of their own: they are part of a location (0025).
 
 | | uuid | name |
 |---|---|---|
