@@ -159,14 +159,14 @@ The conversation does not move along; a new one begins.
 With `provider = "envdir"` under `[secrets]`, the default for new projects, there is one file for each secret, `secrets/NAME` in the project's
 folder: the file's name is the variable, its content the value
 ([`adr/0029-trusted-disk-and-secret-files.md`](adr/0029-trusted-disk-and-secret-files.md)). `cl9 agent start` and `cl9 run` set them all for
-what they start; one line end at the end of a file is left out. A file whose name cannot be a variable, such as `server.pem`, is not set, and
+what they start; one line end at the end of a file is left out. A file whose name cannot be a variable, such as `server.pem`, is not set, nor is one with NUL bytes or too large for one (about 128 KB), and
 hidden files are no secrets. `cl9 init` and `cl9 doctor --fix` make the folder, with a `.gitignore` of its own, so that git takes nothing of it.
 A folder `secrets` that has files and not that `.gitignore` is left alone, and `cl9 doctor` says so. With `provider = "none"`, which a manifest
 without `[secrets]` means, cl9 does none of this.
 
 ```bash
 cl9 doctor                                      # says which credentials are missing and where to get them
-cl9 secrets set GH_TOKEN                         # asks for the value without showing it, or reads stdin
+cl9 secrets set GH_TOKEN                         # asks for one line without showing it, or reads stdin (`< FILE`)
 cl9 secrets list
 cl9 secrets get GH_TOKEN                         # prints it
 ```

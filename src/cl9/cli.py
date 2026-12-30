@@ -5,9 +5,11 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import select
 import shlex
 import shutil
 import sys
+import termios
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -718,14 +720,48 @@ def secrets_() -> None:
 @secrets_.command("set", cls=OneProject)
 @click.argument("name")
 def secrets_set(name: str) -> None:
-    """Store a value, typed without being shown, or all of stdin. It arrives at the next start."""
-    value = click.prompt(name, hide_input=True) + "\n" if sys.stdin.isatty() else os.fsdecode(sys.stdin.buffer.read())
+    """Store a value: one line, typed without being shown, or all of stdin. It arrives at the next start."""
+    value = _typed(name) if sys.stdin.isatty() else os.fsdecode(sys.stdin.buffer.read())
     if not value:
         raise click.ClickException("empty value, nothing stored")
     try:
         here().secrets.set(name, value)
     except (OSError, PartError) as e:
         raise click.ClickException(str(e)) from None
+
+
+# what a terminal takes of one line, the rest is dropped without a word: MAX_CANON of macOS, and Linux's buffer
+LINE_LIMIT = 1023 if sys.platform == "darwin" else 4095
+
+
+def _typed(name: str) -> str:
+    """One line from the terminal, not shown, with its line end; empty for an empty one. A value that would be stored cut is
+    refused: what follows the line, as when several are pasted, is read away, so that the shell does not get it either."""
+    fd = sys.stdin.fileno()
+    before = termios.tcgetattr(fd)
+    quiet = termios.tcgetattr(fd)
+    quiet[3] = quiet[3] & ~termios.ECHO | termios.ICANON  # the local modes
+    try:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, quiet)
+        click.echo(f"{name} (one line, not shown; for several: cl9 secrets set {name} < FILE): ", nl=False, err=True)
+        line = b""
+        while not line.endswith(b"\n") and (chunk := os.read(fd, 65536)):
+            line += chunk
+        quiet[3] &= ~termios.ICANON  # to see also a line that has not ended
+        quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
+        termios.tcsetattr(fd, termios.TCSANOW, quiet)
+        more = False
+        while select.select([fd], [], [], 0.3)[0] and os.read(fd, 65536):
+            more = True
+    finally:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, before)
+        click.echo(err=True)
+    value = line.removesuffix(b"\n")
+    if more:
+        raise click.ClickException(f"more than one line, nothing stored: `cl9 secrets set {name} < FILE`")
+    if len(value) >= LINE_LIMIT:
+        raise click.ClickException(f"the line is longer than a terminal takes, nothing stored: `cl9 secrets set {name} < FILE`")
+    return os.fsdecode(line) if value else ""
 
 
 @secrets_.command("get", cls=OneProject)
