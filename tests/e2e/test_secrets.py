@@ -297,6 +297,13 @@ def stand_in(path, script):
 
 
 # each says in the log whether the secret was set when it ran: the order is isolation, environment, loader
+def with_claude(sandbox):
+    """A PATH with a `claude`: under mise cl9 looks whether it is there, and not every machine has one."""
+    (sandbox.root / "bin").mkdir(exist_ok=True)
+    stand_in(sandbox.root / "bin/claude", "exit 0\n")
+    return f"{sandbox.root / 'bin'}:{sandbox.env['PATH']}"
+
+
 def test_with_mise(sandbox):
     p = sandbox.project("p")
     f, log = p / ".cl9/project.toml", sandbox.root / "order"
@@ -304,7 +311,7 @@ def test_with_mise(sandbox):
     sandbox.cl9("secrets", "set", "TOKEN", cwd=p, input="s3cret")
     mise = stand_in(sandbox.root / "mise", f'[ "$1" = exec ] || exit 0\nshift 2\necho "mise ${{TOKEN-unset}}" >> {log}\n'
                     'export TOKEN=of-mise FROM_MISE=1\nexec "$@"\n')
-    r = sandbox.cl9("run", "--", "sh", "-c", 'echo "$TOKEN $FROM_MISE"', cwd=p, env={"CL9_MISE": mise})
+    r = sandbox.cl9("run", "--", "sh", "-c", 'echo "$TOKEN $FROM_MISE"', cwd=p, env={"CL9_MISE": mise, "PATH": with_claude(sandbox)})
     assert r.stdout == "s3cret 1\n" and log.read_text().splitlines()[-1] == "mise unset", r.stdout + log.read_text()
 
 
@@ -316,7 +323,7 @@ def test_with_nono(sandbox):
     nono = stand_in(sandbox.root / "nono", f'case " $* " in *" --dry-run "*) exit 0 ;; esac\nwhile [ "$1" != -- ]; do shift; done; shift\n'
                     f'echo "nono ${{TOKEN-unset}}" >> {log}\nIN_NONO=1 exec "$@"\n')
     mise = stand_in(sandbox.root / "mise", f'[ "$1" = exec ] || exit 0\nshift 2\necho "mise ${{IN_NONO-outside}} ${{TOKEN-unset}}" >> {log}\nexec "$@"\n')
-    env = {"CL9_NONO": nono, "CL9_MISE": mise}
+    env = {"CL9_NONO": nono, "CL9_MISE": mise, "PATH": with_claude(sandbox)}
     sandbox.cl9("doctor", "--fix", cwd=p, env=env, check=False)  # writes the rules
     sandbox.cl9("secrets", "set", "TOKEN", cwd=p, input="s3cret")
     log.write_text("")
