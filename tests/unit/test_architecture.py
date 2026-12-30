@@ -324,8 +324,9 @@ def test_direnv_is_known_only_to_its_provider():
     assert not report(found), f"knows direnv:\n{report(found)}"
 
 
-# launchd keeps one daemon for all projects, so no Project has it: `cl9 daemon` calls it (ADR 0016 §4, 0018).
-BESIDE_PROJECT = {"cli.py": {"providers", "providers.launchd"}}
+# launchd keeps one daemon for all projects, so no Project has it: `cl9 daemon` calls it (ADR 0016 §4, 0018). SSH leads to
+# other machines, not to a project: `remotes.py` calls it (ADR 0025).
+BESIDE_PROJECT = {"cli.py": {"providers", "providers.launchd"}, "remotes.py": {"providers", "providers.ssh"}}
 
 
 def test_providers_are_reached_only_through_project():

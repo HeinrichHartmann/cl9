@@ -33,25 +33,44 @@ def registered() -> Registered:
 def resolve(which: str, reg: Registered) -> index.Entry:
     """The one project that `which` means (ADR 0026 §1): a whole uuid, else a name or the beginning of a uuid, at least
     SHORT characters; upper and lower case do not matter. LookupError says why there is none: it never picks one."""
-    want = which.casefold()
-    if not want.strip():  # else it would fit a project without a name
-        raise LookupError("an empty text says no project: give its name or the beginning of its uuid (`cl9 list`)")
-    if whole := [e for e, _ in reg if e.uuid.casefold() == want]:
-        return whole[0]
-    found = [(e, m) for e, m in reg if (m is not None and m.name.casefold() == want)
-             or (len(want) >= SHORT and e.uuid.casefold().startswith(want))]
-    if len(found) == 1:
+    found = [reg[n] for n in fitting(which, _handles(reg))]
+    if len(found) == 1 or found and found[0][0].uuid.casefold() == which.casefold():
         return found[0][0]
     if found:
         fits = "".join(f"\n  {short(e.uuid, reg)}  {m.name if m else '(manifest missing)'}  {e.path}" for e, m in found)
         raise LookupError(f"{which!r} fits several projects, say which by its uuid:{fits}")
-    hint = f"; of a uuid at least {SHORT} characters" if 0 < len(want) < SHORT else ""
-    raise LookupError(f"no project {which!r}: give its name or the beginning of its uuid (`cl9 list`){hint}")
+    raise LookupError(unfit(which))
+
+
+def fitting(which: str, handles: list[tuple[str, str]]) -> list[int]:
+    """Which of these projects, each by its uuid and name, `which` says: those with this whole uuid, else those with this
+    name or a uuid that begins so. LookupError for an empty text."""
+    want = which.casefold()
+    if not want.strip():  # else it would fit a project without a name
+        raise LookupError("an empty text says no project: give its name or the beginning of its uuid (`cl9 list`)")
+    if whole := [n for n, (u, _) in enumerate(handles) if u.casefold() == want]:
+        return whole
+    return [n for n, (u, name) in enumerate(handles) if (name and name.casefold() == want)
+            or (len(want) >= SHORT and u.casefold().startswith(want))]
+
+
+def unfit(which: str) -> str:
+    hint = f"; of a uuid at least {SHORT} characters" if 0 < len(which) < SHORT else ""
+    return f"no project {which!r}: give its name or the beginning of its uuid (`cl9 list`){hint}"
+
+
+def _handles(reg: Registered) -> list[tuple[str, str]]:
+    return [(e.uuid, m.name if m else "") for e, m in reg]
 
 
 def short(uuid: str, reg: Registered) -> str:
     """The beginning of a uuid as lists show it: SHORT characters, more where those do not say which project is meant."""
-    others = [(e.uuid.casefold(), m.name.casefold() if m else "") for e, m in reg if e.uuid != uuid]
+    return shorten(uuid, _handles(reg))
+
+
+def shorten(uuid: str, handles: list[tuple[str, str]]) -> str:
+    """`short` among projects given by their uuids and names, which may be on several machines."""
+    others = [(u.casefold(), name.casefold()) for u, name in handles if u != uuid]
     n = SHORT
     while n < len(uuid) and any(u.startswith(uuid[:n].casefold()) or name == uuid[:n].casefold() for u, name in others):
         n += 1

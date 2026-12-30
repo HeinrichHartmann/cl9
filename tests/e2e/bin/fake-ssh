@@ -2,7 +2,8 @@
 """Fake ssh for the tests (selected via CL9_SSH): other machines, without a network. No test reaches the real ssh.
 
 $FAKE_SSH_DIR/<host> holds the CL9_HOME of that machine; a host without that file is not reached. Beside it, a test may put
-<host>.bare (no cl9 there), .slow (does not answer in time) or .drop (the connection breaks after a command). `calls` has one line per call. As sshd does, it gives the command line to a shell.
+<host>.bare (no cl9 there), .slow (does not answer in time), .drop (the connection breaks after a command) or .answer (what
+`list --json` prints instead). `calls` has one line per call. As sshd does, it gives the command line to a shell.
 
 A call without the options cl9 has to give is noted in `violations`, which the tests look at, and fails."""
 
@@ -56,6 +57,10 @@ if (where / f"{host}.slow").exists():
 env = {**os.environ, "CL9_HOME": (where / host).read_text().strip()}
 env["PATH"] = "/usr/bin:/bin" if (where / f"{host}.bare").exists() else f"{Path(env['CL9_BIN']).parent}:{env['PATH']}"
 os.chdir(where)  # sshd starts in a home folder, not where the caller is
+if (where / f"{host}.answer").exists() and command.endswith("list --json"):
+    print("cl9-started-there", file=sys.stderr)
+    sys.stdout.write((where / f"{host}.answer").read_text())
+    sys.exit(0)
 if (where / f"{host}.drop").exists() and not command.endswith("--version"):
     subprocess.run(["/bin/sh", "-c", command], env=env, check=False)
     print(f"Connection to {host} closed by remote host.", file=sys.stderr)

@@ -25,6 +25,7 @@ from . import (
     msgs,
     privileges,
     projects,
+    remotes,
     schedule,
     sending,
     skills,
@@ -53,19 +54,22 @@ from .providers import launchd
 @click.group(cls=Words, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, prog_name="cl9")
 @click.option("-p", "--project", "which", metavar="PROJECT",
-              help="Run the command for this project: its name or the beginning of its uuid")
-@click.option("--local", is_flag=True, help="This machine only, as another machine asks for it")
+              help="Run the command for this project, wherever it is: its name or the beginning of its uuid")
+@click.option("--local", is_flag=True, help="This machine only: no remotes are asked")
 @click.pass_context
 def main(ctx: click.Context, which: str | None, local: bool, words: list[str]) -> None:
     """cl9: scaffold and lint projects to a common standard."""
-    # --local has nothing to leave out yet: a machine that is asked is given it, so that it never asks on (ADR 0025 §3)
     privileges.drop()
+    ctx.meta[LOCAL_ONLY] = local
     if which is not None:
-        _for_project(ctx, which, words)
+        _for_project(ctx, which, local, words)
 
 
-def _for_project(ctx: click.Context, which: str, words: list[str]) -> None:
-    """`cl9 -p`: the project is handed to the command that follows."""
+LOCAL_ONLY = "cl9.local"  # in click's `meta`
+
+
+def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) -> None:
+    """`cl9 -p`: a project here is handed to the command that follows; for one on a remote, the words go to the cl9 there."""
     name, args = _one_project_command(ctx, words)
     given = _given(ctx, name, args)
     if isinstance(given.get("path"), str):
@@ -73,10 +77,16 @@ def _for_project(ctx: click.Context, which: str, words: list[str]) -> None:
     if given.get("everywhere"):
         raise click.UsageError("-p says which project: no --all with it")
     try:
-        found = projects.resolve(which, projects.registered())
+        found = remotes.find(which, local)
     except LookupError as e:
-        raise click.ClickException(f"{e.args[0]}; nothing ran") from None
-    ctx.meta[CHOSEN] = found.uuid, Path(found.path)
+        raise click.ClickException(str(e.args[0])) from None
+    if found.remote is None:
+        ctx.meta[CHOSEN] = found.uuid, Path(found.path)
+        return
+    if given.get("file", "-") != "-":
+        raise click.UsageError(f"-f names a file on this machine, which {found.remote.name} cannot read: "
+                               "pipe it in instead, `-f - < FILE`")
+    ctx.exit(remotes.run(found.remote, ["-p", found.uuid, *words]))
 
 
 def _one_project_command(ctx: click.Context, words: list[str]) -> tuple[click.Command, list[str]]:
@@ -378,8 +388,42 @@ command(group(BOTH, "presentation", "This project's presentations, in slides/.")
 @main.command("list")
 @_json
 def list_(as_json: bool) -> None:
-    """List all projects: what each agent is doing, and the folder."""
-    lists.everything(as_json)
+    """List all projects, also those of the remotes: what each agent is doing, and the folder."""
+    lists.everything(as_json, click.get_current_context().meta[LOCAL_ONLY])
+
+
+@main.group("remote")
+def remote_() -> None:
+    """Other machines with cl9, asked over SSH (~/.cl9/remotes.toml)."""
+
+
+@remote_.command("add")
+@click.argument("name")
+@click.option("--ssh", "host", required=True, metavar="HOST", help="A host for ssh; address, user and key are in ~/.ssh/config")
+@click.option("--cl9", "path", default="cl9", metavar="PATH", help="The cl9 there, when a command over SSH does not find it")
+def remote_add(name: str, host: str, path: str) -> None:
+    """Make NAME stand for another machine, once its cl9 answers. Writes nothing there."""
+    remotes.add(name, host, path)
+    click.echo(f"added {name}")
+
+
+@remote_.command("list")
+def remote_list() -> None:
+    """The remotes: which are reached, and their cl9 version."""
+    found = remotes.load()
+    if not found:
+        click.echo("no remotes: `cl9 remote add NAME --ssh HOST`")
+        return
+    lists.table([(r.name, r.ssh, reached, version) for r, (reached, version) in zip(found.values(), remotes.versions(found), strict=True)],
+                ("NAME", "SSH", "REACHED", "VERSION"))
+
+
+@remote_.command("remove")
+@click.argument("name")
+def remote_remove(name: str) -> None:
+    """Forget a remote. Nothing changes there."""
+    remotes.remove(name)
+    click.echo(f"removed {name}")
 
 
 @main.command()
