@@ -178,7 +178,7 @@ def test_an_operator_who_may_not_use_sudo_without_a_password(make, tmp_path):
         r = cl9("doctor", cwd="/home/cl9-ruled/ruled")
         assert "sudo wants a password" in r.stdout, r.stdout + r.stderr
         r = cl9("doctor", "--fix", "--yes", cwd="/home/cl9-ruled/ruled")  # only the rule: the project stays as it is
-        assert "sudoers.d" in r.stdout and "useradd" not in r.stdout and "conversation" not in r.stdout and can("cl9-ruled")
+        assert "sudoers.d" in r.stdout and "useradd" not in r.stdout and "stays where it was" not in r.stdout and can("cl9-ruled")
         assert sudo("stat", "-c", "%a %U", f"/etc/sudoers.d/cl9-{uid}").stdout.strip() == "440 root"
     finally:
         sudo("setfacl", "-x", f"u:{op}", home, check=False)
