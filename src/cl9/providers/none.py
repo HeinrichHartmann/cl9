@@ -9,6 +9,7 @@ from ..parts import (
     AGREED,
     NO_SECRETS,
     Agent,
+    Backup,
     Comment,
     Difference,
     Isolation,
@@ -17,12 +18,43 @@ from ..parts import (
     Screen,
     ScreenError,
     Secrets,
+    Snapshot,
     Takeover,
     Task,
     TaskRow,
     Tasks,
 )
 from . import account
+
+NO_BACKUP = ('this project is not backed up: add [backup] with provider = "restic" and location = "..." to .cl9/project.toml')
+
+
+class NoBackup(Backup):
+    def diff(self) -> list[Difference]:
+        return []
+
+    def fix(self) -> None: ...
+
+    def help(self) -> str:
+        return ""
+
+    def create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> Snapshot:
+        raise PartError(NO_BACKUP)
+
+    def list(self) -> Sequence[Snapshot]:
+        raise PartError(NO_BACKUP)
+
+    def restore(self, id: str, target: Path) -> None:
+        raise PartError(NO_BACKUP)
+
+    def check(self) -> None:
+        raise PartError(NO_BACKUP)
+
+    def drop(self, id: str) -> None:
+        raise PartError(NO_BACKUP)
+
+    def run(self, args: Sequence[str]) -> int:
+        raise PartError(NO_BACKUP)
 
 
 class NoTasks(Tasks):

@@ -25,9 +25,11 @@ HANDOVER = Path(".cl9/handover.md")
 
 
 @contextlib.contextmanager
-def locked(path: Path, wait: bool = True) -> Iterator[bool]:
-    """A lock that is gone with the process. Without `wait`: False when somebody else has it. Its folder has to be there."""
-    with path.open("a") as f:
+def locked(path: Path, wait: bool = True, follow: bool = True) -> Iterator[bool]:
+    """A lock that is gone with the process. Without `wait`: False when somebody else has it. Its folder has to be there.
+    Without `follow`, a link at `path` is an OSError."""
+    extra = 0 if follow else os.O_NOFOLLOW
+    with open(path, "a", opener=lambda p, flags: os.open(p, flags | extra, 0o666)) as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:

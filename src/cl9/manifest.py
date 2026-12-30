@@ -17,6 +17,7 @@ TASK_PROVIDERS = ("github", "beads", "todoist", "linear", "none")
 ENVIRONMENT_PROVIDERS = ("direnv", "mise")
 ISOLATION_PROVIDERS = ("none", "nono", "unix-user")
 SECRETS_PROVIDERS = ("none", "envdir")
+BACKUP_PROVIDERS = ("none", "restic")
 STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
 DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
@@ -26,6 +27,23 @@ STANDARD = 5  # bump only together with a migration (ADR 0004)
 
 class ManifestError(Exception):
     pass
+
+
+def location_problem(location: str) -> str:
+    """Why this is no location for backups (ADR 0028): it has to say by itself where it points, and holds no password."""
+    full = re.fullmatch(r"(local:)?/.+|(s3|rest):https?://[^/]+(/.*)?|sftp://[^/]+/.*|sftp:[^/:]+:.*", location)
+    if re.search(r"://[^/]*:[^/]*@", location):
+        return "`backup.location` must hold no password"
+    if re.match(r"s3:", location) and full and not re.fullmatch(r"s3:https?://[^/]+/[^/].*", location):
+        full = None
+    return "" if full else ('`backup.location` must be a full restic URL, such as "s3:https://ENDPOINT/BUCKET" or an absolute path '
+                            f"(got {location!r})")
+
+
+def backup_secrets(location: str) -> tuple[str, ...]:
+    """The secrets without which there is no way into a repository there."""
+    keys = ("BACKUP_AWS_ACCESS_KEY_ID", "BACKUP_AWS_SECRET_ACCESS_KEY") if location.startswith("s3:") else ()
+    return ("BACKUP_RESTIC_PASSWORD", *keys)
 
 
 @dataclass
@@ -54,6 +72,9 @@ class Manifest:
     secrets: str = "envdir"  # of a new project; a manifest that does not say is `none`
     isolation: str = "none"
     isolation_preset: str = ""  # the rules to start from, for a provider that has some; what counts afterwards is its file
+    backup: str = "none"
+    backup_location: str = ""
+    backup_exclude: list[str] = field(default_factory=list)  # relative to the project's folder
     storage: str = "git"
     visibility: str = ""  # GitHub; empty: not declared, left as it is
     pages: bool | None = None  # GitHub Pages; None: not declared, left as it is
@@ -93,6 +114,10 @@ class Manifest:
         # the name is sorted and compared across all projects: one manifest must not stop what is done for the others
         if not isinstance(data.get("name", ""), str):
             raise TypeError("`name` must be a text")
+        backup = data.get("backup", {})
+        exclude = backup.get("exclude", [])
+        if not isinstance(exclude, list) or not all(isinstance(x, str) for x in exclude):
+            raise ValueError("`backup.exclude` must be an array of strings")
         screen = data.get("screen", {})
         wrap = screen.get("wrap", [])
         wrap_ok = isinstance(wrap, list) and all(isinstance(x, str) for x in wrap)
@@ -115,6 +140,9 @@ class Manifest:
             secrets=str(data.get("secrets", {}).get("provider", "none")),
             isolation=str(data.get("isolation", {}).get("provider", "none")),
             isolation_preset=str(data.get("isolation", {}).get("preset", "")),
+            backup=str(backup.get("provider", "none")),
+            backup_location=str(backup.get("location", "")),
+            backup_exclude=exclude,
             storage=data.get("storage", {}).get("provider", ""),
             visibility=data.get("storage", {}).get("visibility", ""),
             pages=data.get("storage", {}).get("pages"),
@@ -150,6 +178,12 @@ class Manifest:
             out.append(f"`secrets.provider` must be one of {', '.join(SECRETS_PROVIDERS)}")
         if self.isolation not in ISOLATION_PROVIDERS:
             out.append(f"`isolation.provider` must be one of {', '.join(ISOLATION_PROVIDERS)}")
+        if self.backup not in BACKUP_PROVIDERS:
+            out.append(f"`backup.provider` must be one of {', '.join(BACKUP_PROVIDERS)}")
+        if self.backup_location and (problem := location_problem(self.backup_location)):
+            out.append(problem)
+        if any(x.startswith("/") or ".." in x.split("/") or not x.strip("./") for x in self.backup_exclude):
+            out.append("`backup.exclude` must name what is below the project's folder, relative to it")
         if self.standard >= 3 and self.storage not in STORAGE_PROVIDERS:
             out.append(f"`storage.provider` must be one of {', '.join(STORAGE_PROVIDERS)}")
         if self.visibility not in ("", *VISIBILITIES):
@@ -196,6 +230,9 @@ class Manifest:
             + f"\n[secrets]\nprovider = {q(self.secrets)}      # {' | '.join(SECRETS_PROVIDERS)}; envdir: one file each in secrets/\n"
             + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user by `cl9 migrate`\n"
             + (f"preset = {q(self.isolation_preset)}      # nono: project (default) | global-read; for the first .cl9/nono.json only\n" if self.isolation_preset else "")
+            + (f"\n[backup]\nprovider = {q(self.backup)}      # {' | '.join(BACKUP_PROVIDERS)}; `cl9 backup`\nlocation = {q(self.backup_location)}\n"
+               + (f"exclude = {arr(self.backup_exclude)}\n" if self.backup_exclude else "")
+               if self.backup != Manifest.backup or self.backup_location or self.backup_exclude else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
         )
 

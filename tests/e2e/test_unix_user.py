@@ -15,7 +15,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from conftest import DEV_CL9, FAKE_CLAUDE
+from conftest import DEV_CL9, FAKE_CLAUDE, HERE
 
 pytestmark = [pytest.mark.real_sudo,
               pytest.mark.skipif(sys.platform != "linux" or os.environ.get("CL9_TEST_SUDO") != "1", reason="needs CL9_TEST_SUDO=1 on Linux")]
@@ -68,7 +68,7 @@ def by_sudo(sandbox, project, *args, **env):
     return sandbox.run(["sudo", "-n", "env", "-C", project, *keep, DEV_CL9, *(args or SETUP)], check=False)
 
 
-def in_terminal(sandbox, answer, cwd, *argv):
+def in_terminal(sandbox, answer, cwd, *argv, asked=b"do it?"):
     pid, fd = pty.fork()
     if not pid:
         os.chdir(cwd)
@@ -80,7 +80,7 @@ def in_terminal(sandbox, answer, cwd, *argv):
                 out += os.read(fd, 4096)
             except OSError:
                 break
-            if answer and b"do it?" in out:
+            if answer and asked in out:
                 os.write(fd, answer)
                 answer = b""
     return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), out.decode()
@@ -207,6 +207,60 @@ def test_there_and_back(sandbox, make):
     assert r.returncode == 0 and "useradd" not in r.stdout, r.stdout + r.stderr
     there = f"/home/{user}/returned"  # the folder keeps the name it has now
     assert Path(there).is_dir() and there in (sandbox.cl9_home / "index.toml").read_text()
+
+
+def test_backup_of_a_project_with_its_own_user(sandbox, make):
+    """restic, here the stand-in, runs as the project's user: it gets the secrets, and lock and record can be written."""
+    old = make("cl9test-backup")
+    shared = Path(sandbox.env["CL9_MISE"]).parent
+    repos = shared / "restic"
+    repos.mkdir()
+    repos.chmod(0o777)  # the project's user writes there
+    shutil.copy(HERE / "bin" / "fake-restic", shared / "fake-restic.py")
+    (shared / "fake-restic.py").chmod(0o755)
+    # sudo drops the environment, so the stand-in is told here where its repositories are
+    (shared / "restic-standin").write_text(f'#!/bin/sh\nFAKE_RESTIC_DIR={repos} exec python3 {shared}/fake-restic.py "$@"\n')
+    (shared / "restic-standin").chmod(0o755)
+    sandbox.env["CL9_RESTIC"] = str(shared / "restic-standin")
+    r = by_sudo(sandbox, old)
+    new, user = Path("/home/cl9-cl9test-backup/cl9test-backup"), "cl9-cl9test-backup"
+    assert r.returncode == 0 and new.is_dir(), r.stdout + r.stderr
+    try:
+        with (new / ".cl9/project.toml").open("a") as f:
+            f.write('\n[backup]\nprovider = "restic"\nlocation = "/srv/nowhere"\n')
+        sandbox.cl9("secrets", "set", "BACKUP_RESTIC_PASSWORD", cwd=new, input="the-password")
+        sandbox.cl9("secrets", "set", "OTHER", cwd=new, input="for-work")
+        assert as_user(user, f"mkdir -p ~/.claude/projects/{str(new).replace('/', '-')}/memory && "
+                             f"echo noted > ~/.claude/projects/{str(new).replace('/', '-')}/memory/note.md").returncode == 0
+
+        code, out = in_terminal(sandbox, b"y\n", new, DEV_CL9, "backup", "create", asked=b"back up?")
+        assert code == 0 and "backed up" in out, out
+        calls = [json.loads(ln) for ln in (repos / "calls").read_text().splitlines()]
+        assert calls and all(c["env"]["RESTIC_PASSWORD"] == "the-password" and "OTHER" not in c["env"] for c in calls), calls
+        sandbox.cl9("backup", "create", cwd=new)
+        assert len(sandbox.cl9("backup", "list", cwd=new).stdout.splitlines()) == 2
+        record = json.loads((new / ".cl9/local/backup.json").read_text())
+        assert record["error"] == "" and record["done"]
+        said = sandbox.cl9("doctor", new, check=False).stdout
+        assert "no backup yet" not in said and "cannot back up" not in said, said
+        # both may write them: the operator just did, and the project's user can
+        assert as_user(user, f"test -w {new}/.cl9/local/backup.lock && test -w {new}/.cl9/local/backup.json && "
+                             f"test ! -e {new}/.cl9/backup").returncode == 0
+
+        target = f"/home/{user}/restored"
+        r = sandbox.cl9("backup", "restore", "--to", target, cwd=new)
+        assert "cl9 secrets set OTHER" in r.stdout, r.stdout + r.stderr
+        there = as_user(user, f"stat -c '%U %a' {target} && cat {target}/.cl9/restored/notes/note.md {target}/.cl9/restored/secrets.txt")
+        assert there.stdout.split("\n")[:2] == [f"{user} 700", "noted"] and "BACKUP_RESTIC_PASSWORD" in there.stdout, there.stdout + there.stderr
+
+        mine = shared / "mine"  # the operator's: the project's user may look, not write
+        mine.mkdir()
+        mine.chmod(0o755)
+        for to, says in ((mine, f"is not writable for {user}"), (mine / "new", f"{user} may not write there")):
+            r = sandbox.cl9("backup", "restore", "--to", to, cwd=new, check=False)
+            assert r.returncode == 1 and says in r.stderr and "new or empty" not in r.stderr, r.stdout + r.stderr
+    finally:
+        sudo("rm", "-rf", repos, check=False)  # what the project's user made there
 
 
 def test_an_interrupted_migration_goes_on(sandbox, make):

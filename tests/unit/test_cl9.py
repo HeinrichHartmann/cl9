@@ -672,7 +672,7 @@ def test_which_commands_ask_and_which_have_json(tmp_path, isolated):
             asks.add(" ".join(path))
         if "has no --json" not in CliRunner().invoke(main, ["broadcast", "--json", "--yes", *args]).output:
             has_json.add(" ".join(path))
-    assert asks == {"run", "send", "agent start", "agent stop", "agent restart", "agent pin", "agent reset", "activate", "deactivate", "msg reply", "task create", "secrets set"}
+    assert asks == {"run", "send", "agent start", "agent stop", "agent restart", "agent pin", "agent reset", "activate", "deactivate", "msg reply", "task create", "secrets set", "backup create"}
     assert has_json == {"info", "doctor", "lint", "msg ls", "msg show", "task list", "wiki list", "presentation list"}
     assert "changing command: confirm" in CliRunner().invoke(main, ["broadcast", "doctor", "--fix"]).output
     assert "standard = 2" in f.read_text()
