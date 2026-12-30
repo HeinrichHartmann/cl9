@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-30
 **Status**: Accepted; not built (#74, #83)
-**Changes**: replaces section 2 of ADR 0023 and its gopass store; ADR 0016 (the part `Secrets` has one provider, `envdir`), 0021 (what a sandbox may read)
+**Changes**: replaces section 2 of ADR 0023 and its gopass store; ADR 0016 (the part `Secrets` has the providers `none` and `envdir`), 0021 (what a sandbox may read)
 **Related**: issues #82 (the whole design), #74 (secrets), #83 (check of the disk), #81 (backup); ADR 0021 (Unix users)
 
 ## Context
@@ -29,11 +29,19 @@ cl9 relies on the disk and does not encrypt on it once more. After a reboot the 
 
 ### 3. One file for each secret: `provider = "envdir"`
 ```
-.cl9/secrets/GH_TOKEN
-.cl9/secrets/OPENAI_API_KEY
+secrets/GH_TOKEN
+secrets/OPENAI_API_KEY
 ```
-- `[secrets] provider = "envdir"` in the manifest is the default and for now the only one. It is always on: without secrets the folder is empty or missing, so there is no `none`. The part `Secrets`
-  stays an interface, so that another provider can come later.
+- The folder is `./secrets` in the project, in the open like everything else a project works with.
+
+| `[secrets] provider` | |
+|---|---|
+| `envdir` (default for new projects) | `cl9 init` and `cl9 doctor --fix` make `./secrets` |
+| `none` | no folder; `cl9 secrets` refuses, and nothing is set for the agent. Projects that have it keep it |
+
+- **git never takes it**: `secrets/.gitignore` with the single line `*` ignores the folder and itself, as virtual environments do. The project's own `.gitignore` stays as it is.
+- A folder `secrets` that cl9 did not make and that has files in it is left alone; `cl9 doctor` reports it.
+- `Secrets` stays an interface, so that another provider can come later.
 - **The file's name is the variable, its content the value**, as in Kubernetes, Docker (`/run/secrets/NAME`) and `envdir`. No format, no parser, values with several lines work.
 - `cl9 agent start` and `cl9 run` set all of them for the command they start; one line end at the end of a file is left out. A file whose name cannot be a variable, such as `server.pem`, is not
   set; programs read it themselves. A new value arrives at the next start.
@@ -44,7 +52,7 @@ cl9 relies on the disk and does not encrypt on it once more. After a reboot the 
   for GitHub that is `GH_TOKEN`.
 - They move with the project (ADR 0027). **They are not in the backup** (ADR 0028): a secret is an access card, and one gets a new one. What cannot be issued again is content and belongs to the
   project's files.
-- The provider `gopass`, `cl9 secret unlock` and `lock` go away. Nothing is converted; `cl9 doctor --fix` sets the provider in manifests that name another one.
+- The provider `gopass`, `cl9 secret unlock` and `lock` go away. Nothing is converted; `cl9 doctor` reports a manifest that still names it.
 
 ## Consequences
 + `cl9 init` is complete at once, with no program to install first.

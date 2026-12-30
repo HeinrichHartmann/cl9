@@ -50,7 +50,7 @@ class Part(ABC):
 |---|---|---|
 | `Storage` | `changes(*paths)`: what is not saved yet; None: no history, so no answer | `Fs`, `Git`, `GitHub` |
 | `Isolation` | `argv(command)`, `inside()`, `pending()`, `apply()`, `trusts_env()` (ADR 0021), `moves()`, `leave(to)`, `bound()` (ADR 0027) | `Nono`, `UnixUser`, `NoIsolation` |
-| `Secrets` | `names()`, `argv(command, variables)`, `ready()`, `unlock(passphrase)`, `lock()` (ADR 0023; simpler, with the provider `Envdir`, once 0029 is built) | `Gopass`, `NoSecrets` |
+| `Secrets` | `names()`, `argv(command, variables)`, `ready()`, `unlock(passphrase)`, `lock()` (ADR 0023; simpler, with `Envdir` in place of `Gopass`, once 0029 is built) | `Gopass`, `NoSecrets` |
 | `Environment` | `has(program)`, `ready()`, `vars()`, `argv(command)`, `supply(command)`, `run(command)` | `Direnv`; with standard 4 also `Mise`, `NoEnvironment` (§6) |
 | `Wiki` | `list()`, `get(id)` | `WikiFolder` |
 | `Tasks` | `list()`, `get(id)`, `comments(id)`, `create(title, text, sender, public)` | `GitHubIssues`, `Beads`, `Todoist`, `Linear`, `NoTasks` |
