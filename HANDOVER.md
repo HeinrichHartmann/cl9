@@ -4,7 +4,7 @@ Written before the node this project's agent ran on is wiped. **Stale after: 202
 This repo is public: names of machines and private projects are not in here. When it is read and moved to where it belongs, delete it.
 
 ## Before anything else: what is not in this repo
-The tickets (beads, 93, of them 27 open), the agent's notes and its conversations were never published. They were packed on the old node into
+The tickets (beads, 94, of them 28 open), the agent's notes and its conversations were never published. They were packed on the old node into
 a private folder that the owner copies off: `tickets.jsonl`, `memory/`, `dot-cl9.tgz`, `conversations.tgz`. Ask the owner for it.
 - Tickets: `bd init` in a fresh clone, then `bd import tickets.jsonl`. **Never `bd dolt push` or any other beads sync:** the remote in
   `.beads/config.yaml` is this public repo.
@@ -26,6 +26,8 @@ a private folder that the owner copies off: `tickets.jsonl`, `memory/`, `dot-cl9
 
 ## Known gaps (tickets)
 - cl9-ci7: a backup that an isolated agent starts itself takes along the secrets of projects inside its own.
+- cl9-gh9: `cl9 migrate location` stops with "No such file" when a file vanishes while it lists them, such as a lock of git's background
+  maintenance. Nothing is damaged, a second try works. It makes a test in `test_migrate_location.py` fail now and then.
 - cl9-k90: rare setups the check of the disk judges wrongly (btrfs on several devices, macOS volumes in unusual places, zram with a disk behind it).
 - cl9-00t: `cl9 send` right after `agent start` can be lost.
 - cl9-9mq: `agent start` in a new folder without isolation stops at Claude's trust prompt.
