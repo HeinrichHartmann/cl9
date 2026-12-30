@@ -493,3 +493,35 @@ def test_another_project_than_the_registry_means(here, server, away):
     server.mode("answer", json.dumps(GOOD))  # with another uuid
     r = cl9("-p", "math", "migrate", "location", here.projects / "fetched")
     assert r.exit_code == 1 and "is another one" in r.output and not (here.projects / "fetched").exists(), r.output
+
+
+# ---- what the plan says, and what stops it ------------------------------------------------------
+
+def test_the_plan_names_a_schedule_and_secrets_travel_as_they_are(here, server):
+    old = here.project("math")
+    (old / ".cl9/gopass").mkdir()
+    (old / ".cl9/gopass/token.age").write_text("encrypted-bytes")
+    (here.cl9_home / "cron.toml").write_text(f'[morning]\ncron = "0 7 * * *"\nto = "{uuid(old)}"\ntext = "hello"\n')
+    r = move(old, "ssh://server/~/Projects/math")
+    assert r.exit_code == 0 and "morning" in r.output and "encrypted-bytes" not in r.output, r.output
+    assert (server.home / "Projects/math/.cl9/gopass/token.age").read_text() == "encrypted-bytes"
+
+
+def test_worktrees_and_a_user_of_its_own_are_refused(here, server):
+    old = here.project("math")
+    here.git(old, "worktree", "add", "-q", here.root / "tree", "-b", "other")
+    r = move(old, "ssh://server/~/Projects/math")
+    assert r.exit_code == 1 and "git worktrees" in r.output and not (old / RECORD).exists(), r.output
+    f = old / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "unix-user"'))
+    r = move(old, "ssh://server/~/Projects/math")
+    assert r.exit_code == 1 and "a Linux user of its own" in r.output and not (old / RECORD).exists(), r.output
+
+
+def test_never_with_less_isolation(here, server):
+    old = here.project("math")
+    f = old / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "nono"'))
+    r = cl9("migrate", "location", "ssh://server/~/Projects/math", cwd=old)
+    assert r.exit_code == 1 and "nothing is switched" in r.output and "nono" in r.output, r.output
+    assert registry(here.cl9_home)[0] == [str(old)] and not (server.home / "Projects/math").exists()

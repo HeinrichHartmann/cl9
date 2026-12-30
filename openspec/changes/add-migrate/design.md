@@ -38,6 +38,10 @@ start, and a project that has moved away is not registered again.
 - Verified before the switch: number, titles, state, number of comments. The switch is the manifest.
 
 ## Location
+- The flow is `migrate_location.py`, what a machine does at its end is `moving.py`, the files and the tar stream are `tree.py`. It does not use the runner of the other
+  migrations: the source need not be a folder here.
+- The parts are asked through `Part.tools` (host programs and their versions), `Isolation.bound` (why the folder cannot be taken elsewhere) and `Agent.memory`.
+- The machine the command is typed on notes a begun move in `state/moving.json`, so that `-p` finds the source between the two registry entries.
 - Two ends, one interface: facts, pack, unpack, check, register, release, start. The local end calls functions; the other end runs the hidden command `cl9 --local _end …` there
   through `providers/ssh.py`. Files go as a tar stream through the machine the command is typed on.
 - Unpacked into a folder beside the target (`.NAME.cl9-moving`), verified against a list of checksums, then renamed.
