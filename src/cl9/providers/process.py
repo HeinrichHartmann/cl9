@@ -47,6 +47,12 @@ def piped(argv: list[str], stdin: IO[bytes] | None, stdout: IO[bytes] | None, ti
                           stderr=subprocess.PIPE, timeout=timeout, check=False, text=True, errors="replace")
 
 
+def start(argv: list[str]) -> subprocess.Popen[bytes]:
+    """Start and leave running, with pipes for stdin, stdout and stderr, which the caller has to close. OSError when it
+    cannot start."""
+    return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
 def attach(argv: list[str], cwd: Path | None = None, env: Mapping[str, str] | None = None) -> int:
     """Run in the user's terminal and return the exit code. When cl9's own output goes somewhere else (`broadcast` puts the
     project's name before each line), the command's goes there too, line by line, and it has nothing to read."""

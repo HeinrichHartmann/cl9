@@ -24,6 +24,7 @@ export const store = reactive({
   comments: {},           // task id -> [comment], or { error }
   live: false,            // event stream connected
   lastEvent: null,        // { type, at } for the "updated" flash
+  stale: null,            // a project on another machine that is not up to date: { machine, problem, seen }
 })
 
 // UI state that should survive navigation (filters, folded columns, card order).
@@ -107,6 +108,13 @@ function subscribe() {
   es.onopen = () => { store.live = true; refresh() }
   es.onerror = () => { store.live = false }   // EventSource reconnects by itself
   const flash = (type) => { store.lastEvent = { type, at: Date.now() } }
+  // Only for a project on another machine: whether what is shown is what is there now.
+  es.addEventListener('state', (e) => {
+    const ev = JSON.parse(e.data)
+    const was = store.stale
+    store.stale = ev.current ? null : ev
+    if (ev.current && was) refresh()   // comments and decks were not sent: ask again
+  })
   es.addEventListener('tasks', (e) => {
     store.tasks = JSON.parse(e.data).data
     store.comments = {}   // may be stale; the open card refetches its own
@@ -125,7 +133,7 @@ function subscribe() {
 function switchProject(pid) {
   gen++
   pending = {}
-  Object.assign(store, { tasks: null, wiki: null, slides: null, decks: {}, comments: {} })
+  Object.assign(store, { tasks: null, wiki: null, slides: null, decks: {}, comments: {}, stale: null })
   ui.q.tasks = ''; ui.q.wiki = ''
   const p = store.projects.find((x) => x.uuid === pid)
   store.project = p ? p.name : pid

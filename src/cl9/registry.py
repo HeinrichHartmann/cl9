@@ -13,10 +13,12 @@ import glob
 import json
 import os
 import tempfile
+import threading
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TypeAlias
 
 import click
 
@@ -53,10 +55,18 @@ def seen() -> dict[str, tuple[str, str]]:
         return {}
 
 
+_saving = threading.Lock()  # the web UI reaches several machines at once
+
+
 def saw(names: dict[str, str]) -> None:
     """These projects, by uuid and name, have been reached now."""
     if not names:
         return
+    with _saving:
+        _save_seen(names)
+
+
+def _save_seen(names: dict[str, str]) -> None:
     now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
     data = seen() | {uuid: (now, name) for uuid, name in names.items()}
     path = _seen_file()
@@ -175,6 +185,14 @@ def where(entry: index.RemoteEntry) -> Location:
     return at
 
 
+def located(entry: index.RemoteEntry) -> Location | None:
+    """`where`, or None for an entry that is no location: the web UI shows the others."""
+    try:
+        return where(entry)
+    except click.ClickException:
+        return None
+
+
 def _ask_for(ats: Sequence[Location]) -> dict[Location, Answer]:
     wanted: dict[Location, list[str]] = {}
     for at in ats:
@@ -261,6 +279,31 @@ def run(place: Place, words: list[str]) -> int:
                                    "`cl9 registry import` tells the registry where to")
     saw({place.uuid: place.name})
     return code
+
+
+# ---- watching a project (ADR 0025 §8) -----------------------------------------------------------
+
+# for the web UI, which asks here and not the provider
+Session: TypeAlias = ssh.Session
+SshError: TypeAlias = ssh.SshError
+clean = ssh.clean
+
+def watch(at: Location, uuid: str) -> ssh.Session:
+    """`cl9 _watch` for the project at this location, kept running. SshError when ssh cannot start."""
+    return ssh.Session(at.host, ["_watch", "--", at.path, uuid], port=at.port)
+
+
+def why_ended(session: ssh.Session) -> str:
+    """Wait for a session that was not ended from here to be over, and say what happened."""
+    try:
+        code = session.result()
+    except ssh.SshError as e:
+        return PROBLEMS[type(e)]
+    if code == NOT_THERE:
+        return "not at its location"
+    if code == 2:  # click's "no such command"
+        return "its cl9 is too old for this: update it there"
+    return PROBLEMS[ssh.NotReached if code < 0 and not session.started else ssh.BrokenOff]  # killed before anything ran
 
 
 # ---- import -------------------------------------------------------------------------------------
@@ -394,9 +437,13 @@ def made(at: Location) -> Place:
 
 # ---- list, refresh, global doctor ---------------------------------------------------------------
 
-def view() -> tuple[list[dict], list[str]]:
-    """The rows of `cl9 list` for the projects elsewhere, each machine asked once, and what is wrong with a machine."""
-    ats = [(r.uuid, where(r)) for r in index.load().remote]
+def view(only: Location | None = None) -> tuple[list[dict], list[str]]:
+    """The rows of `cl9 list` for the projects elsewhere, each machine asked once, and what is wrong with a machine. `only`:
+    of this machine."""
+    entries = index.load().remote
+    if only:
+        entries = [r for r in entries if (at := located(r)) and at.machine == only]
+    ats = [(r.uuid, where(r)) for r in entries]
     answers = _ask_for([at for _, at in ats])
     known = seen()
     out, names = [], {}

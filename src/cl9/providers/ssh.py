@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import shlex
 import sys
+import threading
 import unicodedata
 from collections.abc import Sequence
 from typing import IO
@@ -137,6 +138,77 @@ def stream(host: str, args: Sequence[str], stdin: IO[bytes] | None = None, stdou
         raise NotReached(f"cannot run {env.ssh()}: {e}") from None
     r.stderr = _result(host, port, r.returncode, r.stderr)
     return r
+
+
+class Session:
+    """`cl9 --local ARGS` there, kept running and spoken to over stdin and stdout, in batch mode. It is over when `line` returns
+    nothing. Whoever makes one calls `result` or `kill` in the end."""
+
+    def __init__(self, host: str, args: Sequence[str], *, port: int | None = None):
+        self._host, self._port = host, port
+        try:
+            self._p = process.start(_ssh_line(host, port, _marked(args), batch=True))
+        except OSError as e:
+            raise NotReached(f"cannot run {env.ssh()}: {e}") from None
+        self._writing = threading.Lock()
+        self.started, self._last = False, ""  # whether cl9 was started there; the last it said on stderr
+        self._errors = threading.Thread(target=self._drain, daemon=True)
+        self._errors.start()
+
+    def _drain(self) -> None:
+        """Else a talkative one would block; only what tells what happened is kept."""
+        assert self._p.stderr is not None
+        with self._p.stderr as f:
+            while raw := f.readline(4096):
+                text = raw.decode(errors="replace")
+                if STARTED in text:
+                    self.started = True
+                elif text.strip():
+                    self._last = text
+
+    def send(self, data: bytes) -> None:
+        """Write to its stdin; nothing when it is over."""
+        assert self._p.stdin is not None
+        with self._writing:
+            try:
+                self._p.stdin.write(data)
+                self._p.stdin.flush()
+            except (OSError, ValueError):  # it ended, or `close` was faster
+                pass
+
+    def line(self, limit: int) -> bytes:
+        """The next line of its stdout, or the first `limit` bytes of a longer one; empty at the end."""
+        assert self._p.stdout is not None
+        return self._p.stdout.readline(limit)
+
+    def close(self) -> None:
+        """End its stdin, which tells the command there to end."""
+        assert self._p.stdin is not None
+        if not self._writing.acquire(timeout=1):  # a write that hangs: the connection is stuck
+            return self.kill()
+        try:
+            self._p.stdin.close()
+        except OSError:
+            pass
+        finally:
+            self._writing.release()
+
+    def kill(self) -> None:
+        self._p.kill()
+
+    def result(self, wait: float = 5) -> int:
+        """End it, by force when it does not within `wait` seconds, and return the exit code. NotReached, NoCl9, BrokenOff."""
+        self.close()
+        try:
+            code = self._p.wait(wait)
+        except process.Timeout:
+            self.kill()
+            code = self._p.wait()
+        self._errors.join(1)
+        if self._p.stdout is not None:
+            self._p.stdout.close()
+        _result(self._host, self._port, code, f"{STARTED}\n{self._last}" if self.started else self._last)
+        return code
 
 
 def attach(host: str, args: Sequence[str], *, port: int | None = None) -> int:

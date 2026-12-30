@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shlex
@@ -586,6 +587,22 @@ def look_(paths: tuple[str, ...], as_json: bool) -> None:
     click.echo(json.dumps(registry.look(paths)))
 
 
+@main.command("_watch", hidden=True)
+@click.argument("path")
+@click.argument("uuid")
+@click.pass_context
+def watch_(ctx: click.Context, path: str, uuid: str) -> None:
+    """Send what the web UI shows of the project at PATH, if it is the one with UUID, until stdin ends. For another machine."""
+    from .ui import watch
+
+    root = Path(os.path.expanduser(path))
+    if not projects.holds(str(root), uuid):
+        click.echo(f"cl9: no project {uuid} at {path} on this machine", err=True)
+        ctx.exit(registry.NOT_THERE)
+    with contextlib.redirect_stdout(sys.stderr):  # stdout is for the protocol only
+        watch.watch(Project.load(root.resolve()), uuid)
+
+
 @main.command("_at", hidden=True, context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False})
 @click.argument("path")
 @click.argument("uuid")
@@ -751,11 +768,11 @@ def ui_cmd(host: str, port: int, no_open: bool) -> None:
 @global_.command("ui")
 @_ui_options
 def global_ui_cmd(host: str, port: int, no_open: bool) -> None:
-    """The same UI for every project in the index, with a project selector."""
+    """The same UI for every project of the registry, also on other machines, with a project selector."""
     from . import ui
 
-    srv = ui.serve_global(host, port)
-    _ui_run(srv, "all indexed projects", host, no_open)
+    srv = ui.serve_global(host, port, ui.global_hub(click.get_current_context().meta[LOCAL_ONLY]))
+    _ui_run(srv, "all projects", host, no_open)
 
 
 # ---- cl9d: one process for all projects (ADR 0018) ------------------------------------------------
@@ -768,7 +785,7 @@ def daemon_() -> None:
 @daemon_.command("run")
 def daemon_run() -> None:
     """Serve the UI, where ~/.cl9/daemon.toml says, and send what is due, in the foreground."""
-    daemon.run()
+    daemon.run(click.get_current_context().meta[LOCAL_ONLY])
 
 
 def _own_path() -> str:

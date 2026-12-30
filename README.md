@@ -42,7 +42,7 @@ cl9 broadcast [-p PROJECTS] [-l key=value] [--yes] [--keep-going] [--json] <cmd>
 cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
 cl9 migrate tasks github [--public]                          # carry all beads tickets over to GitHub issues, closed ones too; asks first
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
-cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every indexed project, project selector on the logo
+cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every project of the registry, project selector on the logo
 cl9 global doctor [--fix --yes]                                 # index health; --fix --yes removes stale entries (index backed up)
 cl9 daemon run [--host HOST] [--port PORT]                     # cl9d: the UI for all projects (port 8790) and the scheduled prompts
 cl9 daemon install | uninstall | status                        # the same as a launchd agent (macOS): at login, and again when it ends
@@ -210,7 +210,9 @@ cl9 registry refresh                                # goes to every project and 
 - It needs SSH access that works without a question, and cl9 on the other machine (`~/.local/bin` is searched too). Nothing else runs there.
 - Each machine has a registry of its own, and they are never synchronized. A project made elsewhere appears here after an import.
 - If a project has moved, commands for it stop with an error, and importing it again offers the new location. Entries of projects that are gone are removed by `cl9 global doctor --fix --yes`.
-- `cl9 --local` leaves other machines out. `cl9 broadcast`, the schedule and the web UI are about local projects so far.
+- `cl9 --local` leaves other machines out. `cl9 broadcast` and the schedule are about local projects so far.
+- `cl9 global ui` and cl9d show these projects too; the selector says the machine, and which are not reached. While a project is open, its machine runs `cl9 _watch`, which
+  only reads; it ends some minutes after the last browser left. cl9d cannot answer a question of SSH's: a key that needs a passphrase means "not reached". The UI still has no login.
 
 ## Development
 
