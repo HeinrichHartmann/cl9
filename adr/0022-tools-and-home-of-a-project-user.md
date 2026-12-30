@@ -2,6 +2,7 @@
 
 **Date**: 2026-12-29
 **Status**: Accepted as a spike; built for `unix-user`. The wider design is open (issue #60)
+**Changed by** (not built yet): 0027 (`cl9 migrate` creates the user and moves the project; `doctor` repairs the home)
 **Changes**: ADR 0021 (the folder's name, what setup does), 0016 (mise as an environment provider; two optional questions to every part)
 **Related**: issues #58, #59, #60
 

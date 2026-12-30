@@ -2,6 +2,7 @@
 
 **Date**: 2026-12-29
 **Status**: Accepted; `unix-user` built 2026-12-29, `nono` too; the inbox not built
+**Changed by** (not built yet): 0027 (`unix-user` is set up by `cl9 migrate isolation unix-user`, not by `doctor --fix --yes`)
 **Changes**: ADR 0016 (a new part `Isolation`), 0020 (a sandbox is no harness profile; 0020 is replaced by 0024)
 **Related**: issues #48 (secrets), #49 (gopass), #50 (Unix users), #51 (nono)
 

@@ -84,9 +84,8 @@ If the connection breaks during a command, cl9 says that it does not know whethe
 - The web UI shows local projects only. Its login (cl9-bhd) comes before it shows others.
 
 ### 7. A project has one home; moving it is a command
-A project is on the machine whose index has it. It never moves by itself, and `doctor` never moves it to another machine. Moving (#69) is an explicit command with a plan and a
-handover by the agent, and gets its own ADR. Two things follow from this one: the project keeps its uuid, and it leaves the old machine's index before its agent starts on the
-new one, so that there are never two.
+A project is on the machine whose index has it. It never moves by itself, and `doctor` never moves it to another machine. `cl9 migrate location` does (0027). The project keeps
+its uuid, and it leaves the old machine's index before its agent starts on the new one, so that there are never two.
 
 ## Considered and rejected
 - **One controller with the only list of projects** (the first version): see Context. What it gave, one place that knows everything, is not needed by one owner with a few machines.
@@ -112,4 +111,4 @@ Each its own pull request, usable by itself:
 2. `broadcast` across machines.
 3. `agent attach`; what `global doctor` checks about the machine.
 
-Later: `init` on another machine, the web UI across machines (after cl9-bhd), moving a project (#69).
+Later: `init` on another machine, the web UI across machines (after cl9-bhd), moving a project (0027).
