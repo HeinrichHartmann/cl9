@@ -53,24 +53,62 @@ elif a[:2] == ["api", "graphql"]:  # issues live in <name>.json: "issues" as Gra
     elif "totalCount nodes" in q:
         out = {"issues": {"totalCount": len(issues), "nodes": [{k: i[k] for k in ("number", "updatedAt")} for i in issues[:1]]}}
     else:
-        wanted = [i for i in issues if f"[{i['state']}]" in q and i["updatedAt"] >= given.get("since", "")]
+        states = re.search(r"states: \[([^\]]*)\]", q)[1]
+        wanted = [{"databaseId": 1000 + i["number"], "viewerDidAuthor": True, **i} for i in issues
+                  if i["state"] in states and i["updatedAt"] >= given.get("since", "")]
         parts = [wanted[:1], wanted[1:]]  # two pages
         print(json.dumps([{"data": {"repository": {"issues": {"nodes": p}}}} for p in parts]))
         sys.exit()
     print(json.dumps({"data": {"repository": out}}))
-elif a[:3] == ["api", "-X", "POST"] and a[3].endswith(("/labels", "/issues")):
-    slug, what = a[3].removeprefix("repos/").rsplit("/", 1)
+elif a[:2] == ["api", "-X"] and re.match(r"repos/[^/]+/[^/]+/(labels|issues)", a[3]):
+    # Writing. A test can set in <name>.json: "allow": how many are accepted before GitHub refuses; "lose": the number of the issue
+    # that is created although the answer never arrives; "drop_comments": accepted and not kept.
+    method, (slug, what) = a[2], re.match(r"repos/([^/]+/[^/]+)/(.*)", a[3]).groups()
     p = repo(slug)
     d = json.loads(p.read_text())
+    given = json.load(sys.stdin) if "--input" in a else dict(x.split("=", 1) for flag, x in zip(a, a[1:]) if flag == "-f")
+    if "allow" in d:
+        if not d["allow"]:
+            die("You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)")
+        d["allow"] -= 1
+    now, issues = "2026-12-27T00:00:00Z", d.get("issues", [])
+    number, _, sub = what.removeprefix("issues/").partition("/")
+    issue = next((i for i in issues if str(i["number"]) == number), None)
+    out = {}
     if what == "labels":
-        d.setdefault("labels", []).append(a[a.index("-f") + 1].removeprefix("name="))
-        print("{}")
+        if given["name"].casefold() in [x.casefold() for x in d.setdefault("labels", [])]:
+            die("Validation Failed (HTTP 422)")
+        d["labels"].append(given["name"])
+    elif what == "issues":
+        n = len(issues) + 1
+        labels = given.pop("labels", [])
+        d["issues"] = issues
+        issues.append({"number": n, **given, "state": "OPEN", "createdAt": now, "updatedAt": now, "closedAt": None, "comments": {"totalCount": 0},
+                       "parent": None, "issueType": None, "labels": {"nodes": [{"name": x} for x in labels]}, "blockedBy": {"nodes": []}})
+        out = {"number": n, "id": 1000 + n, "html_url": f"https://github.com/{slug}/issues/{n}"}
+        if d.get("lose") == n:
+            del d["lose"]
+            p.write_text(json.dumps(d))
+            die("connection reset")
+    elif method == "PATCH":
+        issue.update(state=given["state"].upper(), closedAt=now if given["state"] == "closed" else None, updatedAt=now)
+    elif sub == "comments":
+        if not d.get("drop_comments"):
+            d.setdefault("comments", {}).setdefault(number, []).append({"id": sum(map(len, d.get("comments", {}).values())) + 1,
+                                                                        "body": given["body"], "created_at": now, "user": {"login": "me"}})
+            issue["comments"]["totalCount"] += 1
+    elif sub == "dependencies/blocked_by":
+        other = next(i for i in issues if 1000 + i["number"] == given["issue_id"])
+        if other["number"] in [b["number"] for b in issue["blockedBy"]["nodes"]]:
+            die("Validation Failed (HTTP 422)")
+        issue["blockedBy"]["nodes"].append({"number": other["number"], "state": other["state"], "repository": {"nameWithOwner": slug}})
     else:
-        d.setdefault("issues", []).append({"number": len(d.get("issues", [])) + 1, **json.load(sys.stdin), "state": "OPEN", "createdAt": "2026-12-27T00:00:00Z",
-                                           "updatedAt": "2026-12-27T00:00:00Z", "closedAt": None, "comments": {"totalCount": 0}, "parent": None,
-                                           "issueType": None, "labels": {"nodes": []}, "blockedBy": {"nodes": []}})
-        print(json.dumps({"html_url": f"https://github.com/{slug}/issues/{len(d['issues'])}"}))
+        die(f"fake-gh: unsupported: {a}")
     p.write_text(json.dumps(d))
+    print(json.dumps(out))
+elif a[0] == "api" and "/labels?" in a[1]:
+    d = json.loads(repo(a[1].removeprefix("repos/").split("/labels")[0]).read_text())
+    print(json.dumps([[{"name": x} for x in d.get("labels", [])]]))
 elif a[0] == "api" and "/comments" in a[1]:
     slug, _, rest = a[1].removeprefix("repos/").partition("/issues/")
     print(json.dumps([json.loads(repo(slug).read_text()).get("comments", {}).get(rest.split("/")[0], [])]))

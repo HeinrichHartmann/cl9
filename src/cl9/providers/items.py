@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
@@ -61,6 +62,15 @@ def day(v: object) -> str:
     return str(v)[:10] if v else ""
 
 
+SIGNATURE = "Left by the agent of the cl9 project {}."
+SIGNED = re.compile(rf"^{re.escape(SIGNATURE).replace(re.escape('{}'), '.+')}$", re.MULTILINE)
+
+
 def signed(text: str, sender: str) -> str:
     """A task's text, with the project that left it."""
-    return "\n\n".join(filter(None, (text.strip(), f"Left by the agent of the cl9 project {sender}." if sender else "")))
+    return "\n\n".join(filter(None, (text.strip(), SIGNATURE.format(sender) if sender else "")))
+
+
+def unsigned(text: str) -> str:
+    """Without the name of that project: for where everybody can read it."""
+    return SIGNED.sub("Left by the agent of another cl9 project.", text)

@@ -38,6 +38,7 @@ cl9 run -- <cmd> [args]                                        # run a command i
 cl9 broadcast [-p PROJECTS] [-l key=value] [--yes] [--keep-going] [--json] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
 cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
+cl9 migrate tasks github [--public]                          # carry all beads tickets over to GitHub issues, closed ones too; asks first
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every indexed project, project selector on the logo
 cl9 global doctor [--fix --yes]                                 # index health; --fix --yes removes stale entries (index backed up)

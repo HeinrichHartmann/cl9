@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import time
 from abc import abstractmethod
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from ..parts import PartError, Task, TaskRow, Tasks
+from ..parts import Comment, PartError, Takeover, Task, TaskRow, Tasks
 from .items import row
 
 if TYPE_CHECKING:
@@ -49,6 +50,19 @@ class Listed(Tasks):
             self._failed = (time.monotonic() + RETRY, e)
             raise
 
-    def list(self) -> list[TaskRow]:
-        self._refresh()
+    def _all(self) -> list[Task]:
+        """Every task there ever was, asked now. Only for a tool that can promise that."""
+        raise PartError("cl9 cannot be sure to read every task from this provider, old closed ones too")
+
+    def list(self, everything: bool = False) -> list[TaskRow]:
+        if everything:
+            self._tasks = {t.id: t for t in self._all()}
+        else:
+            self._refresh()
         return [row(TaskRow, t) for t in (self._tasks or {}).values()]
+
+    def check_take(self, tasks: Sequence[tuple[Task, Sequence[Comment]]]) -> Takeover:
+        raise PartError("cl9 cannot carry tasks over to this provider")
+
+    def take(self, tasks: Sequence[tuple[Task, Sequence[Comment]]], done: Mapping[str, str], note: Callable[[str, str], None], public: bool = False) -> None:
+        raise PartError("cl9 cannot carry tasks over to this provider")

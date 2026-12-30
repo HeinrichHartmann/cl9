@@ -29,7 +29,12 @@ case $cmd in
     [ -z "$body" ] || printf '%s' "$body" > ".beads/$id.txt"
     case " $* " in *" --json "*) printf '{"id":"%s","title":"%s","status":"open"}\n' "$id" "$title" ;;
                    *) echo "Created issue: $id" ;; esac ;;
+  ready)  # this and `comments`, and `list --json`, say what a test wrote as JSON
+    if [ -f .beads/ready.json ]; then cat .beads/ready.json; else echo '[]'; fi ;;
+  comments)
+    if [ -f ".beads/comments-$2.json" ]; then cat ".beads/comments-$2.json"; else echo '[]'; fi ;;
   list)
+    if [ "$1" = --json ] && [ -f .beads/list.json ]; then cat .beads/list.json; exit 0; fi
     [ -f "$store" ] || exit 0
     sed 's/.*"id":"\([^"]*\)","title":"\([^"]*\)".*/\1  \2/' "$store" ;;
   *) echo "fake-bd: unsupported: $cmd" >&2; exit 2 ;;

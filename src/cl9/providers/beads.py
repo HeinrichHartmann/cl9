@@ -158,6 +158,9 @@ class Beads(Listed):
         except ValueError:
             raise PartError("bd printed something that is not JSON") from None
 
+    def _all(self) -> list[Task]:
+        return self._read()  # which is all of them: the database is here
+
     def _read(self) -> list[Task]:
         """All issues, newest first. `status` is the board's column: an open one that waits for another is blocked."""
         issues = self._bd("list", "--all", "-n", "0", "--sort", "updated")

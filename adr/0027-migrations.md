@@ -1,7 +1,7 @@
 # ADR 0027: `cl9 migrate`: changes that carry a project's data along
 
 **Date**: 2026-12-30
-**Status**: Accepted: the idea, the form of the command, isolation and location as its first cases. Sections 5 and 6 are proposals. Being built: `openspec/changes/add-migrate`
+**Status**: Accepted: the idea, the form of the command, isolation, location and tasks as its first cases. Section 6 is a proposal. Being built: `openspec/changes/add-migrate`
 **Changes**: 0021 and 0022 (`unix-user` is set up by `cl9 migrate`, no longer by `doctor --fix --yes`), 0016 (`doctor` names a migration instead of repairing)
 **Builds on**: 0004 (tasks are lossless), 0015 (spec, state, status), 0024 (the conversation is replaceable), 0025 (the registry), 0026 (the uuid is the identity)
 **Related**: issues #68 (providers), #69 (location), #71 (recovery), #70 (the master's brief); bead cl9-45k
@@ -70,9 +70,13 @@ The way back is `cl9 migrate isolation none --to PATH`. The user is not deleted.
   registers it, and only then its agent starts. `doctor` respects the mark: today it would register the old folder again.
 - A schedule that names the project by uuid does not come along (0025 §5). The plan says so.
 
-### 5. `tasks` (proposal)
+### 5. `tasks`
 First beads to GitHub issues. Titles, texts, comments, labels, state and dependencies are carried over, with a map from old to new ids, so that a second run makes no duplicates. It is
 verified by number and content before the manifest is switched; the old store stays.
+
+The parts stay apart (0016). The old provider gives all tasks there ever were (`list(everything)`), and refuses if it cannot promise that. The new one says what it would make of them
+(`check_take`) and creates them (`take`). Every issue ends with its old id. What GitHub has no field for is written into the text, or named in the plan. Names after an `@` are broken
+up, so that nobody is notified.
 
 **Tickets of a public repository are public.** They may name private things and were never meant to be read. The plan says how many would be published, and that needs a yes of its own.
 
@@ -111,4 +115,4 @@ A manifest in a public repository also shows names and the parent; whether it is
 
 ## Open
 - Giving up a migration that stopped halfway, before the switch: an option, or by hand.
-- Sections 5 and 6. The harness (`migrate agent`) and the wiki: when somebody needs them.
+- Section 6. The harness (`migrate agent`) and the wiki: when somebody needs them.

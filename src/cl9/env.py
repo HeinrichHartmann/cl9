@@ -39,6 +39,11 @@ def gh() -> str:
     return os.environ.get("CL9_GH") or "gh"
 
 
+def gh_pace() -> float:
+    """Seconds before each thing created on GitHub, which limits how fast that may happen (CL9_GH_PACE, default 1). Only the tests set it."""
+    return float(os.environ.get("CL9_GH_PACE") or 1)
+
+
 def td() -> str:
     """The Todoist CLI (CL9_TD, default td)."""
     return os.environ.get("CL9_TD") or "td"
