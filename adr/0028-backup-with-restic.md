@@ -3,7 +3,7 @@
 **Date**: 2026-12-30
 **Status**: Accepted; not built (#81)
 **Changes**: ADR 0023 (the secrets provider gets `generate`), 0016 (a new optional part `Backup`)
-**Related**: issues #81, #74 (the owner's key, ADR 0023 §2: needed first), #71 (recovery)
+**Related**: issues #81, #74 (trusted machines, ADR 0023 §2: needed first), #71 (recovery)
 
 ## Context
 A project's folder can hold data that is in no git remote: records and exports that are gitignored on purpose, often personal. Today each project backs
@@ -37,7 +37,7 @@ exclude  = ["trash"]                                  # optional, relative to th
 | `<location>/<uuid>/data` | the project | the entry `backup/restic-password` |
 | `<location>/<uuid>/keys` | `.cl9/gopass`, `.cl9/unlock.age` and the manifest | no password of its own (`--insecure-no-password`): the secrets in it are encrypted already |
 
-- **`keys` is what makes it recoverable**: the owner's private key opens `unlock.age`, that opens the store, and there is the password for `data` (ADR 0023 §2). It is written before `data`,
+- **`keys` is what makes it recoverable**: the key of a trusted machine, or the recovery key, opens `unlock.age`, that opens the store, and there is the password for `data` (ADR 0023 §2). It is written before `data`,
   every time, so no data is stored whose key is not there.
 - Whoever can read the bucket sees uuids, the manifest and the names of secrets, but no secret and nothing of the project's data.
 - The uuid, not the name, is in the path (ADR 0026): renaming or moving the project changes nothing.
@@ -60,10 +60,10 @@ exclude  = ["trash"]                                  # optional, relative to th
 | `cl9 backup snapshots` | lists the snapshots |
 | `cl9 backup check [--read 5%]` | `restic check`, with a sample of the data read back |
 | `cl9 backup restore [ID] --target DIR` | restores into DIR, which must be empty or not exist; never into the project's folder |
-| `cl9 backup restore --from LOCATION/UUID --target DIR` | the same **without the project**, where the owner's private key is. Asks for the bucket key |
+| `cl9 backup restore --from LOCATION/UUID --target DIR` | the same **without the project**, on a trusted machine, or with the recovery key. Asks for the bucket key |
 | `cl9 backup restic ARGS…` | restic against `data`, with the secrets set: for everything cl9 does not wrap |
 
-- **After a machine is lost**: `restore --from` on the owner's machine, then `cl9 doctor --fix` in DIR, and `cl9 migrate location` to wherever it shall live. The uuid is in the registry of
+- **After a machine is lost**: `restore --from` on a trusted machine, then `cl9 doctor --fix` in DIR, and `cl9 migrate location` to wherever it shall live. The uuid is in the registry of
   every machine that knew the project.
 - **Confirmation before upload.** The first run, and every run that would send more than 100 MB, prints size and destination and waits for a yes on the terminal. No option skips it.
 - **Retention is not cl9's.** It never forgets or prunes: `cl9 backup restic forget --keep-monthly 24 --prune`.
@@ -77,9 +77,10 @@ It never contacts the bucket: it reports the result of the last run, which is ke
 - info: time and size of the last one.
 
 ## Consequences
-+ One bucket for all projects, and no password to invent or keep: the owner's key opens every backup.
++ One bucket for all projects, and no password to invent or keep: a trusted machine opens every backup.
 + A project can read its own backup only.
-- **If all of the owner's keys are lost, all backups are lost.** So there should be two, one of them offline (ADR 0023 §2).
+- **If all trusted machines and the recovery key are lost, all backups are lost** (ADR 0023 §2). `cl9 backup` refuses while only one key can open the store.
+- After `cl9 secret rewrap`, the next run brings the new `unlock.age` into `keys`. Until then a new machine cannot open the backup.
 - No deduplication across projects. They rarely share files.
 - Files that are being written during a run, such as the tickets' database, may arrive half written. The test restores a project whose tickets were written meanwhile; if that shows damage,
   cl9 exports the tickets first.
@@ -87,7 +88,7 @@ It never contacts the bucket: it reports the result of the last run, which is ke
 ## Considered and rejected
 - **The password only in the project's store** (the first version of this ADR): after the machine is lost, the only copy is inside the backup it opens. A recovery key for each project
   would solve it, but there would be one more to keep for each project.
-- **restic with the owner's public key directly**: restic knows passwords only.
+- **restic with public keys directly**: restic knows passwords only.
 - **One repository, snapshots tagged for each project**: every key would read every project.
 - **A bucket for each project**: the owner does not want to give out buckets.
 - **`[snapshot]` / `cl9 snapshot`**: that is the name of one run, not of the feature.
