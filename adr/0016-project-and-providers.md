@@ -49,14 +49,14 @@ class Part(ABC):
 | Part | Besides `diff`, `fix`, `help` | Providers |
 |---|---|---|
 | `Storage` | `changes(*paths)`: what is not saved yet; None: no history, so no answer | `Fs`, `Git`, `GitHub` |
-| `Isolation` | `argv(command)`, `inside()`, `pending()`, `apply()`, `trusts_env()` (ADR 0021) | `Nono`, `UnixUser`, `NoIsolation` |
+| `Isolation` | `argv(command)`, `inside()`, `pending()`, `apply()`, `trusts_env()` (ADR 0021), `moves()`, `leave(to)`, `bound()` (ADR 0027) | `Nono`, `UnixUser`, `NoIsolation` |
 | `Secrets` | `names()`, `argv(command, variables)`, `ready()`, `unlock(passphrase)`, `lock()` (ADR 0023) | `Gopass`, `NoSecrets` |
 | `Environment` | `has(program)`, `ready()`, `vars()`, `argv(command)`, `supply(command)`, `run(command)` | `Direnv`; with standard 4 also `Mise`, `NoEnvironment` (§6) |
 | `Wiki` | `list()`, `get(id)` | `WikiFolder` |
 | `Tasks` | `list()`, `get(id)`, `comments(id)`, `create(title, text, sender, public)` | `GitHubIssues`, `Beads`, `Todoist`, `Linear`, `NoTasks` |
 | `Presentations` | `list()`, `get(id)` | `SlidesFolder` |
 | `Screen` | `run(command)`, `send(terminal, text)`; step 3: `open()`, `close()` | `Herdr`, `Tmux`, `NoScreen` |
-| `Agent` | `status()`, `start()`, `command()`; step 3: `suspend()` | `ClaudeCode`, `OpenCode` |
+| `Agent` | `status()`, `start()`, `command()`, `memory()` (ADR 0027); step 3: `suspend()` | `ClaudeCode`, `OpenCode` |
 
 This list is exact. A further public method is a decision, made here and in the architecture test; what a
 provider needs for itself is private (`_name`).

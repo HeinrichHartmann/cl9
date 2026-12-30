@@ -54,7 +54,7 @@ The way back is `cl9 migrate isolation none --to PATH`. The user is not deleted.
 
 ### 4. `location`
 - **Target**: a location (0025): `ssh://SERVER/PATH`, or a path on the machine the command is typed on. A project with a user of its own lives in that
-  user's home, so `ssh://SERVER` is enough for it, and a path is refused.
+  user's home, so `ssh://SERVER` is enough for it, and a path is refused. (Not built: such a project is refused for now. `isolation none --to PATH` first, then the move.)
 - **It runs where it is typed**, also with `-p`, unlike other commands (0025 §3). The server cannot reach the laptop, but the laptop reaches both: so it fetches as well as sends,
   and between two other machines the files pass through it.
 
@@ -66,6 +66,11 @@ The way back is `cl9 migrate isolation none --to PATH`. The user is not deleted.
 
 - **On the target**: the plan checks for the programs the parts need, compatible versions of tools with a database (`bd`), and whether the isolation works there. If it does not,
   cl9 refuses; it never arrives with less isolation. A user of its own is made there with the steps of section 3.
+- **A move has an id**, made where the command is typed. Both ends keep it, and every step refuses another one: the same path means another place on another machine. So a move goes on
+  only where it was typed, and a source that has been switched over is never copied again.
+- **It can be given up** with `cl9 migrate location --give-up`, as long as the source has not been switched over. The unfinished copy stays, and cl9 says where it is.
+- **The target does only what the plan said**: the plan shows the isolation and the commands from the manifest that will run there. What is in the folder runs as the user once it is
+  set up, so moving a project from a machine means trusting that machine.
 - **Never two.** Before copying, the source is marked as moving, and its agent does not start. At the switch it leaves the index and the mark says where the project went; then the target
   registers it, and only then its agent starts. `doctor` respects the mark: today it would register the old folder again.
 - A schedule that names the project by uuid does not come along (0025 §5). The plan says so.
