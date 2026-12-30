@@ -10,8 +10,13 @@ an optional `port`. Not a part of a project."""
 
 from __future__ import annotations
 
+import contextlib
+import os
+import select
 import shlex
 import sys
+import threading
+import time
 import unicodedata
 from collections.abc import Sequence
 from typing import IO
@@ -43,6 +48,10 @@ class BrokenOff(SshError):
     carried out."""
 
 
+class TooMuch(SshError):
+    """The command printed more than any answer of cl9's has, and was ended."""
+
+
 def clean(text: str) -> str:
     """Without control characters: what another machine says is data, and must not steer a terminal."""
     return "".join(c for c in text if unicodedata.category(c)[0] != "C")
@@ -62,7 +71,8 @@ def _multiplex() -> list[str]:
 
 
 def _ssh_line(host: str, port: int | None, command: str, batch: bool, tty: bool = False) -> list[str]:
-    options = ["-o", "ForwardAgent=no", "-o", f"ConnectTimeout={CONNECT}", "-o", "ServerAliveInterval=15", *_multiplex()]
+    # nothing of this machine is opened to the other one, whatever ~/.ssh/config says
+    options = ["-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes", "-o", f"ConnectTimeout={CONNECT}", "-o", "ServerAliveInterval=15", *_multiplex()]
     if port is not None:
         options += ["-o", f"Port={port}"]
     if batch:  # nobody can answer a question of ssh's
@@ -111,12 +121,15 @@ def version(host: str, batch: bool = True, *, port: int | None = None) -> str:
 
 
 def ask(host: str, args: Sequence[str], input: str | None = None, timeout: float | None = None, *,
-        port: int | None = None) -> process.CompletedProcess[str]:
+        port: int | None = None, limit: int | None = None) -> process.CompletedProcess[str]:
     """Run `cl9 --local ARGS` there and return exit code and output, whatever the code. `input` is its stdin (None: empty).
-    `timeout`: seconds for all of it, by default a short while. NotReached, NoCl9, BrokenOff."""
+    `timeout`: seconds for all of it, by default a short while. `limit`: bytes of output, beyond which it is ended, TooMuch;
+    stdin is empty then. NotReached, NoCl9, BrokenOff."""
+    line, wait = _ssh_line(host, port, _marked(args), batch=True), env.ssh_timeout() if timeout is None else timeout
     try:
-        r = process.capture(_ssh_line(host, port, _marked(args), batch=True), input=input or "",
-                            timeout=env.ssh_timeout() if timeout is None else timeout)
+        r = process.capture(line, input=input or "", timeout=wait) if limit is None else process.bounded(line, limit, wait)
+    except process.TooMuch as e:
+        raise TooMuch(f"it printed {e}") from None
     except process.Timeout as e:
         raise _timed_out(e) from None
     except OSError as e:
@@ -137,6 +150,87 @@ def stream(host: str, args: Sequence[str], stdin: IO[bytes] | None = None, stdou
         raise NotReached(f"cannot run {env.ssh()}: {e}") from None
     r.stderr = _result(host, port, r.returncode, r.stderr)
     return r
+
+
+class Session:
+    """`cl9 --local ARGS` there, kept running and spoken to over stdin and stdout, in batch mode. It is over when `line` returns
+    nothing. Whoever makes one calls `result` or `kill` in the end."""
+    deadline = 10.0  # seconds a write may take: a machine that stops reading must not hold anybody
+
+    def __init__(self, host: str, args: Sequence[str], *, port: int | None = None):
+        self._host, self._port = host, port
+        try:
+            self._p = process.start(_ssh_line(host, port, _marked(args), batch=True))
+        except OSError as e:
+            raise NotReached(f"cannot run {env.ssh()}: {e}") from None
+        assert self._p.stdin is not None  # a pipe
+        os.set_blocking(self._p.stdin.fileno(), False)  # written by its descriptor, past Python's buffer
+        self._writing = threading.Lock()
+        self.started, self._last = False, ""  # whether cl9 was started there; the last it said on stderr
+        self._errors = threading.Thread(target=self._drain, daemon=True)
+        self._errors.start()
+
+    def _drain(self) -> None:
+        """Else a talkative one would block; only what tells what happened is kept."""
+        assert self._p.stderr is not None
+        with self._p.stderr as f:
+            while raw := f.readline(4096):
+                text = raw.decode(errors="replace")
+                if STARTED in text:
+                    self.started = True
+                elif text.strip():
+                    self._last = text
+
+    def send(self, data: bytes) -> None:
+        """Write to its stdin; nothing when it is over. One that does not take it within `deadline` seconds is killed."""
+        assert self._p.stdin is not None
+        end, left = time.monotonic() + self.deadline, memoryview(data)
+        with self._writing:
+            try:
+                fd = self._p.stdin.fileno()
+                room = select.poll()
+                room.register(fd, select.POLLOUT)
+                while left:
+                    if not room.poll(max(0.0, end - time.monotonic()) * 1000):
+                        return self.kill()
+                    with contextlib.suppress(BlockingIOError):
+                        left = left[os.write(fd, left):]
+            except (OSError, ValueError):  # it ended, or `close` was faster
+                pass
+
+    def line(self, limit: int) -> bytes:
+        """The next line of its stdout, or the first `limit` bytes of a longer one; empty at the end."""
+        assert self._p.stdout is not None
+        return self._p.stdout.readline(limit)
+
+    def close(self) -> None:
+        """End its stdin, which tells the command there to end."""
+        assert self._p.stdin is not None
+        if not self._writing.acquire(timeout=1):  # a write that hangs: the connection is stuck
+            return self.kill()
+        try:
+            with contextlib.suppress(OSError):
+                self._p.stdin.close()
+        finally:
+            self._writing.release()
+
+    def kill(self) -> None:
+        self._p.kill()
+
+    def result(self, wait: float = 5) -> int:
+        """End it, by force when it does not within `wait` seconds, and return the exit code. NotReached, NoCl9, BrokenOff."""
+        self.close()
+        try:
+            code = self._p.wait(wait)
+        except process.Timeout:
+            self.kill()
+            code = self._p.wait()
+        self.close()  # for one that had to be killed while something was written
+        self._errors.join(1)
+        if self._p.stdout is not None:
+            self._p.stdout.close()
+        _result(self._host, self._port, code, f"{STARTED}\n{self._last}" if self.started else self._last)
+        return code
 
 
 def attach(host: str, args: Sequence[str], *, port: int | None = None) -> int:

@@ -13,10 +13,12 @@ import glob
 import json
 import os
 import tempfile
+import threading
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TypeAlias
 
 import click
 
@@ -30,12 +32,14 @@ from .providers import ssh
 
 LOCAL = "local"  # what lists call this machine
 MISSING = "(manifest missing)"  # what `list` says instead of a name
-PROBLEMS = {ssh.NotReached: "not reached", ssh.NoCl9: "no cl9 there", ssh.BrokenOff: "broken off"}
+PROBLEMS = {ssh.NotReached: "not reached", ssh.NoCl9: "no cl9 there", ssh.BrokenOff: "broken off", ssh.TooMuch: "wrong answer"}
 # what is wrong at a location, as `_look` says it; other machines read these
 NOTHING, OTHER, MOVED = "nothing at the location", "another project there", "moved away"  # the project is not there
 CLOSED, BROKEN = "folder cannot be read", "manifest cannot be read"  # it may well be
 GONE = (NOTHING, OTHER, MOVED)
 NOT_THERE = 96  # exit code of `_at` when the project is not at the path
+LOOK_LIMIT = 1024 * 1024  # bytes another machine may answer `_look` with: thousands of projects
+NAME_LIMIT, TEXT_LIMIT = 200, 4096  # characters of a name, and of anything else in that answer
 
 
 # ---- last seen ----------------------------------------------------------------------------------
@@ -53,10 +57,18 @@ def seen() -> dict[str, tuple[str, str]]:
         return {}
 
 
+_saving = threading.Lock()  # the web UI reaches several machines at once
+
+
 def saw(names: dict[str, str]) -> None:
     """These projects, by uuid and name, have been reached now."""
     if not names:
         return
+    with _saving:
+        _save_seen(names)
+
+
+def _save_seen(names: dict[str, str]) -> None:
     now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
     data = seen() | {uuid: (now, name) for uuid, name in names.items()}
     path = _seen_file()
@@ -112,9 +124,14 @@ def look(asked: Sequence[str]) -> list[dict]:
 # ---- asking another machine ---------------------------------------------------------------------
 
 def _text(row: dict, key: str) -> str:
+    """A name, which is only shown, is cut; anything else that is too long is wrong: a cut path is another one."""
     value = row.get(key)
     if not isinstance(value, str):
         raise ValueError(f"{key!r} is no text")  # noqa: TRY004 - all of a wrong answer is one kind of error
+    if key == "project":
+        return ssh.clean(value[:NAME_LIMIT])
+    if len(value) > TEXT_LIMIT:
+        raise ValueError(f"{key!r} is too long")
     return ssh.clean(value)
 
 
@@ -128,8 +145,8 @@ def _rows(data: object) -> list[dict]:
             raise ValueError("not a list of folders")  # noqa: TRY004
         kept = {k: _text(row, k) for k in ("asked", "path", "uuid", "project", "problem")}
         agent, outdated = row.get("agent"), row.get("outdated")
-        if not isinstance(agent, str | None) or not isinstance(outdated, bool):
-            raise ValueError("not an agent's state")  # noqa: TRY004
+        if not isinstance(agent, str | None) or agent is not None and len(agent) > TEXT_LIMIT or not isinstance(outdated, bool):
+            raise ValueError("not an agent's state")
         if not kept["path"].startswith("/") or not (kept["problem"] or UUID.fullmatch(kept["uuid"])):
             raise ValueError("a project without a uuid or an absolute path")
         out.append({**kept, "agent": ssh.clean(agent) if agent is not None else None, "outdated": outdated})
@@ -147,7 +164,7 @@ class Answer:
 def _ask(machine: Location, paths: Sequence[str]) -> Answer:
     try:
         # the paths are matched against `asked`, so they go as they are
-        r = ssh.ask(machine.host, ["_look", "--json", "--", *paths], port=machine.port)
+        r = ssh.ask(machine.host, ["_look", "--json", "--", *paths], port=machine.port, limit=LOOK_LIMIT)
         if r.returncode != 0:
             raise ValueError(f"`cl9 _look` there exited {r.returncode}: {ssh.clean(r.stderr.strip()[-200:])}")
         return Answer(_rows(json.loads(r.stdout)))
@@ -173,6 +190,14 @@ def where(entry: index.RemoteEntry) -> Location:
     if at is None or not at.path:
         raise click.ClickException(f"{index.file()}: {entry.location!r} is no location of a project")
     return at
+
+
+def located(entry: index.RemoteEntry) -> Location | None:
+    """`where`, or None for an entry that is no location: the web UI shows the others."""
+    try:
+        return where(entry)
+    except click.ClickException:
+        return None
 
 
 def _ask_for(ats: Sequence[Location]) -> dict[Location, Answer]:
@@ -261,6 +286,31 @@ def run(place: Place, words: list[str]) -> int:
                                    "`cl9 registry import` tells the registry where to")
     saw({place.uuid: place.name})
     return code
+
+
+# ---- watching a project (ADR 0025 §8) -----------------------------------------------------------
+
+# for the web UI, which asks here and not the provider
+Session: TypeAlias = ssh.Session
+SshError: TypeAlias = ssh.SshError
+clean = ssh.clean
+
+def watch(at: Location, uuid: str) -> ssh.Session:
+    """`cl9 _watch` for the project at this location, kept running. SshError when ssh cannot start."""
+    return ssh.Session(at.host, ["_watch", "--", at.path, uuid], port=at.port)
+
+
+def why_ended(session: ssh.Session) -> str:
+    """Wait for a session that was not ended from here to be over, and say what happened."""
+    try:
+        code = session.result()
+    except ssh.SshError as e:
+        return PROBLEMS[type(e)]
+    if code == NOT_THERE:
+        return "not at its location"
+    if code == 2:  # click's "no such command"
+        return "its cl9 is too old for this: update it there"
+    return PROBLEMS[ssh.NotReached if code < 0 and not session.started else ssh.BrokenOff]  # killed before anything ran
 
 
 # ---- import -------------------------------------------------------------------------------------
@@ -394,9 +444,13 @@ def made(at: Location) -> Place:
 
 # ---- list, refresh, global doctor ---------------------------------------------------------------
 
-def view() -> tuple[list[dict], list[str]]:
-    """The rows of `cl9 list` for the projects elsewhere, each machine asked once, and what is wrong with a machine."""
-    ats = [(r.uuid, where(r)) for r in index.load().remote]
+def view(only: Location | None = None) -> tuple[list[dict], list[str]]:
+    """The rows of `cl9 list` for the projects elsewhere, each machine asked once, and what is wrong with a machine. `only`:
+    of this machine."""
+    entries = index.load().remote
+    if only:
+        entries = [r for r in entries if (at := located(r)) and at.machine == only]
+    ats = [(r.uuid, where(r)) for r in entries]
     answers = _ask_for([at for _, at in ats])
     known = seen()
     out, names = [], {}

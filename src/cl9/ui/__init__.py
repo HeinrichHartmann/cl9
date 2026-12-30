@@ -1,7 +1,9 @@
 """`cl9 ui` and `cl9 global ui` (ADR 0011): a read-only, mobile-first web view over a project's tasks, wiki and slides.
 
 Python stdlib http.server serving the built Vue app in ./static (sources in /ui, `make ui`; no Node at runtime).
-The data come from the project's parts; live.py polls them and pushes Server-Sent Events on /api/events.
+The data come from the project's parts; live.py polls them and pushes Server-Sent Events on /api/events. For a project on
+another machine they come from the cl9 there (remote.py, watch.py). There is no login: nothing here writes, and no request
+chooses what runs.
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ import json
 import queue
 import socket
 from datetime import datetime
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -17,12 +20,10 @@ from urllib.parse import unquote, urlparse
 from .. import daemon, schedule
 from ..parts import PartError
 from ..project import Project
-from .live import Hub, Live, index_projects
+from .live import IMAGES, Feed, Hub, file_in, index_projects
 
 STATIC = Path(__file__).resolve().parent / "static"
 APP = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
-IMAGES = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
-          ".webp": "image/webp"}  # all a project may serve
 CHUNK = 64 * 1024
 CSP = "default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'; base-uri 'none'"  # no inline script, ever
 
@@ -49,14 +50,18 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
         def _json(self, data: object, code: int = 200) -> None:
             self._send(code, json.dumps(data).encode(), "application/json")
 
-        def _file(self, base: Path, rel: str, types: dict[str, str], cache: str = "max-age=300") -> None:
-            """A file really inside base (no symlink out of it); cacheable so slide swipes never refetch."""
-            p = (base / rel).resolve()
-            if not p.is_relative_to(base) or not p.is_file() or p.suffix.lower() not in types:
+        def _static(self, rel: str, cache: str) -> None:
+            if (p := file_in(STATIC, rel, APP)) is None:
                 return self._json({"error": "not found"}, 404)
-            self._send(200, p.read_bytes(), types[p.suffix.lower()], cache)
+            self._send(200, p.read_bytes(), APP[p.suffix.lower()], cache)
 
-        def _events(self, live: Live) -> None:
+        def _image(self, found: tuple[str, bytes] | None) -> None:
+            """Cacheable so slide swipes never refetch. The type is from our own table, whatever the content is."""
+            if found is None:
+                return self._json({"error": "not found"}, 404)
+            self._send(200, found[1], IMAGES[found[0]], "max-age=300")
+
+        def _events(self, live: Feed) -> None:
             """Server-Sent Events: one frame per change; a comment every 15 s keeps proxies open."""
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
@@ -80,8 +85,7 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
             finally:
                 live.unsubscribe(q)
 
-        def _project(self, live: Live, rest: list[str]) -> None:
-            project = live.project
+        def _project(self, live: Feed, rest: list[str]) -> None:
             match rest:
                 case ["tasks"]:
                     self._json(live.tasks())
@@ -96,9 +100,9 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
                 case ["events"]:
                     self._events(live)
                 case ["files", "slides", deck, *f]:
-                    self._file(project.presentations.get(deck).folder, "/".join(f), IMAGES)
+                    self._image(live.file(deck, "/".join(f)))
                 case ["files", "wiki", *f]:
-                    self._file(project.path.resolve() / "wiki", "/".join(f), IMAGES)
+                    self._image(live.file(None, "/".join(f)))
                 case _:
                     self._json({"error": "not found"}, 404)
 
@@ -107,9 +111,9 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
             try:
                 match parts:
                     case []:
-                        self._file(STATIC, "index.html", APP, "no-store")
+                        self._static("index.html", "no-store")
                     case ["static", *rest]:
-                        self._file(STATIC, "/".join(rest), APP, "max-age=31536000, immutable")
+                        self._static("/".join(rest), "max-age=31536000, immutable")
                     case ["api", "project"]:
                         self._json({"mode": "single" if single else "global",
                                     "name": hub.listing()[0]["name"] if single else "cl9"})
@@ -141,23 +145,31 @@ def serve(project: Project, host: str = "127.0.0.1", port: int = 0) -> Threading
     return _server(Hub(lambda: [(key, project)]), key, host, port)
 
 
-def global_hub() -> Hub:
-    return Hub(index_projects)
+def global_hub(local: bool = False) -> Hub:
+    return Hub(partial(index_projects, local))
 
 
 def serve_global(host: str = "127.0.0.1", port: int = 0, hub: Hub | None = None) -> ThreadingHTTPServer:
-    """`cl9 global ui`: every live project in the index (never a folder scan), each loaded lazily. Servers on several
-    addresses share one `hub`."""
+    """`cl9 global ui`: every project of the registry (never a folder scan), each loaded lazily. Servers on several addresses
+    share one `hub`."""
     return _server(hub or global_hub(), None, host, port)
 
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    hub: Hub | None = None  # set once it listens: a failed one must not end what the others serve
 
     def __init__(self, host: str, port: int, handler: type[BaseHTTPRequestHandler]):
         self.address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
         super().__init__((host, port), handler)
 
+    def server_close(self) -> None:
+        super().server_close()
+        if self.hub:
+            self.hub.stop()  # nothing is left running, on this machine or another
+
 
 def _server(hub: Hub, single: str | None, host: str, port: int) -> ThreadingHTTPServer:
-    return _Server(host, port, make_handler(hub, single))
+    srv = _Server(host, port, make_handler(hub, single))
+    srv.hub = hub
+    return srv

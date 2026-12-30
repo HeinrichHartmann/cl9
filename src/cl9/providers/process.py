@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
+import selectors
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import IO
@@ -45,6 +48,43 @@ def piped(argv: list[str], stdin: IO[bytes] | None, stdout: IO[bytes] | None, ti
     only stderr is returned. The files are used by their descriptors."""
     return subprocess.run(argv, stdin=subprocess.DEVNULL if stdin is None else stdin, stdout=subprocess.DEVNULL if stdout is None else stdout,
                           stderr=subprocess.PIPE, timeout=timeout, check=False, text=True, errors="replace")
+
+
+class TooMuch(Exception):
+    """A program printed more than it was allowed to, and was ended."""
+
+
+def bounded(argv: list[str], limit: int, timeout: float) -> subprocess.CompletedProcess[str]:
+    """`capture` without stdin for output that may be anything, such as another machine's: TooMuch beyond `limit` bytes of
+    stdout, and of stderr only the beginning and the end are kept. OSError when it cannot start, Timeout."""
+    with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+        assert p.stdout is not None and p.stderr is not None  # both PIPE
+        out, err, end = bytearray(), bytearray(), time.monotonic() + timeout
+        try:
+            with selectors.DefaultSelector() as ready:
+                ready.register(p.stdout, selectors.EVENT_READ, out)
+                ready.register(p.stderr, selectors.EVENT_READ, err)
+                while ready.get_map():
+                    if (left := end - time.monotonic()) <= 0:
+                        raise Timeout(argv, timeout, stderr=bytes(err))
+                    for key, _ in ready.select(left):
+                        if chunk := os.read(key.fd, 65536):
+                            key.data.extend(chunk)
+                            del err[1024:-4096]
+                            if len(out) > limit:
+                                raise TooMuch(f"more than {limit} bytes")
+                        else:
+                            ready.unregister(key.fileobj)
+            p.wait(max(0, end - time.monotonic()))
+        finally:
+            p.kill()  # nothing once it has ended
+    return subprocess.CompletedProcess(argv, p.returncode, out.decode(errors="surrogateescape"), err.decode(errors="replace"))
+
+
+def start(argv: list[str]) -> subprocess.Popen[bytes]:
+    """Start and leave running, with pipes for stdin, stdout and stderr, which the caller has to close. OSError when it
+    cannot start."""
+    return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
 def attach(argv: list[str], cwd: Path | None = None, env: Mapping[str, str] | None = None) -> int:

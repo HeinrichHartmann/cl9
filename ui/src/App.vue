@@ -1,6 +1,6 @@
 <script setup>
 import { watchEffect } from 'vue'
-import { connect, load, mode, ready, route } from './store.js'
+import { ago, connect, load, mode, ready, route, store } from './store.js'
 import TopBar from './components/TopBar.vue'
 import TasksView from './components/TasksView.vue'
 import TaskCard from './components/TaskCard.vue'
@@ -18,6 +18,10 @@ watchEffect(() => { if (ready.value && route.value.top !== 'cron') load(route.va
 <template>
   <TopBar />
   <main v-if="ready">
+    <p v-if="store.stale && route.top !== 'cron'" class="warn" role="status">
+      <template v-if="store.stale.problem">{{ store.stale.machine }}: {{ store.stale.problem }}<template v-if="store.stale.seen">, last seen {{ ago(store.stale.seen) }} ago</template>. Not up to date.</template>
+      <template v-else>Connecting to {{ store.stale.machine }}…</template>
+    </p>
     <template v-if="route.top === 'tasks'">
       <TaskCard v-if="route.parts[0]" :id="route.parts[0]" />
       <TasksView v-else />
