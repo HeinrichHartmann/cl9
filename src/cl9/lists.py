@@ -34,7 +34,7 @@ def show(data: list[dict], keys: tuple[str, ...], as_json: bool, empty: str) -> 
         click.echo(empty)
 
 
-def _home(path: str) -> str:
+def home(path: str) -> str:
     home = str(Path.home())
     return "~" + path[len(home):] if path.startswith(home + "/") else path
 
@@ -53,44 +53,47 @@ def _here(reg: projects.Registered) -> list[dict]:
 def everything(as_json: bool, local: bool) -> None:
     """All projects; with some elsewhere, and not `local`, those too, each with the machine it is on."""
     reg = projects.registered()
-    out, keys, view = _here(reg), ("project", "uuid", "agent", "path"), None
+    out, keys, errors = _here(reg), ("project", "uuid", "agent", "path"), []
+    registry.saw({p["uuid"]: p["project"] for p in out if p["project"] != registry.MISSING})
     if not local and index.load().remote:
-        view = registry.view()
-        out = [{**p, "machine": "local", "reached": True, "gone": False, "seen": None} for p in out]
-        out = sorted(out + view.rows, key=lambda p: (p["project"].casefold(), p["uuid"]))
+        rows, errors = registry.view()
+        seen = registry.seen()
+        out = [{**p, "machine": registry.LOCAL, "reached": True, "problem": "", "seen": seen.get(p["uuid"], ("", ""))[0] or None}
+               for p in out]
+        out = sorted(out + rows, key=lambda p: (p["project"].casefold(), p["uuid"]))
         keys = ("project", "uuid", "machine", "agent", "path")
     if as_json:
         show(out, keys, True, "")
     else:
         handles = [(p["uuid"], "" if p["project"] == registry.MISSING else p["project"]) for p in out]
         show([_shown(p, handles) for p in out], keys, False, "no projects yet: `cl9 init`")
-    if view is None:
-        return
-    for error in view.errors:
+    for error in errors:
         click.echo(error, err=True)
     places: dict[str, list[str]] = {}
     for p in out:
-        if not p["gone"]:
-            places.setdefault(p["uuid"], []).append(p["machine"])
+        if not p.get("problem"):
+            places.setdefault(p["uuid"], []).append(p.get("machine", registry.LOCAL))
     for uuid, on in places.items():
         if len(on) > 1:
             click.echo(f"conflict: {uuid} is in several places: {', '.join(on)}", err=True)
-    for machine, n in view.more.items():
-        click.echo(f"{n} more on {machine.label}: `cl9 registry import {machine}`", err=as_json)
 
 
 def _shown(p: dict, handles: list[tuple[str, str]]) -> dict:
     """A row of the table."""
-    machine = p.get("machine", "local")
-    note = ""
-    if p.get("gone"):
-        note = " (gone: `cl9 global doctor --fix --yes`)"
-    elif not p.get("reached", True):
-        seen = f", seen {datetime.fromisoformat(p['seen']).astimezone():%Y-%m-%d %H:%M}" if p["seen"] else ""
-        note = f" (not reached{seen})"
-    return {**p, "uuid": projects.shorten(p["uuid"], handles), "machine": machine + note,
-            "path": _home(p["path"]) if machine == "local" else p["path"],
+    machine = p.get("machine", registry.LOCAL)
+    note = p.get("problem", "")
+    if note and p["seen"]:
+        note += f", seen {local_time(p['seen'])}"
+    return {**p, "uuid": projects.shorten(p["uuid"], handles), "machine": machine + (f" ({note})" if note else ""),
+            "path": home(p["path"]) if machine == registry.LOCAL else p["path"],
             "agent": f"{p['agent']}, outdated" if p["agent"] and p["outdated"] else p["agent"]}
+
+
+def local_time(text: str) -> str:
+    try:
+        return f"{datetime.fromisoformat(text).astimezone():%Y-%m-%d %H:%M}"
+    except ValueError:
+        return text
 
 
 def tasks(project: Project, closed: bool, as_json: bool) -> None:

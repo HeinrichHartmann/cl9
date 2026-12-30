@@ -1,12 +1,18 @@
 """The registry across machines (ADR 0025): the index names projects here and on others, and every machine is the authority over
 its own folders. Here the others are asked, over SSH, and what they say is data: known fields only, without control characters.
+Registries are never synchronized: only `import ssh://server` reads another one.
+
+When a project was last reached, and its name then, is in `state/seen.json`: written often, and nothing is lost with it.
 
 An index without projects elsewhere never starts ssh."""
 
 from __future__ import annotations
 
 import datetime as dt
+import glob
 import json
+import os
+import tempfile
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -14,22 +20,96 @@ from pathlib import Path
 
 import click
 
-from . import index, location, projects
+from . import env, index, location, projects
 from .broadcast import UUID
 from .location import Location
+from .manifest import MANIFEST, Manifest, ManifestError
+from .migration import Record, hindrance
+from .project import Project
 from .providers import ssh
 
+LOCAL = "local"  # what lists call this machine
 MISSING = "(manifest missing)"  # what `list` says instead of a name
-PROBLEMS = {ssh.NotReached: "not reached", ssh.NoCl9: "no cl9", ssh.BrokenOff: "broken off"}
+PROBLEMS = {ssh.NotReached: "not reached", ssh.NoCl9: "no cl9 there", ssh.BrokenOff: "broken off"}
+# what is wrong at a location, as `_look` says it; other machines read these
+NOTHING, OTHER, MOVED = "nothing at the location", "another project there", "moved away"  # the project is not there
+CLOSED, BROKEN = "folder cannot be read", "manifest cannot be read"  # it may well be
+GONE = (NOTHING, OTHER, MOVED)
+NOT_THERE = 96  # exit code of `_at` when the project is not at the path
 
 
-@dataclass
-class Answer:
-    """What a machine answered, or why not."""
-    data: object = None
-    problem: str = ""  # "" | "not reached" | "no cl9" | "broken off" | "wrong answer"
-    detail: str = ""
+# ---- last seen ----------------------------------------------------------------------------------
 
+def _seen_file() -> Path:
+    return env.home() / "state" / "seen.json"
+
+
+def seen() -> dict[str, tuple[str, str]]:
+    """uuid -> when it was last reached, and its name then. A broken file is an empty one."""
+    try:
+        data = json.loads(_seen_file().read_text())
+        return {uuid: (ssh.clean(row["seen"]), ssh.clean(row["name"])) for uuid, row in data.items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def saw(names: dict[str, str]) -> None:
+    """These projects, by uuid and name, have been reached now."""
+    if not names:
+        return
+    now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    data = seen() | {uuid: (now, name) for uuid, name in names.items()}
+    path = _seen_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix="seen.", suffix=".tmp")
+        with os.fdopen(fd, "w") as f:
+            json.dump({uuid: {"seen": at, "name": name} for uuid, (at, name) in data.items()}, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass  # e.g. an isolated agent: this state is the operator's
+
+
+# ---- looking at folders -------------------------------------------------------------------------
+
+def _at_path(path: Path) -> dict:
+    """What is at this folder: the project, what its agent does, or what is wrong."""
+    row = {"path": str(path), "uuid": "", "project": "", "agent": None, "outdated": False, "problem": ""}
+    try:
+        os.listdir(path)
+        if not (path / MANIFEST).is_file():
+            return row | {"problem": NOTHING}
+        m = Manifest.load(path)
+        record = Record.load(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return row | {"problem": NOTHING}
+    except PermissionError:
+        return row | {"problem": CLOSED}
+    except (ManifestError, RuntimeError):
+        return row | {"problem": BROKEN}
+    if not m.uuid:
+        return row | {"problem": BROKEN}
+    agent = Project(path, m).agent
+    rec = agent.status()
+    return row | {"uuid": m.uuid, "project": m.name, "agent": rec.state if rec else None,
+                  "outdated": bool(rec and agent.outdated()), "problem": MOVED if record and record.moved else ""}
+
+
+def look(asked: Sequence[str]) -> list[dict]:
+    """What is at these paths and patterns, or without any at the folders of this machine's own registry: a row for each,
+    with the path or pattern it answers (`asked`). Other machines read this (`cl9 _look`): fields are only added."""
+    rows = []
+    for pattern in asked or [e.path for e in index.load().projects]:
+        text = os.path.expanduser(pattern)
+        if asked and any(c in text for c in "*?[") and not os.path.exists(text):
+            folders = [f for f in sorted(glob.glob(text)) if os.path.isdir(f)]
+        else:
+            folders = [] if os.path.isfile(text) else [text]  # the shell gives files too
+        rows += [{"asked": pattern, **_at_path(Path(f).resolve())} for f in folders]
+    return rows
+
+
+# ---- asking another machine ---------------------------------------------------------------------
 
 def _text(row: dict, key: str) -> str:
     value = row.get(key)
@@ -38,54 +118,51 @@ def _text(row: dict, key: str) -> str:
     return ssh.clean(value)
 
 
-def _project(row: object) -> dict:
-    """The fields that `list --json` and `_find` share."""
-    if not isinstance(row, dict):
-        raise ValueError("not a project")  # noqa: TRY004
-    out = {"uuid": _text(row, "uuid"), "project": _text(row, "project"), "path": _text(row, "path")}
-    if not UUID.fullmatch(out["uuid"]) or not out["path"].startswith("/"):
-        raise ValueError("a project without a uuid or an absolute path")
-    return out
-
-
-def _listed(data: object) -> list[dict]:
+def _rows(data: object) -> list[dict]:
+    """The answer of `_look`, checked. ValueError."""
     if not isinstance(data, list):
         raise ValueError("not a list")  # noqa: TRY004
     out = []
     for row in data:
-        kept = _project(row)
+        if not isinstance(row, dict):
+            raise ValueError("not a list of folders")  # noqa: TRY004
+        kept = {k: _text(row, k) for k in ("asked", "path", "uuid", "project", "problem")}
         agent, outdated = row.get("agent"), row.get("outdated")
         if not isinstance(agent, str | None) or not isinstance(outdated, bool):
             raise ValueError("not an agent's state")  # noqa: TRY004
+        if not kept["path"].startswith("/") or not (kept["problem"] or UUID.fullmatch(kept["uuid"])):
+            raise ValueError("a project without a uuid or an absolute path")
         out.append({**kept, "agent": ssh.clean(agent) if agent is not None else None, "outdated": outdated})
     return out
 
 
-def _found(data: object) -> tuple[list[dict], int]:
-    if not isinstance(data, dict) or not isinstance(data.get("projects"), list) or not isinstance(data.get("passed"), int):
-        raise ValueError("not what `_find` says")  # noqa: TRY004
-    return [{**_project(row), "registered": row.get("registered") is True} for row in data["projects"]], data["passed"]
+@dataclass
+class Answer:
+    """What a machine answered, or why not."""
+    rows: list[dict] = field(default_factory=list)
+    problem: str = ""  # "" | "not reached" | "no cl9 there" | "broken off" | "wrong answer"
+    detail: str = ""
 
 
-def _ask(machine: Location, args: list[str], read) -> Answer:
+def _ask(machine: Location, paths: Sequence[str]) -> Answer:
     try:
-        r = ssh.ask(machine.host, args, port=machine.port)
+        # the paths are matched against `asked`, so they go as they are
+        r = ssh.ask(machine.host, ["_look", "--json", "--", *paths], port=machine.port)
         if r.returncode != 0:
-            raise ValueError(f"`cl9 {args[0]}` there exited {r.returncode}: {ssh.clean(r.stderr.strip()[-200:])}")
-        return Answer(read(json.loads(r.stdout)))
+            raise ValueError(f"`cl9 _look` there exited {r.returncode}: {ssh.clean(r.stderr.strip()[-200:])}")
+        return Answer(_rows(json.loads(r.stdout)))
     except ssh.SshError as e:
         return Answer(problem=PROBLEMS[type(e)], detail=str(e))
     except (ValueError, RecursionError) as e:
         return Answer(problem="wrong answer", detail=str(e))
 
 
-def ask_lists(machines: Sequence[Location]) -> dict[Location, Answer]:
-    """Each machine's own projects, as `list --json` gives them; all asked at the same time."""
-    wanted = list(dict.fromkeys(m.machine for m in machines))
+def ask(wanted: dict[Location, list[str]]) -> dict[Location, Answer]:
+    """Each machine once, all at the same time, for its paths (none: its own registry)."""
     if not wanted:
         return {}
     with ThreadPoolExecutor(len(wanted)) as pool:
-        return dict(zip(wanted, pool.map(lambda m: _ask(m, ["list", "--json"], _listed), wanted), strict=True))
+        return dict(zip(wanted, pool.map(_ask, wanted, wanted.values()), strict=True))
 
 
 def where(entry: index.RemoteEntry) -> Location:
@@ -98,13 +175,38 @@ def where(entry: index.RemoteEntry) -> Location:
     return at
 
 
-def now() -> str:
-    return dt.datetime.now().astimezone().isoformat(timespec="seconds")
+def _ask_for(ats: Sequence[Location]) -> dict[Location, Answer]:
+    wanted: dict[Location, list[str]] = {}
+    for at in ats:
+        wanted.setdefault(at.machine, []).append(at.path)
+    return ask(wanted)
 
 
-def handles(reg: projects.Registered, remote: list[index.RemoteEntry]) -> list[tuple[str, str]]:
+def _state(at: Location, uuid: str, answers: dict[Location, Answer]) -> tuple[str, dict]:
+    """What is wrong with the project at this location, by the machine's answer, and the row for it."""
+    a = answers[at.machine]
+    if a.problem:
+        return a.problem, {}
+    row = next((r for r in a.rows if r["asked"] == at.path), None)
+    if row is None:
+        return NOTHING, {}
+    if not row["problem"] and row["uuid"] != uuid:
+        return OTHER, row
+    return row["problem"], row
+
+
+def _entries(local: bool) -> list[tuple[str, str, Location | None, str]]:
+    """uuid, name, location (None: here) and path of every entry of the registry; with `local`, of this machine's only."""
+    out: list[tuple[str, str, Location | None, str]] = [(e.uuid, m.name if m else "", None, e.path) for e, m in projects.registered()]
+    if not local:
+        known = seen()
+        out += [(r.uuid, known.get(r.uuid, ("", ""))[1], at := where(r), at.path) for r in index.load().remote]
+    return out
+
+
+def handles() -> list[tuple[str, str]]:
     """uuid and name of every entry, which short uuids have to tell apart."""
-    return [(e.uuid, m.name if m else "") for e, m in reg] + [(r.uuid, r.name) for r in remote]
+    return [(uuid, name) for uuid, name, _, _ in _entries(local=False)]
 
 
 # ---- which project ------------------------------------------------------------------------------
@@ -121,17 +223,10 @@ class Place:
         return str(self.at) if self.at else self.path
 
 
-def _places(local: bool) -> list[Place]:
-    out = [Place(e.uuid, m.name if m else "", e.path) for e, m in projects.registered()]
-    if not local:
-        out += [Place(r.uuid, r.name, (at := where(r)).path, at) for r in index.load().remote]
-    return out
-
-
 def find(which: str, local: bool) -> Place:
     """The one project in the registry that `which` means (ADR 0026); with `local`, here only. LookupError says why there is
     none: it never picks one, also not between two places of one uuid."""
-    places = _places(local)
+    places = [Place(uuid, name, path, at) for uuid, name, at, path in _entries(local)]
     hs = [(p.uuid, p.name) for p in places]
     uuids = {places[n].uuid.casefold() for n in projects.fitting(which, hs)}
     fits = [p for p in places if p.uuid.casefold() in uuids]
@@ -144,7 +239,7 @@ def find(which: str, local: bool) -> Place:
     raise LookupError(f"{which!r} fits several projects, {why}; nothing ran:{lines}")
 
 
-def run(at: Location, args: list[str]) -> int:
+def attach(at: Location, args: list[str]) -> int:
     """Run `cl9 ARGS` on that machine in the user's terminal; its exit code."""
     try:
         return ssh.attach(at.host, args, port=at.port)
@@ -156,18 +251,34 @@ def run(at: Location, args: list[str]) -> int:
         raise click.ClickException(f"{at.label}: {e}; it is not known whether the command was carried out") from None
 
 
+def run(place: Place, words: list[str]) -> int:
+    """Run `cl9 WORDS` for a project on another machine; its exit code."""
+    at = place.at
+    assert at is not None
+    code = attach(at, ["_at", at.path, place.uuid, *words])
+    if code == NOT_THERE:
+        raise click.ClickException(f"{place.name or place.uuid} is not at {at}; nothing ran. If it has moved, "
+                                   "`cl9 registry import` tells the registry where to")
+    saw({place.uuid: place.name})
+    return code
+
+
 # ---- import -------------------------------------------------------------------------------------
 
 @dataclass
 class Importing:
     new: list[Place] = field(default_factory=list)  # to add, once the owner agreed
-    moved: list[Place] = field(default_factory=list)  # known, at a new path of the same machine
+    moved: list[Place] = field(default_factory=list)  # known, to be found here from now on: once the owner agreed
     errors: list[str] = field(default_factory=list)
     passed: int = 0
 
 
-def _gather(locations: Sequence[str], plan: Importing) -> list[Place]:
-    """The projects at these locations; what was wrong goes into the plan."""
+def _pattern(text: str) -> bool:
+    return any(c in text for c in "*?[") and not os.path.exists(os.path.expanduser(text))
+
+
+def _gather(locations: Sequence[str], out: Importing) -> list[Place]:
+    """The projects at these locations; what was wrong goes into `out`."""
     here: list[str] = []
     there: dict[Location, list[str] | None] = {}  # machine -> its paths and patterns; None: its whole registry
     for text in locations:
@@ -181,80 +292,73 @@ def _gather(locations: Sequence[str], plan: Importing) -> list[Place]:
             there[at] = None
         elif (paths := there.setdefault(at.machine, [])) is not None:
             paths.append(at.path)
-    out = []
-    if here:
-        rows, plan.passed = projects.found(here)
-        out += [Place(r["uuid"], r["project"], r["path"]) for r in rows]
-    if there:
-        with ThreadPoolExecutor(len(there)) as pool:
-            answers = list(pool.map(lambda m: _ask(m, ["_find", "--json", "--", *(there[m] or [])], _found), there))
-        for (machine, paths), a in zip(there.items(), answers, strict=True):
-            if a.problem:
-                plan.errors.append(f"{machine.label}: {a.problem}: {a.detail}; nothing added from it")
+    answers: list[tuple[Location | None, list[dict]]] = [(None, look(here) if here else [])]
+    for machine, a in ask({m: paths or [] for m, paths in there.items()}).items():
+        if a.problem:
+            out.errors.append(f"{machine.label}: {a.problem}: {a.detail}; nothing added from it")
+        else:
+            answers.append((machine, a.rows))
+    found = []
+    for machine, rows in answers:
+        for r in rows:
+            if r["problem"]:
+                out.passed += 1
                 continue
-            rows, passed = a.data  # type: ignore[misc]
-            plan.passed += passed
-            for r in rows:
-                if not r["registered"] and paths is None:
-                    plan.passed += 1  # its registry has another folder for it
-                elif not r["registered"]:
-                    plan.errors.append(f"{machine.label}: {r['path']} is not in that machine's registry: `cl9 doctor --fix` in it "
-                                       "there first; not added")
-                else:
-                    out.append(Place(r["uuid"], r["project"], r["path"], Location(machine.server, machine.user, machine.port, r["path"])))
-    return out
+            at = machine and Location(machine.server, machine.user, machine.port, r["path"])
+            found.append(Place(r["uuid"], r["project"], r["path"], at))
+    return list(dict.fromkeys(found))
 
 
 def plan_import(locations: Sequence[str]) -> Importing:
-    """What `import` would do. Changes nothing."""
-    if index.load().old:
+    """What `import` would do. Changes no entry."""
+    idx = index.load()
+    if idx.old:
         raise index.IndexOld
-    plan = Importing()
-    found = list(dict.fromkeys(_gather(locations, plan)))
-    if not found and not plan.errors and len(locations) == 1 and not any(c in locations[0] for c in "*?["):
+    out = Importing()
+    found = _gather(locations, out)
+    if not found and not out.errors and len(locations) == 1 and not _pattern(locations[0]):
         at = location.parse(locations[0])
         if at is None or at.path:
-            plan.errors.append(f"{locations[0]} is not a cl9 project")
-    idx = index.load()
+            out.errors.append(f"{locations[0]} is not a cl9 project")
     by_uuid: dict[str, list[Place]] = {}
     for p in found:
         by_uuid.setdefault(p.uuid, []).append(p)
-    remote = {r.uuid: where(r) for r in idx.remote}
-    lists = ask_lists([remote[u] for u, ps in by_uuid.items() if u in remote and any(p.at is None or p.at.machine != remote[u].machine for p in ps)])
+    elsewhere = {r.uuid: where(r) for r in idx.remote}
+    answers = _ask_for([elsewhere[u] for u, ps in by_uuid.items() if u in elsewhere and any(p.at != elsewhere[u] for p in ps)])
     for uuid, places in by_uuid.items():
         if len(places) > 1:
-            plan.errors.append(f"one uuid in several places, none added: {', '.join(map(str, places))}")
-            continue
-        _place(places[0], idx, remote.get(uuid), lists, plan)
-    return plan
+            out.errors.append(f"one uuid in several places, none added: {', '.join(map(str, places))}")
+        else:
+            _place(places[0], idx, elsewhere.get(uuid), answers, out)
+    return out
 
 
-def _place(p: Place, idx: index.Index, known: Location | None, lists: dict[Location, Answer], plan: Importing) -> None:
-    """Whether one project is new, known, moved, or in two places."""
+def _place(p: Place, idx: index.Index, elsewhere: Location | None, answers: dict[Location, Answer], out: Importing) -> None:
+    """Whether one project is new, known, at another place now, or in two places."""
+    if p.at is None and (why := hindrance(Path(p.path))):
+        out.errors.append(f"{p}: {why}; not added")
+        return
     entry = idx.by_uuid(p.uuid)
-    twice = lambda other, more="": plan.errors.append(f"{p.name}: its uuid is registered at {other}{more}; {p} is not added")
+    twice = lambda other, more="": out.errors.append(f"{p.name}: its uuid is registered at {other}{more}; {p} is not added")
     if entry is not None:
         if p.at is None and entry.path == p.path:
-            return
-        if projects.holds(entry.path, p.uuid):
+            saw({p.uuid: p.name})
+        elif projects.holds(entry.path, p.uuid):
             twice(entry.path)
-            return
-        if p.at is None:
-            plan.moved.append(p)  # here, to another folder
-            return
-    if known is not None:
-        if p.at is not None and p.at.machine == known.machine:
-            if p.at != known:
-                plan.moved.append(p)
-            return
-        a = lists[known.machine]
-        if a.problem:
-            twice(known, f", and {known.label} is {a.problem}")
-            return
-        if any(row["uuid"] == p.uuid for row in a.data):  # type: ignore[union-attr]
-            twice(known)
-            return
-    plan.new.append(p)
+        else:
+            out.moved.append(p)
+    elif elsewhere is None:
+        out.new.append(p)
+    elif p.at == elsewhere:
+        saw({p.uuid: p.name})
+    else:
+        state, _ = _state(elsewhere, p.uuid, answers)
+        if not state:
+            twice(elsewhere)
+        elif state in GONE:
+            out.moved.append(p)
+        else:
+            twice(elsewhere, f", and that is {state}")
 
 
 def apply(places: list[Place]) -> None:
@@ -271,75 +375,75 @@ def apply(places: list[Place]) -> None:
         else:
             if old:
                 idx.projects.remove(old)
-            idx.remote.append(index.RemoteEntry(p.uuid, str(p.at), p.name, now()))
+            idx.remote.append(index.RemoteEntry(p.uuid, str(p.at)))
     idx.save()
+    saw({p.uuid: p.name for p in places})
 
 
 def made(at: Location) -> Place:
     """The project `cl9 init` has just made on another machine."""
-    a = _ask(at.machine, ["_find", "--json", "--", at.path], _found)
-    rows = [] if a.problem else a.data[0]  # type: ignore[index]
+    a = _ask(at.machine, [at.path])
+    rows = [r for r in a.rows if not r["problem"]]
     if len(rows) != 1:
         raise click.ClickException(f"{at.label}: made there, but not added here ({a.detail or 'not found'}): `cl9 registry import {at}`")
     r = rows[0]
     return Place(r["uuid"], r["project"], r["path"], Location(at.server, at.user, at.port, r["path"]))
 
 
-# ---- list ---------------------------------------------------------------------------------------
+# ---- list, refresh, global doctor ---------------------------------------------------------------
 
-@dataclass
-class View:
-    rows: list[dict]  # of the projects elsewhere, as `cl9 list` shows them
-    errors: list[str]  # what is wrong with a machine
-    more: dict[Location, int]  # projects there that are not in the registry here
+def view() -> tuple[list[dict], list[str]]:
+    """The rows of `cl9 list` for the projects elsewhere, each machine asked once, and what is wrong with a machine."""
+    ats = [(r.uuid, where(r)) for r in index.load().remote]
+    answers = _ask_for([at for _, at in ats])
+    known = seen()
+    out, names = [], {}
+    for uuid, at in ats:
+        state, row = _state(at, uuid, answers)
+        name = row["project"] if row and not state else known.get(uuid, ("", ""))[1] or MISSING
+        if not state:
+            names[uuid] = name
+        out.append({"project": name, "uuid": uuid, "agent": row["agent"] if not state else None,
+                    "outdated": bool(not state and row["outdated"]), "path": at.path, "machine": at.label,
+                    "reached": not answers[at.machine].problem, "problem": state})
+    saw(names)
+    after = seen()
+    for p in out:
+        p["seen"] = after.get(p["uuid"], ("", ""))[0] or None
+    return out, [f"{m.label}: {a.problem}: {a.detail}" for m, a in answers.items() if a.problem]
 
 
-def view() -> View:
-    """Ask every machine once, and note in the entries what has changed."""
-    entries = index.load().remote
-    answers = ask_lists([where(r) for r in entries])
-    out = View([], [f"{m.label}: {a.problem}: {a.detail}" for m, a in answers.items() if a.problem], {})
-    updates: dict[str, tuple[str, str]] = {}  # uuid -> location, name
-    for r in entries:
-        at = where(r)
-        a = answers[at.machine]
-        row = None if a.problem else next((x for x in a.data if x["uuid"] == r.uuid), None)  # type: ignore[union-attr]
-        name, path = r.name, at.path
-        if row:
-            name, path = row["project"] if row["project"] != MISSING else r.name, row["path"]
-            updates[r.uuid] = str(Location(at.server, at.user, at.port, path)), name
-        out.rows.append({"project": row["project"] if row else name, "uuid": r.uuid, "agent": row["agent"] if row else None,
-                         "outdated": bool(row and row["outdated"]), "path": path, "machine": at.label, "reached": not a.problem,
-                         "gone": not a.problem and row is None, "seen": None if row else r.seen})
-    idx = index.load()  # anew: it may have been written meanwhile
-    known = {r.uuid for r in idx.remote} | {e.uuid for e in idx.projects}
-    for machine, a in answers.items():
-        if not a.problem and (n := sum(x["uuid"] not in known and x["project"] != MISSING for x in a.data)):  # type: ignore[union-attr]
-            out.more[machine] = n
-    for r in idx.remote:
-        if r.uuid in updates:
-            r.location, r.name = updates[r.uuid]
-            r.seen = now()
-    if updates and not idx.old:
-        try:
-            idx.save()
-        except OSError:
-            pass  # the next one notes it
-    return out
+def refresh(local: bool) -> list[tuple[str, str, str, str]]:
+    """Go to every project of the registry; note those that are there, and return uuid, name, location and what is wrong
+    of the others."""
+    entries = _entries(local)
+    answers = _ask_for([at for _, _, at, _ in entries if at])
+    failed, names = [], {}
+    for uuid, name, at, path in entries:
+        if at:
+            state, row = _state(at, uuid, answers)
+        else:
+            row = _at_path(Path(path))
+            state = row["problem"] or (OTHER if row["uuid"] != uuid else "")
+        if state:
+            failed.append((uuid, name or seen().get(uuid, ("", ""))[1], str(at or path), state))
+        else:
+            names[uuid] = row["project"]
+    saw(names)
+    return failed
 
 
 def gone() -> tuple[list[tuple[index.RemoteEntry, str]], list[str]]:
-    """For `global doctor`: the entries whose machine was reached and does not have the project, and what could not be told."""
+    """For `global doctor`: the entries whose machine was reached and has not the project at its location, and what could not be
+    told."""
     entries = index.load().remote
-    answers = ask_lists([where(r) for r in entries])
+    answers = _ask_for([where(r) for r in entries])
     out, warns = [], [f"{m.label}: {a.problem}: its entries are not checked ({a.detail})" for m, a in answers.items() if a.problem]
     for r in entries:
-        a = answers[where(r).machine]
-        if a.problem:
-            continue
-        row = next((x for x in a.data if x["uuid"] == r.uuid), None)  # type: ignore[union-attr]
-        if row is None:
-            out.append((r, f"gone: not on {where(r).label} any more: {r.location}"))
-        elif row["project"] == MISSING:
-            warns.append(f"{r.location}: registered there, but its manifest is missing: see `cl9 global doctor` there")
+        at = where(r)
+        state, _ = _state(at, r.uuid, answers)
+        if state in GONE:
+            out.append((r, f"gone, {state}: {r.location}"))
+        elif state and not answers[at.machine].problem:
+            warns.append(f"{r.location}: {state}: see there")
     return out, warns

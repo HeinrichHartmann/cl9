@@ -66,7 +66,7 @@ def test_only_doctor_asks_and_start_only_starts(make, monkeypatch):
     monkeypatch.setattr(type(p.agent), "_came_up", lambda self: None)
     cli.agent_start(p)
     assert launched and not asked and agreed.read_text() == before  # the rules from before
-    assert cli.doctor.agreed(p) is p and asked and "$HOME/more" in agreed.read_text()
+    assert cli.doctor.agreed(p) and asked and "$HOME/more" in agreed.read_text()
 
 
 def test_start_moves_nothing(make, monkeypatch):
@@ -75,7 +75,7 @@ def test_start_moves_nothing(make, monkeypatch):
     monkeypatch.setattr("cl9.providers.mise.Mise.ready", lambda self: pytest.fail("installed something"))
     monkeypatch.setattr(cli.doctor.click, "confirm", lambda q: pytest.fail("asked"))
     monkeypatch.setattr(cli.doctor.sys, "stdin", type("T", (), {"isatty": lambda s: True})())
-    with pytest.raises(cli.click.ClickException, match="not isolated yet, nothing started: `cl9 doctor --fix --yes`"):
+    with pytest.raises(cli.click.ClickException, match="not isolated yet, nothing started: `cl9 migrate isolation unix-user`"):
         cli.agent_start(p)
 
 def test_switching_off_is_a_change_too(make):

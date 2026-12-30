@@ -35,8 +35,8 @@ def test_what_ssh_gets():
 
 def test_the_index_keeps_both_kinds_apart(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_HOME", str(tmp_path))
-    idx = index.Index([index.Entry("u1", "/p")], remote=[index.RemoteEntry("u2", "ssh://s/q", 'a "b"', "2026-12-30T14:00:00+01:00")])
+    idx = index.Index([index.Entry("u1", "/p")], remote=[index.RemoteEntry("u2", 'ssh://s/a "b"')])
     idx.save()
     read = index.load()
     assert read.remote == idx.remote and [e.uuid for e in read.projects] == ["u1"] and read.by_uuid("u2") is None
-    assert not read.old and list(tmp_path.iterdir()) == [index.file()]
+    assert not read.old

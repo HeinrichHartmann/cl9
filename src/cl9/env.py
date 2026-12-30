@@ -79,6 +79,11 @@ def agent_wait() -> float:
     return float(os.environ.get("CL9_AGENT_WAIT") or 45)
 
 
+def handover_wait() -> float:
+    """Seconds an agent has to write its handover (CL9_HANDOVER_WAIT, default 600)."""
+    return float(os.environ.get("CL9_HANDOVER_WAIT") or 600)
+
+
 def launchctl() -> str:
     """The launchd control program (CL9_LAUNCHCTL, default launchctl)."""
     return os.environ.get("CL9_LAUNCHCTL") or "launchctl"

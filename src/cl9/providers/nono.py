@@ -81,6 +81,12 @@ class Nono(Isolation):
         old = _lines(agreed.read_text()) if agreed.exists() else []
         return [ln for ln in difflib.ndiff(old, _lines(self._shown)) if ln[0] in "+-" and ln[1:].strip()]
 
+    def moves(self) -> bool:
+        return False
+
+    def leave(self, to: Path) -> list[str]:
+        return []
+
     def apply(self) -> Path:
         if self._shown:
             (self.project.path / AGREED).write_text(self._shown)

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import datetime as dt
 import os
-import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,11 +39,10 @@ class Entry:
 
 @dataclass
 class RemoteEntry:
-    """A project on another machine. The uuid says which it is, the location only where to look."""
+    """A project on another machine. The uuid says which it is, the location only where to look; what was last seen of it is in
+    `state/seen.json`."""
     uuid: str
     location: str  # ssh://[user@]server[:port]/path
-    name: str = ""  # as last seen, for when the machine is not reached
-    seen: str = ""
 
 
 @dataclass
@@ -78,13 +76,11 @@ class Index:
             if e.registered:
                 out += f"registered = {q(e.registered)}\n"
         for r in self.remote:
-            out += f"\n[[remote]]\nuuid = {q(r.uuid)}\nlocation = {q(r.location)}\nname = {q(r.name)}\nseen = {q(r.seen)}\n"
+            out += f"\n[[remote]]\nuuid = {q(r.uuid)}\nlocation = {q(r.location)}\n"
         path = file()
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix="index.", suffix=".tmp")  # `cl9 list` writes too, also twice at once
-        with os.fdopen(fd, "w") as f:
-            f.write(out.lstrip("\n"))
-        os.chmod(tmp, path.stat().st_mode & 0o777 if path.exists() else 0o644)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(out.lstrip("\n"))
         os.replace(tmp, path)
 
 
@@ -103,7 +99,7 @@ def load() -> Index:
     # before standard 5 (ADR 0026) there were numbers, and removed projects stayed; those are not projects
     old = "next_id" in data or any("id" in p or "removed" in p for p in rows)
     entries = [Entry(p["uuid"], p["path"], _ts(p.get("registered", ""))) for p in rows if not p.get("removed")]
-    remote = [RemoteEntry(r["uuid"], r["location"], r.get("name", ""), _ts(r.get("seen", ""))) for r in data.get("remote", [])]
+    remote = [RemoteEntry(r["uuid"], r["location"]) for r in data.get("remote", [])]
     return Index(entries, old, {int(p["id"]): p["uuid"] for p in rows if "id" in p}, remote)
 
 
