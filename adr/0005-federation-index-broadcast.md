@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-24
 **Status**: Accepted; partly built (index, broadcast, start), 2026-12-24
-**Changed by** (not built yet): 0026 (no numeric `id` and no tombstones; projects are selected by name or uuid), 0025 (an entry can name a node)
+**Changed by** (not built yet): 0026 (no numeric `id` and no tombstones; projects are selected by name or uuid), 0025 (`list` and `broadcast` also reach projects on other machines)
 **Design**: docs/design.md §10
 
 ## Context
