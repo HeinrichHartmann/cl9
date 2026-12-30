@@ -57,7 +57,7 @@ directly in the standard-1 layout (it is not created by `cl9 init`) and left unr
 ### Requirement: Playground and old-project fixtures
 The harness SHALL offer a realistic "playground" project (several wiki pages, at least one with an
 invalid header, loose files, and seeded beads issues, through the fake bd by default) and an "old"
-project on an older v2 standard (a standard-1 manifest without uuid and id, the legacy fenced cl9
+project on an older v2 standard (a standard-1 manifest without uuid, the legacy fenced cl9
 section in `AGENTS.md`).
 
 #### Scenario: Playground is realistic

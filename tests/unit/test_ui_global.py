@@ -34,16 +34,13 @@ def fleet(tmp_path: Path, monkeypatch):
         (root / "wiki").mkdir()
         (root / "wiki" / "index.md").write_text(f"# {name} home\n")
         idx.register(f"u-{name}", root)
-    (tmp_path / "gone").mkdir()
-    idx.register("u-gone", tmp_path / "gone")
-    idx.projects[-1].removed = "2026-12-24"
     idx.save()
     return tmp_path, calls
 
 
 def test_index_projects_reads_index_only(fleet):
     ps = live.index_projects()
-    assert [(i, p.spec.name, p.spec.tasks_provider) for i, p in ps] == [(1, "alpha", "beads"), (2, "beta", "none")]
+    assert [(i, p.spec.name, p.spec.tasks_provider) for i, p in ps] == [("u-alpha", "alpha", "beads"), ("u-beta", "beta", "none")]
 
 
 def test_hub_is_lazy_and_counts_only_loaded(fleet):
@@ -51,10 +48,10 @@ def test_hub_is_lazy_and_counts_only_loaded(fleet):
     hub = live.Hub(live.index_projects)
     assert hub.loaded() == [] and not calls.exists()
     assert [p["open"] for p in hub.listing()] == [None, None]
-    assert hub.get("1").tasks()["state"] == "ok"
-    assert hub.loaded() == ["1"]
+    assert hub.get("u-alpha").tasks()["state"] == "ok"
+    assert hub.loaded() == ["u-alpha"]
     assert [p["open"] for p in hub.listing()] == [1, None]
-    assert "no task provider" in hub.get("2").tasks()["hint"]
+    assert "no task provider" in hub.get("u-beta").tasks()["hint"]
     assert all(" " in ln for ln in calls.read_text().splitlines())  # bd ran only for alpha
     hub.stop()
 
@@ -75,7 +72,8 @@ def test_listing_follows_the_index_and_the_master(fleet):
     idx.register("u-gamma", root)
     idx.save()
     new = hub.listing()[-1]
-    assert new["name"] == "gamma" and hub.get(str(new["id"])).wiki == []
+    assert (new["uuid"], new["short"]) == ("u-gamma", "u-ga")
+    assert new["name"] == "gamma" and hub.get(new["uuid"]).wiki == []
     hub.stop()
 
 
@@ -83,32 +81,32 @@ def test_one_manifest_of_the_wrong_shape_leaves_the_others_alone(fleet):
     tmp_path, _ = fleet
     (tmp_path / "beta" / ".cl9" / "project.toml").write_text('master = "x"\n')
     hub = live.Hub(live.index_projects)
-    assert [p["name"] for p in hub.listing()] == ["alpha", "beta"] and hub.get("1").wiki
+    assert [p["name"] for p in hub.listing()] == ["alpha", "beta"] and hub.get("u-alpha").wiki
     hub.stop()
 
 
 def test_opened_project_follows_its_index_entry(fleet):
     tmp_path, _ = fleet
     hub = live.Hub(live.index_projects)
-    old = hub.get("2")
-    assert hub.get("2") is old and "no task provider" in old.tasks()["hint"]
+    old = hub.get("u-beta")
+    assert hub.get("u-beta") is old and "no task provider" in old.tasks()["hint"]
     q = old.subscribe()
     manifest = tmp_path / "beta" / ".cl9" / "project.toml"
     manifest.write_text(manifest.read_text().replace('"none"', '"beads"'))
-    assert hub.get("2").tasks()["state"] == "ok"
+    assert hub.get("u-beta").tasks()["state"] == "ok"
     assert old.stopped.is_set() and q.get_nowait() is None  # its browsers reconnect
     (tmp_path / "beta").rename(tmp_path / "moved")
     idx = index.load()
     idx.projects[1].path = str(tmp_path / "moved")
     idx.save()
-    assert hub.get("2").project.path == tmp_path / "moved" and hub.get("2").wiki
-    moved = hub.get("2")
-    idx.projects[1].removed = "2026-12-25"
+    assert hub.get("u-beta").project.path == tmp_path / "moved" and hub.get("u-beta").wiki
+    moved = hub.get("u-beta")
+    del idx.projects[1]
     idx.save()
     hub.listing()
     assert moved.stopped.is_set()  # also without a request for that project
     with pytest.raises(KeyError):
-        hub.get("2")
+        hub.get("u-beta")
     assert hub.loaded() == []
 
 
@@ -120,8 +118,8 @@ def test_global_server_routes(fleet):
     try:
         assert get("/api/project")["mode"] == "global"
         assert [p["name"] for p in get("/api/projects")] == ["alpha", "beta"]
-        assert get("/api/p/2/wiki")[0]["title"] == "beta home"
-        assert "no task provider" in get("/api/p/2/tasks")["hint"]
+        assert get("/api/p/u-beta/wiki")[0]["title"] == "beta home"
+        assert "no task provider" in get("/api/p/u-beta/tasks")["hint"]
         with pytest.raises(urllib.error.HTTPError):
             get("/api/p/99/wiki")
         with pytest.raises(urllib.error.HTTPError):
@@ -146,7 +144,7 @@ def test_files_only_from_the_wiki_and_the_deck_folder(fleet):
     (root / "slides" / "linked").symlink_to(tmp_path / "outside")
     srv = ui.serve_global("127.0.0.1", 0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{srv.server_address[1]}/p/1/files/slides/2026-12-25-d/"
+    base = f"http://127.0.0.1:{srv.server_address[1]}/p/u-alpha/files/slides/2026-12-25-d/"
     try:
         r = urllib.request.urlopen(base + "ok.png", timeout=5)
         assert r.read() == b"ok" and "default-src 'self'" in r.headers["content-security-policy"]

@@ -38,16 +38,17 @@ def _home(path: str) -> str:
     return "~" + path[len(home):] if path.startswith(home + "/") else path
 
 
-def everything(removed: bool, as_json: bool) -> None:
-    out = []
-    for e, m in projects.registered(removed):
+def everything(as_json: bool) -> None:
+    out, reg = [], projects.registered()
+    for e, m in reg:
         agent = Project(Path(e.path), m).agent if m else None
         rec = agent.status() if agent else None
         outdated = bool(rec and agent and agent.outdated())
-        out.append({"id": e.id, "project": m.name if m else "-" if e.removed else "(manifest missing)",
-                    "agent": "removed" if e.removed else (rec.state if as_json or not outdated else f"{rec.state}, outdated") if rec else None,
+        out.append({"project": m.name if m else "(manifest missing)",
+                    "uuid": e.uuid if as_json else projects.short(e.uuid, reg),
+                    "agent": (rec.state if as_json or not outdated else f"{rec.state}, outdated") if rec else None,
                     **({"outdated": outdated} if as_json else {}), "path": e.path if as_json else _home(e.path)})
-    show(out, ("id", "project", "agent", "path"), as_json, "no projects yet: `cl9 init`")
+    show(out, ("project", "uuid", "agent", "path"), as_json, "no projects yet: `cl9 init`")
 
 
 def tasks(project: Project, closed: bool, as_json: bool) -> None:

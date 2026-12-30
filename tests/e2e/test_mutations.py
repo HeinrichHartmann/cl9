@@ -138,4 +138,4 @@ def test_looking_at_the_daemon_changes_nothing(sandbox):
         (sandbox.cl9_home / "state").mkdir(exist_ok=True)
         (sandbox.cl9_home / "state/daemon.lock").write_text("")
         (sandbox.cl9_home / "state/cron.json").write_text(json.dumps({"handled": {}, "waiting": [], "results": {"morning": {
-            "1": {"result": "sending", "time": "2027-01-04T06:30:00Z", "msg": "morning-20270104-0630", "detail": ""}}}}))
+            "0c5f7a1e-0000-4000-8000-000000000000": {"result": "sending", "time": "2027-01-04T06:30:00Z", "msg": "morning-20270104-0630", "detail": ""}}}}))

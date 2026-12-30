@@ -17,7 +17,7 @@ Each adapter SHALL be a `Screen` (ADR 0016): `run(command)` starts a command lin
 
 ### Requirement: tmux adapter
 The tmux adapter SHALL use the server named by `$CL9_TMUX` (`tmux -L`), or the default server when
-unset: start = `new-session -d -s cl9-<id> -c <root> -- <argv>`; send targets the pane id
+unset: start = `new-session -d -s <name>-<uuid4> -c <root> -- <argv>`; send targets the pane id
 from `master.pid`, through a paste buffer named after the sending process. A pane's `TMUX_PANE` wins
 over an inherited `HC_TERMINAL_ID` in the hook, so a tmux server started from a Herdr terminal needs no cleanup.
 
@@ -31,17 +31,27 @@ over an inherited `HC_TERMINAL_ID` in the hook, so a tmux server started from a 
 
 #### Scenario: tmux start
 - **WHEN** `CL9_TMUX` names a private server and `cl9 agent start` runs in an active tmux project
-- **THEN** session `cl9-<id>` exists there running the fake Claude in the project root
+- **THEN** session `<name>-<uuid4>` exists there running the fake Claude in the project root
+
+### Requirement: Terminal names
+A terminal SHALL be named `<name>-<first 4 characters of the uuid>`: the project's name in lower case, characters other than
+`a-z`, `0-9`, `-` and `_` as `-`, shortened so that the whole has at most 32 characters. Before a launch cl9 SHALL look for a
+terminal that is open for the project (tmux: started in its folder; Herdr: labelled with its uuid) under such a name, one with
+an earlier name of the project or `cl9-<number>`, and then not launch. A running agent is found by `master.pid`, not by name.
+
+#### Scenario: A terminal with an old name is open
+- **WHEN** a terminal `cl9-7` is open for the project, no agent is recorded, and `cl9 agent start` runs
+- **THEN** it fails, naming that terminal
 
 ### Requirement: herdr adapter
 The herdr adapter SHALL use `$CL9_HC` (default `hc`): start = `hc run --bg --no-parent
---outlive-parent --keep --name cl9-<id> --cwd <root> --label cl9.project=<uuid> --label
+--outlive-parent --keep --name <name>-<uuid4> --cwd <root> --label cl9.project=<uuid> --label
 herdr.space=<space> --label herdr.tab=<space>-master -- <argv>` (labels for display; `<space>` is
 `[screen] space` if set, else a slug of the project name); send targets the terminal id from `master.pid`.
 
 #### Scenario: herdr command line
-- **WHEN** the herdr adapter starts project 7 with uuid U
-- **THEN** it runs exactly `hc run --bg --no-parent --outlive-parent --keep --name cl9-7 --cwd <root> --label cl9.project=U --label herdr.space=<space> --label herdr.tab=<space>-master -- <launch argv>`
+- **WHEN** the herdr adapter starts project `Math` with uuid U, which begins `b0a1`
+- **THEN** it runs exactly `hc run --bg --no-parent --outlive-parent --keep --name math-b0a1 --cwd <root> --label cl9.project=U --label herdr.space=<space> --label herdr.tab=<space>-master -- <launch argv>`
 
 #### Scenario: herdr space label
 - **WHEN** the project has `[screen] space = "work"`, or none and the name "HeinrichHartmann.com"

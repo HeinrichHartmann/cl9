@@ -16,31 +16,46 @@ if TYPE_CHECKING:
     from .project import Project
 
 Registered = list[tuple[index.Entry, Manifest | None]]
+SHORT = 4  # characters of a uuid that are shown, and the fewest that select
 
 
-def registered(removed: bool = False) -> Registered:
-    """Live entries only: tombstoned ones are not projects (`removed`: list them all the same, without a manifest)."""
+def registered() -> Registered:
+    """All projects in the index, by name (the order in the index means nothing)."""
     out: Registered = []
-    for e in sorted(index.load().projects, key=lambda e: e.id):
-        if e.removed:
-            if removed:
-                out.append((e, None))
-            continue
+    for e in index.load().projects:
         try:
             out.append((e, Manifest.load(Path(e.path))))
         except ManifestError:
             out.append((e, None))
-    return out
+    return sorted(out, key=lambda r: (r[1].name.casefold() if r[1] else "", r[0].uuid))
 
 
-def named(which: str) -> index.Entry:
-    """The indexed project with this id or name; LookupError says why there is none."""
-    found = [e for e, m in registered() if (str(e.id) == which if which.isdecimal() else m is not None and m.name == which)]
-    if len(found) > 1:
-        raise LookupError(f"several projects are named {which!r}: use an id, {' or '.join(str(e.id) for e in found)}")
-    if not found:
-        raise LookupError(f"no project {which!r} in the index (`cl9 list`)")
-    return found[0]
+def resolve(which: str, reg: Registered) -> index.Entry:
+    """The one project that `which` means (ADR 0026 §1): a whole uuid, else a name or the beginning of a uuid, at least
+    SHORT characters; upper and lower case do not matter. LookupError says why there is none: it never picks one."""
+    want = which.casefold()
+    if not want.strip():  # else it would fit a project without a name
+        raise LookupError("an empty text says no project: give its name or the beginning of its uuid (`cl9 list`)")
+    if whole := [e for e, _ in reg if e.uuid.casefold() == want]:
+        return whole[0]
+    found = [(e, m) for e, m in reg if (m is not None and m.name.casefold() == want)
+             or (len(want) >= SHORT and e.uuid.casefold().startswith(want))]
+    if len(found) == 1:
+        return found[0][0]
+    if found:
+        fits = "".join(f"\n  {short(e.uuid, reg)}  {m.name if m else '(manifest missing)'}  {e.path}" for e, m in found)
+        raise LookupError(f"{which!r} fits several projects, say which by its uuid:{fits}")
+    hint = f"; of a uuid at least {SHORT} characters" if 0 < len(want) < SHORT else ""
+    raise LookupError(f"no project {which!r}: give its name or the beginning of its uuid (`cl9 list`){hint}")
+
+
+def short(uuid: str, reg: Registered) -> str:
+    """The beginning of a uuid as lists show it: SHORT characters, more where those do not say which project is meant."""
+    others = [(e.uuid.casefold(), m.name.casefold() if m else "") for e, m in reg if e.uuid != uuid]
+    n = SHORT
+    while n < len(uuid) and any(u.startswith(uuid[:n].casefold()) or name == uuid[:n].casefold() for u, name in others):
+        n += 1
+    return uuid[:n]
 
 
 def identity_state(project: Project, idx: index.Index) -> tuple[str, index.Entry | None]:
@@ -59,15 +74,14 @@ def identity_state(project: Project, idx: index.Index) -> tuple[str, index.Entry
 
 
 def parent_entry(m: Manifest, reg: Registered) -> tuple[index.Entry | None, int]:
-    """The parent's entry and how many candidates matched: parent_uuid decides, else the name
-    (lowest id wins when ambiguous)."""
+    """The parent's entry and how many candidates matched: parent_uuid decides, else the name, if only one project has it."""
     if m.parent_uuid:
         e = next((e for e, _ in reg if e.uuid == m.parent_uuid), None)
         return e, int(e is not None)
     if not m.parent:
         return None, 0
     cands = [e for e, pm in reg if pm and pm.name == m.parent and e.uuid != m.uuid]
-    return (cands[0] if cands else None), len(cands)
+    return (cands[0] if len(cands) == 1 else None), len(cands)
 
 
 def children_of(m: Manifest) -> list[Manifest]:
@@ -81,9 +95,11 @@ def children_of(m: Manifest) -> list[Manifest]:
 def diff(project: Project) -> list[Difference]:
     if project.isolation.inside():
         return []  # the index is the operator's
-    m = project.spec
-    state, entry = identity_state(project, index.load())
+    m, idx = project.spec, index.load()
+    state, entry = identity_state(project, idx)
     out = []
+    if idx.old:
+        out.append(Difference("warn", "the index still has numbers: `cl9 global doctor --fix`"))
     if state == "unregistered":
         out.append(Difference("warn", "not registered in the index"))
     elif entry is None:
@@ -92,19 +108,17 @@ def diff(project: Project) -> list[Difference]:
         out.append(Difference("warn", f"moved: registered at {entry.path}"))
     elif state == "copy":
         out.append(Difference("warn", f"duplicate identity: same uuid as the project at {entry.path}: give the copy a new identity "
-                                      "by hand (clear uuid and id in the manifest)"))
-    elif m.id != entry.id:
-        out.append(Difference("warn", f"manifest id {m.id} differs from index id {entry.id}"))
+                                      "by hand (clear uuid in the manifest)"))
     reg = registered()
-    same = [e.id for e, pm in reg if pm and pm.name == m.name and e.uuid != m.uuid]
+    same = [short(e.uuid, reg) for e, pm in reg if pm and pm.name == m.name and e.uuid != m.uuid]
     if same:
-        out.append(Difference("warn", f"name {m.name!r} is also used by project id {', '.join(map(str, same))}: rename one in its manifest"))
+        out.append(Difference("warn", f"name {m.name!r} is also used by project {', '.join(same)}: rename one in its manifest"))
     if m.parent or m.parent_uuid:
         pe, n = parent_entry(m, reg)
         if m.parent_uuid and pe is None:
             out.append(Difference("warn", "parent_uuid is not in the index"))
-        elif n > 1 and pe is not None:
-            out.append(Difference("warn", f"parent name {m.parent!r} is ambiguous ({n} projects); using id {pe.id}: set parent_uuid in the manifest"))
+        elif n > 1:
+            out.append(Difference("warn", f"parent name {m.parent!r} is ambiguous ({n} projects): set parent_uuid in the manifest"))
         elif not m.parent_uuid and n == 1:
             out.append(Difference("warn", f"parent_uuid of {m.parent!r} not recorded"))
         elif pe is None:
@@ -113,8 +127,8 @@ def diff(project: Project) -> list[Difference]:
 
 
 def fix(project: Project) -> None:
-    """Register the project, or record its new place; mirror the id into the manifest and record `parent_uuid`. A copy is
-    only reported."""
+    """Register the project, or record its new place; give it a uuid and record `parent_uuid`. A copy is only reported. An
+    index that still has numbers is left as it is."""
     if project.isolation.inside():
         return
     m, idx = project.spec, index.load()
@@ -122,15 +136,18 @@ def fix(project: Project) -> None:
     if state == "copy":
         return
     before = replace(m)
-    m.uuid, m.id = m.uuid or str(uuid.uuid4()), entry.id if entry else idx.next_id
+    m.uuid = m.uuid or str(uuid.uuid4())
     pe, n = parent_entry(m, registered())
     if n == 1 and pe is not None:
         m.parent_uuid = pe.uuid
     if m != before or not (project.path / MANIFEST).exists():
-        print(f"  write {MANIFEST}: id {m.id}")
+        print(f"  write {MANIFEST}")
         project.save()  # manifest first: a failure leaves no dangling index entry
     if entry is None or state == "moved":
-        print(f"  register {project.path} as id {m.id}")
+        if idx.old:
+            print("  not registered: the index still has numbers, `cl9 global doctor --fix` first")
+            return
+        print(f"  register {project.path}")
         if entry:
             entry.path = str(project.path)
         else:

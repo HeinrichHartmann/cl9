@@ -151,7 +151,7 @@ def sse(event: dict) -> str:
     return f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
 
 
-Projects = list[tuple[int | str, Project]]  # with their ids
+Projects = list[tuple[str, Project]]  # with the key in their addresses: the uuid
 
 
 class Hub:
@@ -176,7 +176,7 @@ class Hub:
 
     def _sync(self, current: Projects) -> dict[str, Project]:
         """Close opened projects whose index entry is gone, or that now read their tasks elsewhere."""
-        want = {str(pid): p for pid, p in current}
+        want = dict(current)
         source = lambda p: p and (p.path, p.spec.tasks_provider, p.spec.tasks_project)
         for pid, lv in list(self._live.items()):
             if source(want.get(pid)) != source(lv.project):
@@ -190,9 +190,10 @@ class Hub:
         out, current = [], self._load()
         with self._lock:
             self._sync(current)
+        reg = projects.registered()
         for pid, p in current:
-            lv = self._live.get(str(pid))
-            out.append({"id": pid, "name": p.spec.name, "path": str(p.path), "tasks_provider": p.spec.tasks_provider,
+            lv = self._live.get(pid)
+            out.append({"uuid": pid, "short": projects.short(pid, reg), "name": p.spec.name, "path": str(p.path), "tasks_provider": p.spec.tasks_provider,
                         "tasks_project": p.spec.tasks_project, "open": lv.open_count() if lv else None, "master": master_state(p.path)})
         return out
 
@@ -218,5 +219,5 @@ def index_projects() -> Projects:
         path = Path(e.path)
         if path.is_dir():
             m = m or Manifest(name="", type="", tasks_provider="none")
-            out.append((e.id, Project(path, replace(m, name=m.name or path.name))))
-    return out
+            out.append((e.uuid, Project(path, replace(m, name=m.name or path.name))))
+    return sorted(out, key=lambda p: (p[1].spec.name.casefold(), p[0]))

@@ -62,14 +62,15 @@ def running() -> bool:
         return False
 
 
-def selected(to: str) -> tuple[list[int], list[int], list[int]]:
-    """The projects a `to` means now, and what does not hold up the others: the ids in it that no project has, and, for a
+def selected(to: str) -> tuple[list[str], list[str], list[str]]:
+    """The projects a `to` means now, and what does not hold up the others: the uuids in it that no project has, and, for a
     label, the projects whose manifest cannot be read."""
-    ids, label = parse_to(to)
-    found = [t.id for t in select([], label)]
-    if ids:
-        return [i for i in found if i in ids], sorted(set(ids) - set(found)), []
-    return found, [], [t.id for t in select([], None) if t.manifest is None] if label else []
+    uuids, label = parse_to(to)
+    found = [t.uuid for t in select([], label)]
+    if uuids:
+        by_lower = {u.casefold(): u for u in found}
+        return [u for u in found if u.casefold() in uuids], sorted(set(uuids) - set(by_lower)), []
+    return found, [], [t.uuid for t in select([], None) if t.manifest is None] if label else []
 
 
 # ---- a round ------------------------------------------------------------------------------------
@@ -119,7 +120,7 @@ class Scheduler:
         schedule.save_state(state)  # a time is noted as handled before anything is sent for it
         report(news, now)
         if current is not None:
-            targets = {t.id: t for t in select([], None)}
+            targets = {t.uuid: t for t in select([], None)}
             for w in schedule.next_up(state, current):
                 if stop.is_set():
                     return
@@ -152,7 +153,7 @@ def _deliver(state: schedule.State, w: schedule.Waiting, text: str, target: Targ
         recorded = True
 
     result, detail = "waiting", ""
-    before = state.results.get(w.entry, {}).get(str(w.project), {}).get("detail", "")
+    before = state.results.get(w.entry, {}).get(w.project, {}).get("detail", "")
     try:
         if target is None or target.manifest is None:
             detail = "manifest missing or unreadable"
@@ -234,6 +235,12 @@ def run() -> None:
     """Schedule and serve until interrupted or SIGTERM. An address that cannot be served holds up nothing else."""
     where = listen.load()
     with locked():
+        try:  # it could not tell what it has sent already (ADR 0026 §3)
+            schedule.load_state()
+        except schedule.StateOld as e:
+            raise click.ClickException(e.message) from None
+        except schedule.ScheduleError:
+            pass  # the rounds say it, and set a broken file aside
         stop = threading.Event()
         scheduler = threading.Thread(target=_schedule, args=(stop, env.daemon_round()), daemon=True)
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
@@ -260,23 +267,26 @@ def overview(now: datetime) -> dict:
     out: dict = {"daemon": running(), "file": str(schedule.file()), "error": None, "last_round": None, "stale": False, "entries": []}
     try:
         current, state = schedule.load(), schedule.load_state()
-        names = {t.id: t.name for t in select([], None)}
+        targets = {t.uuid: t for t in select([], None)}
     except (schedule.ScheduleError, index.IndexCorrupt) as e:
         return {**out, "error": e.message}
     out["last_round"], out["stale"] = state.last_round or None, out["daemon"] and schedule.stale(state, now)
     for name, entry in current.entries.items():
         ids, unknown, unreadable = selected(entry.to)
-        notes = [f"unknown project id: {', '.join(map(str, unknown))}" if unknown else "", "" if ids or unknown else "no project matches",
-                 f"manifest missing or unreadable: project {', '.join(map(str, unreadable))}" if unreadable else ""]
+        notes = [f"unknown project: {', '.join(unknown)}" if unknown else "", "" if ids or unknown else "no project matches",
+                 f"manifest missing or unreadable: project {', '.join(unreadable)}" if unreadable else ""]
         note = "; ".join(filter(None, notes)) or None
         results = state.results.get(name, {})
         projects = []
-        for pid in sorted({*ids, *map(int, results)}):
-            r = results.get(str(pid), {})
+        known = lambda u: (targets[u].name.casefold() if u in targets else "", u)
+        for pid in sorted({*ids, *results}, key=known):
+            r = results.get(pid, {})
             result = r.get("result")
             if result == "sending":  # without a daemon nobody will ever say how it went
                 result = "waiting" if out["daemon"] else "uncertain"
-            projects.append({"id": pid, "name": names.get(pid, "?"), "selected": pid in ids, "result": result,
+            there = targets.get(pid)
+            projects.append({"uuid": pid, "short": there.short if there else pid[:4], "name": there.name if there else "?",
+                             "selected": pid in ids, "result": result,
                              "time": r.get("time"), "msg": r.get("msg"), "detail": r.get("detail") or None})
         due = schedule.upcoming(entry.cron, now)
         out["entries"].append({"name": name, "cron": entry.cron, "to": entry.to, "next": due.isoformat() if due else None,

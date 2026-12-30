@@ -1,7 +1,7 @@
 # ADR 0026: A project has a uuid and a name, and no number
 
 **Date**: 2026-12-30
-**Status**: Accepted; not built. Comes before the cluster (0025)
+**Status**: Accepted; built
 **Changes**: 0005 (§1: no `id`, no `next_id`, no tombstones; §4 and §6: how projects are selected), 0015 (no `id` in the state), 0018 (`to` in the schedule)
 
 ## Context

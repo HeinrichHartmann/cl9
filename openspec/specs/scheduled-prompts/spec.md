@@ -20,8 +20,9 @@ project, and SHALL follow changes within a minute without a restart. A missing f
 - **THEN** nothing new becomes due, the UI keeps running, and `cl9 cron list` fails with the reason
 
 ### Requirement: An entry selects projects when it is due
-`to` SHALL be `key=value` (the labels `broadcast -l` uses), a list of project ids, or `all`. It SHALL be resolved
-each time the entry is due.
+`to` SHALL be `key=value` (the labels `broadcast -l` uses), whole uuids separated by commas, or `all`; a name or a number
+is a mistake of that entry, and the others still run. It SHALL be resolved each time the entry is due. cl9d's records name
+projects by uuid; cl9d SHALL refuse to start, and to run a round, on records with numbers (`global-doctor`).
 
 #### Scenario: Label
 - **WHEN** an entry has `to = "routine=daily"` and two of three projects have that label
@@ -35,9 +36,13 @@ each time the entry is due.
 - **WHEN** no project matches
 - **THEN** nothing is sent and `cl9 cron list` says so
 
-#### Scenario: Unknown id
-- **WHEN** an entry has `to = "1,4"` and there is no project 4
-- **THEN** project 1 gets the prompt, and `cl9 cron list` names the unknown id
+#### Scenario: Unknown uuid
+- **WHEN** an entry's `to` has the uuid of a project and one that no project has
+- **THEN** the project gets the prompt, and `cl9 cron list` names the unknown one
+
+#### Scenario: A name or a number
+- **WHEN** an entry has `to = "math"` or `to = "1,4"`
+- **THEN** it does not run, `cl9 cron list` says why, and the other entries run
 
 ### Requirement: Due once
 Each time of an entry SHALL be handled once, also across restarts. An entry that is new, or whose `cron` changed,

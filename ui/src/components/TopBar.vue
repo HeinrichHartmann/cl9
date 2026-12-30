@@ -23,8 +23,8 @@ const pick = (id) => { open.value = false; location.hash = '#/p/' + encodeURICom
   </header>
   <div v-if="open" class="picker-bg" @click="open = false">
     <div class="picker" @click.stop>
-      <a v-for="p in store.projects" :key="p.id" class="pick" :class="{ on: String(p.id) === route.pid }" @click="pick(p.id)">
-        <span class="pid">{{ p.id }}</span><span class="pname">{{ p.name }}</span>
+      <a v-for="p in store.projects" :key="p.uuid" class="pick" :class="{ on: p.uuid === route.pid }" @click="pick(p.uuid)">
+        <span class="pid">{{ p.short }}</span><span class="pname">{{ p.name }}</span>
         <span v-if="p.master" class="ms" :class="'ms-' + p.master">{{ p.master }}</span>
         <span v-if="p.tasks_provider === 'none'" class="pn">no tasks</span>
         <span v-else-if="p.open !== null" class="pn">{{ p.open }} open</span>

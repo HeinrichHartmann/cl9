@@ -27,8 +27,8 @@ onUnmounted(() => clearInterval(timer))
         <template v-else>
           <div class="meta"><code>{{ e.cron }}</code><span>to {{ e.to }}</span><span class="ago">next {{ when(e.next) }}</span></div>
           <div v-if="e.note" class="warn">{{ e.note }}</div>
-          <div v-for="p in e.projects" :key="p.id" class="meta run">
-            <span class="id">{{ p.id }}</span><span>{{ p.name }}</span><span v-if="!p.selected">(no longer selected)</span>
+          <div v-for="p in e.projects" :key="p.uuid" class="meta run">
+            <span class="id">{{ p.short }}</span><span>{{ p.name }}</span><span v-if="!p.selected">(no longer selected)</span>
             <span v-if="p.result" class="st">{{ p.result }}</span><span v-if="p.detail">{{ p.detail }}</span>
             <span class="ago" :title="p.msg">{{ when(p.time) }}</span>
           </div>

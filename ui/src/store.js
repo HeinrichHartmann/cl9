@@ -9,14 +9,14 @@ const raw = async (p) => {
   if (!r.ok) throw new Error(j.error || r.status)
   return j
 }
-// Project-scoped API: /api/p/<id>/... in global mode, /api/... for `cl9 ui` in one project.
+// Project-scoped API: /api/p/<uuid>/... in global mode, /api/... for `cl9 ui` in one project.
 const prefix = () => (mode.value === 'global' ? 'p/' + encodeURIComponent(route.value.pid) + '/' : '')
 export const api = (p) => raw(prefix() + p)
 
 export const mode = ref('')   // single | global
 export const store = reactive({
   project: '',
-  projects: [],           // global mode: [{ id, name, open, tasks_provider, master }]
+  projects: [],           // global mode: [{ uuid, short, name, open, tasks_provider, master }]
   tasks: null,            // { state, hint, issues }
   wiki: null,             // [{ slug, rel, title, markdown, backlinks, ... }]
   slides: null,           // [{ deck, title, date }]
@@ -127,7 +127,7 @@ function switchProject(pid) {
   pending = {}
   Object.assign(store, { tasks: null, wiki: null, slides: null, decks: {}, comments: {} })
   ui.q.tasks = ''; ui.q.wiki = ''
-  const p = store.projects.find((x) => String(x.id) === pid)
+  const p = store.projects.find((x) => x.uuid === pid)
   store.project = p ? p.name : pid
   document.title = 'cl9 · ' + store.project
   localStorage.setItem('cl9.project', pid)
@@ -145,7 +145,7 @@ export async function connect() {
     subscribe()
   } else {
     store.projects = await raw('projects')
-    const ids = store.projects.map((x) => String(x.id))
+    const ids = store.projects.map((x) => x.uuid)
     let pid = route.value.pid
     if (!ids.includes(pid)) pid = ids.includes(localStorage.getItem('cl9.project')) ? localStorage.getItem('cl9.project') : ids[0] || ''
     switchProject(pid)

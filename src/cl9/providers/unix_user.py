@@ -198,7 +198,10 @@ class UnixUser(Isolation):
             return "it is a folder in another git repository"
         if (path / ".git/worktrees").is_dir() and any((path / ".git/worktrees").iterdir()):
             return "it has git worktrees, which would lose their place: `git worktree list`, then `git worktree remove`"
-        if inner := [e.path for e in index.load().projects if not e.removed and path in Path(e.path).parents]:
+        idx = index.load()
+        if idx.old:  # moving it means writing the index
+            return "the index still has numbers: run `cl9 global doctor --fix` first"
+        if inner := [e.path for e in idx.projects if path in Path(e.path).parents]:
             return f"other projects are inside: {', '.join(inner)}"
         try:
             if any(self._place.iterdir()):

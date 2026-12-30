@@ -85,7 +85,8 @@ def test_init_keeps_existing_and_refuses_twice(repo):
     assert (repo / ".gitignore").read_text() == "x\n.cl9/\n.claude/settings.local.json\n"
     assert (repo / "wiki/index.md").read_text() == "my index\n"
     assert (repo / ".beads/config.yaml").read_text() == "keep\n" and len(list((repo / ".beads").iterdir())) == 1
-    assert index.load().by_path(repo).id == 1
+    assert index.load().by_path(repo).uuid == Manifest.load(repo).uuid
+    assert "\nid = " not in (repo / ".cl9/project.toml").read_text()
     before = {p: p.read_bytes() for p in repo.rglob("*") if p.is_file() and ".git/" not in str(p)}
     r = CliRunner().invoke(main, ["init", str(repo), "-t", "research"])
     assert r.exit_code != 0 and "doctor --fix" in r.output
@@ -163,7 +164,7 @@ def test_migration_4_again_changes_nothing_but_the_number(tmp_path, monkeypatch)
     State("S").save(tmp_path)
     before = (tmp_path / ".cl9/project.toml").read_text()
     m0004.run(tmp_path)
-    assert (tmp_path / ".cl9/project.toml").read_text() == before and State.load(tmp_path).session == "S"
+    assert (tmp_path / ".cl9/project.toml").read_text() == before.replace("standard = 5", "standard = 4") and State.load(tmp_path).session == "S"
 
 
 def test_migration_4_says_what_it_cannot_convert(tmp_path, monkeypatch):
@@ -279,7 +280,7 @@ def test_unregistered_folder_is_invisible(tmp_path):
     idx.register(Manifest.load(boss).uuid, boss)
     idx.save()
     assert projects.children_of(Manifest.load(boss)) == []
-    assert [e.id for e, _ in projects.registered()] == [1]
+    assert [e.uuid for e, _ in projects.registered()] == [Manifest.load(boss).uuid]
     assert "not registered" in texts(kid, "project")
     fix(kid)
     assert [c.name for c in projects.children_of(Manifest.load(boss))] == ["kid"]
@@ -291,7 +292,7 @@ def test_doctor_moved_copied_symlinked(tmp_path):
     link = tmp_path / "link"
     link.symlink_to(a)
     fix(link)  # via a symlinked path: same project, nothing changes
-    assert [(e.id, e.path) for e in index.load().projects] == [(1, str(a.resolve()))]
+    assert [(e.uuid, e.path) for e in index.load().projects] == [(uuid, str(a.resolve()))]
     copy = tmp_path / "copy"
     shutil.copytree(a, copy)
     assert "duplicate identity" in texts(copy)
@@ -303,7 +304,7 @@ def test_doctor_moved_copied_symlinked(tmp_path):
     assert "moved" in texts(moved)
     fix(moved)
     e = index.load().by_uuid(uuid)
-    assert (e.id, e.path) == (1, str(moved.resolve())) and len(index.load().projects) == 1
+    assert e.path == str(moved.resolve()) and len(index.load().projects) == 1
 
 
 def test_duplicate_and_ambiguous_names_and_renamed_parent(tmp_path):
@@ -313,7 +314,7 @@ def test_duplicate_and_ambiguous_names_and_renamed_parent(tmp_path):
     assert "also used" in texts(p1) and "also used" in texts(p2)
     assert "ambiguous" in texts(kid)
     pe, n = projects.parent_entry(Manifest.load(kid), projects.registered())
-    assert n == 2 and pe.id == 1  # lowest id
+    assert n == 2 and pe is None  # nobody is picked
     solo = make(tmp_path, "solo")
     kid2 = make(tmp_path, "kid2", parent="solo")
     fix(kid2)
@@ -396,11 +397,11 @@ def test_manifest_is_backed_up_before_rewrite(repo):
     init(repo)
     mf = repo / ".cl9/project.toml"
     m = Manifest.load(repo)
-    m.id = 99  # mismatched with the index: the plan rewrites the manifest
+    m.uuid = ""  # the repair rewrites the manifest
     m.save(repo)
     before = mf.read_text()
     Project.load(repo).fix()
-    (bdir,) = [d for d in (repo / ".cl9/local/backups").iterdir() if "id = 99 " in (d / ".cl9/project.toml").read_text()]
+    (bdir,) = [d for d in (repo / ".cl9/local/backups").iterdir() if 'uuid = ""' in (d / ".cl9/project.toml").read_text()]
     assert (bdir / ".cl9/project.toml").read_text() == before
     assert mf.read_text() != before
 
@@ -466,31 +467,25 @@ def test_skill_install_follows_skill_home(tmp_path, monkeypatch):
     assert not (tmp_path / "home/.agents").exists()
 
 
-def test_index_ids_uuid_lookup_and_no_reuse(tmp_path, monkeypatch):
+def test_index_is_a_set_of_uuids(tmp_path, monkeypatch):
     from cl9 import index
     monkeypatch.setenv("CL9_HOME", str(tmp_path / "h"))
     real = tmp_path / "real"
     real.mkdir()
     link = tmp_path / "link"
     link.symlink_to(real)
-    dirs = [real] + [tmp_path / n for n in ("b", "c")]
     idx = index.load()
-    assert idx.projects == [] and idx.next_id == 1
-    for i, d in enumerate(dirs):
+    assert idx.projects == [] and not idx.old
+    for i, d in enumerate([real, tmp_path / "b", tmp_path / "c"]):
         idx.register(f"u{i}", d)
     idx.save()
     idx = index.load()
-    assert [e.id for e in idx.projects] == [1, 2, 3]
-    assert idx.by_uuid("u1").path == str(dirs[1].resolve())
+    assert [e.uuid for e in idx.projects] == ["u0", "u1", "u2"] and not idx.old
+    assert idx.by_uuid("u1").path == str((tmp_path / "b").resolve())
     assert idx.by_path(link).uuid == "u0"  # via a symlinked spelling
     assert idx.by_uuid("nope") is None and idx.by_uuid("") is None
-    # remove entry 2 by editing the file: id 2 stays taken
-    text = (tmp_path / "h/index.toml").read_text()
-    head, _, rest = text.partition("[[project]]\nid = 2")
-    (tmp_path / "h/index.toml").write_text(head + "[[project]]\nid = 3" + rest.split("[[project]]\nid = 3", 1)[1])
-    idx = index.load()
-    assert [e.id for e in idx.projects] == [1, 3]
-    assert idx.register("u9", tmp_path / "d").id == 4
+    text = index.file().read_text()
+    assert "\nid = " not in text and "next_id" not in text and "removed" not in text
 
 
 STANDARD1 = """# cl9 project manifest
@@ -529,11 +524,11 @@ def test_migrations_from_standard_1(tmp_path):
     assert (old / ".cl9/project.toml").read_text() == STANDARD1
     fix(old)
     m = Manifest.load(old)
-    assert (m.standard, m.id, m.parent_uuid) == (4, 2, Manifest.load(boss).uuid) and m.uuid
+    assert (m.standard, m.parent_uuid) == (5, Manifest.load(boss).uuid) and m.uuid
     assert index.load().by_uuid(m.uuid).path == str(old.resolve())
     text = (old / ".cl9/project.toml").read_text()
-    assert text.replace(f'uuid = "{m.uuid}"\nid = 2\n', "").replace(f'\nparent_uuid = "{m.parent_uuid}"', "") \
-        == STANDARD1.replace("standard = 1", "standard = 4").replace(
+    assert text.replace(f'uuid = "{m.uuid}"\n', "").replace(f'\nparent_uuid = "{m.parent_uuid}"', "") \
+        == STANDARD1.replace("standard = 1", "standard = 5").replace(
             '[master]\nharness = "claude"\nsession = ""\nresume = []\nsandbox = ""\n', '[agent]\nprovider = "claude"\nargs = []\n') + '\n[storage]\nprovider = "none"\n'
     assert (old / "wiki/x.md").read_text() == "mine\n"
     before = (old / ".cl9/project.toml").read_text(), index.file().read_text()
@@ -559,13 +554,6 @@ def test_providers_none_round_trip(repo, monkeypatch):
     Project(repo, m).tasks.fix()  # bd does not run here either
 
 
-def test_index_save_without_registered_roundtrips(isolated):
-    index.file().parent.mkdir(parents=True, exist_ok=True)
-    index.file().write_text('next_id = 2\n\n[[project]]\nid = 1\nuuid = "u1"\npath = "/x"\n')
-    index.load().save()
-    assert [e.uuid for e in index.load().projects] == ["u1"]
-
-
 def test_corrupt_index_is_a_clean_error(isolated):
     index.file().parent.mkdir(parents=True, exist_ok=True)
     index.file().write_text("registered = \n")
@@ -581,7 +569,7 @@ def test_migration_keeps_existing_uuid_without_duplicate_keys(tmp_path, isolated
     (tmp_path / ".cl9/project.toml").write_text('name = "old"\ntype = "project"\nstandard = 1\nuuid = "keep-me"\nid = 99\n')
     m0002.run(tmp_path)
     data = tomllib.loads((tmp_path / ".cl9/project.toml").read_text())
-    assert data["uuid"] == "keep-me" and data["standard"] == 2 and data["id"] == index.load().by_uuid("keep-me").id
+    assert data["uuid"] == "keep-me" and data["standard"] == 2 and not index.file().exists()  # the repairs register
 
 
 def test_resume_command_uses_cl9_claude(tmp_path, monkeypatch):
@@ -621,7 +609,7 @@ def test_info_json_and_outside_project(repo, tmp_path, monkeypatch):
     monkeypatch.chdir(repo / "sub")
     r = CliRunner().invoke(main, ["info", "--json"])
     d = json.loads(r.output)
-    assert (d["id"], d["name"], d["path"]) == (1, "demo", str(repo.resolve()))
+    assert (d["uuid"], d["name"], d["path"]) == (Manifest.load(repo).uuid, "demo", str(repo.resolve()))
     assert d["labels"] == {"type": "research", "status": "active"}
     monkeypatch.chdir(tmp_path)
     r = CliRunner().invoke(main, ["info"])
@@ -662,7 +650,7 @@ def test_broadcast_passes_arguments_unchanged(tmp_path, monkeypatch):
     calls, attach = [], process.attach
     monkeypatch.setattr(direnv, "attach", lambda argv, cwd, env: calls.append(argv) or attach(argv, cwd, env))
     r = CliRunner().invoke(main, ["broadcast", "--yes", "run", "--", "sh", "-c", "echo hi; echo there >&2"])
-    assert r.exit_code == 0 and "1 a| hi\n1 a| there\n" in r.output
+    assert r.exit_code == 0 and " a| hi\n" in r.output and " a| there\n" in r.output
     assert calls == [["sh", "-c", "echo hi; echo there >&2"]]
 
 
@@ -701,7 +689,7 @@ def test_one_project_failing_is_not_the_end_of_a_broadcast(tmp_path, monkeypatch
 
 def test_broadcast_refuses_what_it_cannot_do_everywhere(tmp_path):
     a = make(tmp_path, "a")
-    for args in (["doctor", str(a)], ["1"], ["info", "--nope"], ["nope"], ["msg", "show"]):
+    for args in (["doctor", str(a)], ["1", "info"], ["info", "--nope"], ["nope"], ["msg", "show"]):
         r = CliRunner().invoke(main, ["broadcast", *args])
         assert r.exit_code == 2 and "projects:" not in r.output, args
     assert "Show this project" in CliRunner().invoke(main, ["broadcast", "info", "--help"]).output
@@ -805,48 +793,42 @@ def test_launch_argv_scenarios(tmp_path, monkeypatch):
     assert editor() == ["direnv", "exec", str(tmp_path), "sh", "-c", "nvim ."]
 
 
-def test_tombstones_in_index(tmp_path):
+def test_an_entry_that_is_removed_is_gone(tmp_path):
     a = make(tmp_path, "a")
-    kid = make(tmp_path, "kid", parent="a")
+    make(tmp_path, "kid", parent="a")
     uuid = Manifest.load(a).uuid
     idx = index.load()
-    idx.by_uuid(uuid).removed = "2026-01-01T00:00:00+00:00"
+    idx.projects = [e for e in idx.projects if e.uuid != uuid]
     idx.save()
-    idx = index.load()
-    assert idx.projects[0].removed and not idx.projects[1].removed and idx.next_id == 3
-    assert "removed" not in (index.file().read_text().split("[[project]]")[2])  # omitted when empty
-    assert idx.by_uuid(uuid) is None and idx.by_path(a) is None
-    assert [e.id for e, _ in projects.registered()] == [2]
-    assert projects.parent_entry(Manifest.load(kid), projects.registered())[0] is None
-    assert projects.identity_state(Project.load(a.resolve()), idx)[0] == "unregistered"
-    fix(a)  # the returning folder gets a new id; entry 1 stays tombstoned
-    idx = index.load()
-    assert idx.by_uuid(uuid).id == 3 and idx.projects[0].removed and idx.next_id == 4
+    assert [m.name for _, m in projects.registered()] == ["kid"]
+    fix(a)  # the returning folder is registered again, under its own uuid
+    assert index.load().by_uuid(uuid).path == str(a.resolve())
 
 
 def test_global_doctor(tmp_path):
     a = make(tmp_path, "a")
     b = make(tmp_path, "b")
-    make(tmp_path / "x", "c")
-    make(tmp_path / "y", "c")  # duplicate name: warning only
+    c = make(tmp_path / "x", "c")
+    d = make(tmp_path / "y", "c")  # duplicate name: warning only
     r = CliRunner().invoke(main, ["global", "doctor"])
     assert r.exit_code == 0 and "warn" in r.output
     shutil.rmtree(a)
     (b / ".cl9/project.toml").unlink()
+    before = index.file().read_text()
     r = CliRunner().invoke(main, ["global", "doctor", "--fix"])
-    assert r.exit_code == 1 and "tombstone" in r.output and "removed" not in index.file().read_text()
+    assert r.exit_code == 1 and "remove" in r.output and index.file().read_text() == before
     assert not (env.home() / "backups").exists()
     r = CliRunner().invoke(main, ["global", "doctor", "--fix", "--yes"])
     assert r.exit_code == 0, r.output
     (backup,) = (env.home() / "backups").iterdir()
-    assert "removed" not in (backup / "index.toml").read_text()
-    assert [e.id for e in index.load().projects if e.removed] == [1, 2]
+    assert (backup / "index.toml").read_text() == before
+    assert {e.path for e in index.load().projects} == {str(c.resolve()), str(d.resolve())}
     r = CliRunner().invoke(main, ["global", "doctor", "--fix", "--yes"])
     assert r.exit_code == 0 and len(list((env.home() / "backups").iterdir())) == 1
-    assert "removed" in CliRunner().invoke(main, ["list", "--all"]).output
-    with pytest.raises(click.ClickException, match="unknown project id: 1"):
-        broadcast.select([1], None)
-    assert [t.id for t in broadcast.select([], None)] == [3, 4]
+    with pytest.raises(click.ClickException, match="no project 'a'"):
+        broadcast.named(("a",))
+
+
 def run_hook(root, event, sid="s1"):
     extra = {"notification_type": "permission_prompt"} if event == "Notification" else {}
     payload = json.dumps({"session_id": sid, "hook_event_name": event, "cwd": str(root), **extra})
@@ -1073,7 +1055,7 @@ def test_status_command_refuses_unsafe_root(tmp_path):
 
 
 def start_manifest(manager):
-    return Manifest(name="p", type="research", uuid="U-1", id=7, screen_manager=manager,
+    return Manifest(name="p", type="research", uuid="abcd-1", screen_manager=manager,
                     agent=AgentSpec())
 
 
@@ -1092,7 +1074,7 @@ def test_tmux_argv(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_TMUX", "sock")
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
     t = tmux.Tmux(p)
-    assert t._run_argv(p.agent.command()) == ["tmux", "-f", "/dev/null", "-L", "sock", "new-session", "-d", "-s", "cl9-7", "-c", str(tmp_path),
+    assert t._run_argv(p.agent.command()) == ["tmux", "-f", "/dev/null", "-L", "sock", "new-session", "-d", "-s", "p-abcd", "-c", str(tmp_path),
                                          "--", "/x/fake", "--resume", "S"]
     assert not hasattr(t, "running")
     pre = ["tmux", "-f", "/dev/null", "-L", "sock"]
@@ -1115,7 +1097,7 @@ def test_herdr_argv(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
     h = herdr.Herdr(p)
     assert h._run_argv(launch()) == ["/x/hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name",
-                                         "cl9-7", "--cwd", str(tmp_path), "--label", "cl9.project=U-1", "--label",
+                                         "p-abcd", "--cwd", str(tmp_path), "--label", "cl9.project=abcd-1", "--label",
                                          "herdr.space=p", "--label", "herdr.tab=p-master", "--",
                                          "/x/fake", "--resume", "S"]
     assert h._run_argv(["/x/fake", "--session-id", "N"])[-3:] == ["/x/fake", "--session-id", "N"]

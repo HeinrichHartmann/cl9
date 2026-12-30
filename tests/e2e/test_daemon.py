@@ -10,6 +10,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tomllib
 import urllib.request
 from datetime import UTC, datetime, timedelta
 
@@ -149,7 +150,7 @@ def test_working_blocked_started_later_and_restart(sandbox, tmux, daemons):
     assert sorted(f.name for f in (a / ".cl9/msgs").glob("*.sent")) == sorted([f"{msg}.sent", f"{second}.sent"])  # once
     assert results(sandbox, "morning") == {"a": "sent", "b": "sent", "c": "sent"}
     log = [json.loads(ln) for ln in (sandbox.cl9_home / "cache/audit.jsonl").read_text().splitlines()]
-    assert [e["event"] for e in log if e["entry"] == "morning" and e["project"] == 2] == ["due", "waiting", "sent"]
+    assert [e["event"] for e in log if e["entry"] == "morning" and e["project"] == tomllib.loads((b / ".cl9/project.toml").read_text())["uuid"]] == ["due", "waiting", "sent"]
 
 
 def test_a_second_daemon_refuses(sandbox, daemons):

@@ -11,7 +11,7 @@ tags: [standard]
 | Path | What | Committed |
 |---|---|---|
 | `AGENTS.md` (+ `CLAUDE.md` link) | the brief: day one for the master agent | yes |
-| `.cl9/project.toml` | manifest: name, type, labels, master session, screen | no |
+| `.cl9/project.toml` | manifest: uuid, name, type, labels, master session, screen | no |
 | `.cl9/AGENTS.md` | generated cl9 context, pointed to from the brief | no |
 | `.beads/` | tasks, see [[tasks-beads]] | yes |
 | `wiki/` | knowledge, see [[wiki]] | yes |

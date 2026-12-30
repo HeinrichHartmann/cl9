@@ -28,7 +28,7 @@ CSP = "default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'; ba
 
 
 def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
-    """Routes: /api/p/<id>/... for any project of the hub; in single mode also /api/... for that one."""
+    """Routes: /api/p/<uuid>/... for any project of the hub; in single mode also /api/... for that one."""
     class H(BaseHTTPRequestHandler):
         timeout = 30  # a client that stops reading or never asks gives its thread back
 
@@ -137,7 +137,8 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
 
 def serve(project: Project, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
     """`cl9 ui`: one project. Its sources are polled (~1 s) once a client opens it."""
-    return _server(Hub(lambda: [("local", project)]), "local", host, port)
+    key = project.spec.uuid or "local"
+    return _server(Hub(lambda: [(key, project)]), key, host, port)
 
 
 def global_hub() -> Hub:

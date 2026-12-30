@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Sequence
 
 from .. import env
 from ..parts import ScreenError
+from .process import Timeout, capture
 from .terminals import TIMEOUT, Terminals
 
 
@@ -18,9 +20,24 @@ class Herdr(Terminals):
 
     def _run_argv(self, command: Sequence[str]) -> list[str]:
         spec, space = self.project.spec, self._space()
-        return [env.hc(), "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", f"cl9-{spec.id}",
+        return [env.hc(), "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", self._name(),
                 "--cwd", str(self.project.path), "--label", f"cl9.project={spec.uuid}",
                 "--label", f"herdr.space={space}", "--label", f"herdr.tab={space}-master", "--", *command]
+
+    def _open(self) -> list[str]:
+        """Live terminals on this machine that carry the project's label."""
+        try:
+            r = capture([env.hc(), "ls", "--json", "--label", f"cl9.project={self.project.spec.uuid}"], timeout=TIMEOUT)
+            if r.returncode != 0:
+                raise ScreenError(f"hc ls failed: {r.stderr.strip()}")
+            found = json.loads(r.stdout)["terminals"]
+            return [t["name"] for t in found if "/" not in t.get("address", "") and self._ours(t.get("name") or "")]
+        except OSError as e:
+            raise ScreenError(f"cannot run hc: {e}") from None
+        except Timeout:
+            raise ScreenError(f"hc did not answer within {TIMEOUT} s") from None
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            raise ScreenError(f"cannot read what hc ls says: {type(e).__name__}: {e}") from None
 
     def run(self, command: Sequence[str]) -> None:
         self._launch("hc run", self._run_argv(command))
