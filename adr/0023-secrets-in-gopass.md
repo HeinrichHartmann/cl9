@@ -1,7 +1,7 @@
 # ADR 0023: Secrets in gopass, asked for by the parts
 
 **Date**: 2026-12-29
-**Status**: Accepted; **the gopass store and section 2 are replaced by ADR 0029** (secrets are files, the disk is trusted). Until that is built, cl9 still works as described here
+**Status**: Accepted; **the gopass store and section 2 are replaced by ADR 0029** (secrets are files, the disk is trusted). That is built; what is said here about gopass is history
 **Changes**: ADR 0022 (Claude comes from the host), 0016 (a new part `Secrets`, a third optional question to every part)
 **Related**: issues #48, #49, #60, #74; ADR 0028 (backup)
 

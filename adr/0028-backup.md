@@ -37,7 +37,7 @@ What depends on the environment to say where it points (`b2:BUCKET`, a bare buck
     cl9 -p planets secrets set BACKUP_RESTIC_PASSWORD         # from your password manager; without it nobody can restore
     cl9 -p planets secrets set BACKUP_AWS_SECRET_ACCESS_KEY
   ```
-- For several projects at once: `cl9 -p A,B,C secrets set …` (ADR 0029). **Projects with the same password can read each other's backups**, if their bucket key reaches them. Who wants them apart gives each its own password.
+- For several projects at once: `cl9 broadcast -p A,B,C secrets set …` (ADR 0029). **Projects with the same password can read each other's backups**, if their bucket key reaches them. Who wants them apart gives each its own password.
 
 ### 3. One repository for each project
 - `<location>/<uuid>`: the uuid, not the name, so renaming or moving a project changes nothing.
