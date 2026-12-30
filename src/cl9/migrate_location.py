@@ -51,17 +51,17 @@ FILES = [("raw", "raw", int, int, "raw")]
 ANSWERS: dict[str, dict] = {
     "facts": {"name": str, "uuid": str, "spec": "text", "problems": [str], "size": int, "entries": int, "tasks": int, "left": [str],
               "links": [str], "special": [str], "needs": [str], "tools": "tools", "schedules": [str], "notes": [("raw", str)],
-              "secrets": bool, "agent": str, "own": bool, "session": str, "moved": bool, "unnoted": [str], "ran": bool, "copy": str,
+              "secrets": bool, "agent": str, "own": bool, "session": str, "moved": bool, "unnoted": [str], "ran": bool,
               "finished": bool, "held": bool},
     "look": {"path": "path", "state": str, "problems": [str], "same_disk": bool},
-    "hold": {"tasks": int}, "listing": {"files": FILES}, "staged": {"files": FILES, "copy": str},
+    "hold": {"tasks": int}, "listing": {"files": FILES, "seen": str, "newest": int}, "staged": {"files": FILES, "copy": str},
     "check": {"tasks": int, "problems": [str], "spec": "text"}, "release": {}, "finish": {}, "register": {"warning": str}, "start": {},
     "give_up": {"target": str},
 }
 STREAMS = ("pack", "unpack")  # their data is the tar stream
 FAILED = "cl9-failed: "  # begins what the other machine says went wrong
 ANSWER_LIMIT = 1024 * 1024
-ENTRY_LIMIT, LISTING_LIMIT = 512, 256 * ANSWER_LIMIT  # bytes of a listing: for each announced file, and at most
+ENTRY_LIMIT, LISTING_LIMIT = 4096, 256 * ANSWER_LIMIT  # bytes of a listing: for each announced file, and at most
 TEXT_LIMIT, SPEC_LIMIT = 4096, 32 * 1024
 WAIT = 600  # seconds a step there may take
 UNTIMED = ("listing", "staged")  # hashing takes as long as the project is large; ssh itself notices a dead connection
@@ -176,12 +176,18 @@ def _said() -> Iterator[None]:
         raise PartError(_lines(str(e.args[0]) if isinstance(e, LookupError) else str(e))) from None
 
 
+def _state_folder() -> Path:
+    folder = env.home() / "state"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 @contextlib.contextmanager
 def _alone(uuid: str) -> Iterator[None]:
     """One run at a time for a project, where it is typed."""
     if not broadcast.UUID.fullmatch(uuid):
         raise PartError("the source has no proper uuid: `cl9 doctor --fix` there")
-    with locked(env.home() / "state" / f"moving-{uuid.lower()}.lock", wait=False) as free:
+    with locked(_state_folder() / f"moving-{uuid.lower()}.lock", wait=False) as free:
         if not free:
             raise PartError("another `cl9 migrate location` of this project is running on this machine")
         yield
@@ -246,7 +252,7 @@ class _Move:
         begun = _notes().get(self.place.uuid)
         if begun and (begun["source"], begun["target"]) != (str(self.place), self.target):
             begun = None
-        if (renamed := _notes().get(self.place.uuid)) and self._renamed(renamed):
+        if (renamed := _notes().get(self.place.uuid) or self._carried_along()) and self._renamed(renamed):
             return self._finish_rename(renamed)
         move = begun["move"] if begun else uuids.uuid4().hex  # kept from the first yes on
         facts = self.source.call("facts", path=self.place.path, uuid=self.place.uuid, target=self.target, move=move)
@@ -345,27 +351,28 @@ class _Move:
 
     def _copy_and_switch(self, facts: dict, look: dict, move: str) -> None:
         # also after the switch at the source, as long as the copy has no name yet: one made meanwhile is compared like the first
-        copy = self._carry(facts, look, move) if look["state"] in ("free", "copying") else facts["copy"]
-        self.source.call("release", path=self.place.path, uuid=self.place.uuid, target=self.target, move=move, copy=copy)
+        copy, seen, newest = self._carry(facts, look, move) if look["state"] in ("free", "copying") else ("", "", 0)
+        self.source.call("release", path=self.place.path, uuid=self.place.uuid, target=self.target, move=move, seen=seen, newest=newest)
         self._switch_target(facts, look["path"], move, copy, facts["ran"])
         self.source.call("finish", path=self.place.path, target=self.target, move=move)
         _note(self.place.uuid, None)
 
-    def _carry(self, facts: dict, look: dict, move: str) -> str:
-        """Copy, and verify: nothing is switched when anything differs. Returns which copy was verified."""
+    def _carry(self, facts: dict, look: dict, move: str) -> tuple[str, str, int]:
+        """Copy, and verify: nothing is switched when anything differs. Returns which copy was verified, and what the source
+        looked like then."""
         path = look["path"]
         limit = min(ANSWER_LIMIT + facts["entries"] * ENTRY_LIMIT, LISTING_LIMIT)
 
-        def compared() -> tuple[list[str], str]:
-            sent = self.source.call("listing", path=self.place.path, target=self.target, move=move, limit=limit)["files"]
+        def compared() -> tuple[list[str], str, dict]:
+            sent = self.source.call("listing", path=self.place.path, target=self.target, move=move, limit=limit)
             there = self.dest.call("staged", path=path, uuid=self.place.uuid, move=move, limit=limit)
-            return tree.differences(sent, there["files"]), there["copy"]
+            return tree.differences(sent["files"], there["files"]), there["copy"], sent
 
-        wrong, copy = compared() if look["state"] == "copying" else ([""], "")
+        wrong, copy, sent = compared() if look["state"] == "copying" else ([""], "", {})
         if wrong:
             click.echo(f"copying to {self.target}")
             self._transfer(path, facts, move)
-            wrong, copy = compared()
+            wrong, copy, sent = compared()
             if wrong:
                 raise PartError("the copy is not what the source has, so nothing is switched: " + "; ".join(map(ssh.clean, wrong[:10])))
         found = self.dest.call("check", path=path, uuid=self.place.uuid, move=move, copy=copy)
@@ -375,7 +382,7 @@ class _Move:
             found["problems"].append("the manifest in the copy is not the one the plan was made from: run the command again")
         if found["problems"]:
             raise PartError("nothing is switched:\n" + "\n".join(f"  {p}" for p in found["problems"]))
-        return copy
+        return copy, sent["seen"], sent["newest"]
 
     def _transfer(self, path: str, facts: dict, move: str) -> None:
         """From one end into the other through a pipe, so that it is stored nowhere in between."""
@@ -429,6 +436,17 @@ class _Move:
         return (record.what, record.target, record.done.get("move"), record.moved) == ("location", self.target, note["move"], False) \
             and "arriving" not in record.done
 
+    def _carried_along(self) -> dict[str, str] | None:
+        """The note of a rename, made again from the record that moved along, when `state/moving.json` is lost."""
+        if self.to or self.place.at or self.place.path != self.path:
+            return None
+        record = Record.load(Path(self.path))
+        old = record.done.get("from", "") if record else ""
+        if record is None or record.what != "location" or not old or old == self.path:
+            return None
+        return {"name": Manifest.load(Path(self.path)).name, "source": old, "target": record.target,
+                "move": record.done.get("move", ""), "ran": "yes" if record.ran else ""}
+
     def _finish_rename(self, note: dict[str, str]) -> bool:
         self._switch_target({"name": note["name"]}, self.path, note["move"], "", bool(note["ran"]))
         _note(self.place.uuid, None)
@@ -463,7 +481,7 @@ def _notes() -> dict[str, dict[str, str]]:
 
 
 def _note(uuid: str, row: dict[str, str] | None) -> None:
-    with locked(env.home() / "state" / "moving.lock"):  # other projects' moves write it too
+    with locked(_state_folder() / "moving.lock"):  # other projects' moves write it too
         _write_note(uuid, row)
 
 

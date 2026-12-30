@@ -20,6 +20,7 @@ from cl9.parts import PartError
 @pytest.fixture
 def here(sandbox, monkeypatch):
     """`cl9` runs in this process, so that the owner can agree."""
+    sandbox.env["FAKE_HC_NONE"] = "1"  # the projects use Herdr, which has no terminal open
     for k, v in sandbox.env.items():
         if k.startswith(("CL9_", "FAKE_", "CLAUDE_")) or k == "DO_NOT_TRACK":
             monkeypatch.setenv(k, str(v))

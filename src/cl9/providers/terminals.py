@@ -46,16 +46,12 @@ class Terminals(Screen):
         uuid = self.project.spec.uuid
         return bool(NUMBERED.fullmatch(name) or uuid and name.endswith(f"-{uuid[:4]}"))
 
-    def _open(self) -> list[str]:
-        """The names of the terminals that are open for this project."""
-        return []
-
     def _still_open(self, name: str, what: str) -> ScreenError:
         return ScreenError(f"a terminal {name} is still open; resume the master session there or close it ({what})")
 
     def _launch(self, what: str, argv: list[str]) -> None:
         """Start the agent, unless a terminal of the project is still open; a taken name gets the plain explanation."""
-        if found := self._open():
+        if found := self.terminals():
             raise self._still_open(found[0], f"{what} not run")
         ok, err = self._call(argv)
         if ok:

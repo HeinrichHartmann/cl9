@@ -233,11 +233,12 @@ It runs where you type it, also with `-p`, and shows a plan before it asks
   lead out of the folder. A `cron.toml` that names the project by uuid does not reach it on another machine.
 - **The target is checked first**: programs the project's parts need, a `bd` that is not older, its isolation, and that nothing is there. Nothing is ever written over.
 - **The copy is verified by checksums** before anything is switched.
+- **Open terminals**: while a terminal of the project is open and cl9 knows of no agent in it (OpenCode, or Claude before its first report), close it first.
 - **Never two agents.** The source is marked before the copy; then it leaves its registry, the target registers the project, and only then the agent starts.
   After a broken connection or a killed process, run the same command again, on the machine where you typed it.
 - **Giving up**: `cl9 migrate location --give-up` in the source (or with `-p PROJECT`) ends a move that has not switched yet, for example when the target is gone.
 - **The source stays** until you delete it, and no agent starts there. On the same disk the folder is just renamed.
-- Extended attributes, ACLs and hard links do not come along: a hard-linked file arrives as two files.
+- Extended attributes, ACLs, hard links and setuid and setgid bits do not come along: a hard-linked file arrives as two files.
 - A project with a Linux user of its own cannot be moved yet.
 - What is in the folder, such as git hooks or `.envrc`, runs as you at the target: move only what you trust.
 

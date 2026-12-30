@@ -78,6 +78,14 @@ Until it is marked moved, `cl9 migrate location --give-up` in the source (or wit
 - **WHEN** a second run begins while one goes on, on the same machine or fetching from a second one
 - **THEN** it is refused, and only a copy that was verified is ever registered
 
+#### Scenario: A step left over from a broken run
+- **WHEN** a step of an earlier run goes on after another run has continued the move
+- **THEN** it removes and changes no record that is not its own, and nothing that is switched
+
+#### Scenario: An agent cl9 does not see
+- **WHEN** a terminal of the project is open and no agent is known
+- **THEN** the move is refused before the yes, and nothing is switched
+
 #### Scenario: Giving up
 - **WHEN** an unfinished move is given up before the source is marked moved
 - **THEN** its record is removed, the agent can start at the source, the unfinished copy is named, and a run still going on stops without switching

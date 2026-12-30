@@ -156,6 +156,9 @@ class NoScreen(Screen):
     def send(self, terminal: str, text: str) -> None:
         raise ScreenError("no screen manager configured")
 
+    def terminals(self) -> list[str]:
+        return []
+
 
 class UnknownAgent(Agent):
     """The manifest asks for an agent this cl9 does not have."""

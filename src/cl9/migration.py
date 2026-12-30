@@ -24,8 +24,7 @@ LOCK = Path(".cl9/migration.lock")  # held while the record is read and then cha
 
 @contextlib.contextmanager
 def locked(path: Path, wait: bool = True) -> Iterator[bool]:
-    """A lock that is gone with the process. Without `wait`: False when somebody else has it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """A lock that is gone with the process. Without `wait`: False when somebody else has it. Its folder has to be there."""
     with path.open("a") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)

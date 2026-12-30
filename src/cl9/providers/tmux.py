@@ -20,7 +20,7 @@ class Tmux(Terminals):
     def _run_argv(self, command: Sequence[str]) -> list[str]:
         return self._argv("new-session", "-d", "-s", self._name(), "-c", str(self.project.path), "--", *command)
 
-    def _open(self) -> list[str]:
+    def terminals(self) -> list[str]:
         """Sessions that were started in this folder. Without a server there is none."""
         try:
             r = capture(self._argv("-u", "list-sessions", "-F", "#{session_name} #{session_path}"), timeout=TIMEOUT)

@@ -226,6 +226,10 @@ class Screen(Part):
     def close(self, terminal: str) -> None:
         """End what runs in this terminal."""
 
+    @abstractmethod
+    def terminals(self) -> list[str]:
+        """The names of the terminals that are open for this project, each good for `close`: also one with an agent cl9 does not see."""
+
 
 @dataclass(frozen=True)
 class Running:

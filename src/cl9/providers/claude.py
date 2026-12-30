@@ -260,12 +260,18 @@ class ClaudeCode(Agent):
         self._may_run()  # asked again here: a move may have begun while the environment was made ready
         (self.project.path / MASTER_PID).unlink(missing_ok=True)  # nobody runs: a leftover record must not outlive this launch
         self.project.screen.run(command)
-        self._came_up()
         try:
-            self._may_run()  # or while it came up
-        except ScreenError:
-            self.stop()
-            raise
+            self._came_up()
+        finally:  # or while it came up, also when it did not report
+            if hindrance(self.project.path):
+                self._withdraw()
+                self._may_run()
+
+    def _withdraw(self) -> None:
+        if self.status():
+            return self.stop()
+        for name in self.project.screen.terminals():  # one that has not reported yet, or never will
+            self.project.screen.close(name)
 
     def _may_run(self) -> None:
         if why := hindrance(self.project.path):

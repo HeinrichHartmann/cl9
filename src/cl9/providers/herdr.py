@@ -25,7 +25,7 @@ class Herdr(Terminals):
                 "--cwd", str(self.project.path), "--label", f"cl9.project={spec.uuid}",
                 "--label", f"herdr.space={space}", "--label", f"herdr.tab={space}-master", "--", *command]
 
-    def _open(self) -> list[str]:
+    def terminals(self) -> list[str]:
         """Live terminals on this machine that carry the project's label."""
         try:
             r = capture([env.hc(), "ls", "--json", "--label", f"cl9.project={self.project.spec.uuid}"], timeout=TIMEOUT)

@@ -79,13 +79,26 @@ def notes(folder: Path | None) -> Found:
     return Found(files, links=sorted(links), special=all_of.special, size=all_of.size)
 
 
-def snapshot(items: Iterable[Item]) -> str:
-    """What tells that something changed, without reading it: the names, and the size and time of each file."""
+def snapshot(items: Iterable[Item]) -> tuple[str, int]:
+    """What tells that something changed, without reading it: the names, the mode of each, and size and times of each file.
+    And the newest change there is (ctime, ns), after which `changed` looks."""
+    out, newest = [], 0
+    for name, kind, path in items:
+        st = os.lstat(path)
+        of_file = [st.st_size, st.st_mtime_ns, st.st_ctime_ns] if kind == "f" else [os.readlink(path) if kind == "l" else ""]
+        out.append([name, kind, st.st_mode, *of_file])
+        newest = max(newest, st.st_ctime_ns)
+    return hashlib.sha256(json.dumps(out).encode()).hexdigest(), newest
+
+
+def changed(items: Iterable[Item], since: int) -> list[str]:
+    """The names of the files that changed after `since`, and of the folders where one came or went."""
     out = []
     for name, kind, path in items:
         st = os.lstat(path)
-        out.append([name, kind, st.st_size, st.st_mtime_ns] if kind == "f" else [name, kind, os.readlink(path) if kind == "l" else ""])
-    return hashlib.sha256(json.dumps(out).encode()).hexdigest()
+        if (st.st_mtime_ns if kind == "d" else st.st_ctime_ns) > since and not name.endswith("/.cl9"):  # our record is in there
+            out.append(name.partition("/")[2] or ".")
+    return out
 
 
 def digest(path: str | Path) -> str:
@@ -129,6 +142,19 @@ def pack(items: Iterable[Item], out: IO[bytes]) -> None:
             tar.addfile(info)
 
 
+HEADER_LIMIT = 1024 * 1024  # bytes of one extended header: tarfile holds it in memory
+
+
+class _Header(tarfile.TarInfo):
+    """Refuses a long name or pax record before it is read."""
+
+    def _proc_member(self, tar: tarfile.TarFile):
+        extended = (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE, tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK)
+        if self.type in extended and self.size > HEADER_LIMIT:
+            raise Refused("a header that is too long")
+        return super()._proc_member(tar)  # pyright: ignore[reportAttributeAccessIssue]
+
+
 class _Limited:
     """The stream, but not more of it than announced: a header can claim any length."""
 
@@ -166,7 +192,7 @@ def unpack(stream: IO[bytes], base: Path, size: int, entries: int) -> None:
     links: list[tuple[str, Path]] = []
     folders: list[tuple[Path, int, float]] = []
     try:
-        with tarfile.open(fileobj=limited, mode="r|", errors="surrogateescape") as tar:  # pyright: ignore[reportCallIssue, reportArgumentType]
+        with tarfile.open(fileobj=limited, mode="r|", errors="surrogateescape", tarinfo=_Header) as tar:  # pyright: ignore[reportCallIssue, reportArgumentType]
             for member in tar:
                 count, most = count - 1, most - max(member.size, 0)
                 if count < 0 or most < 0:

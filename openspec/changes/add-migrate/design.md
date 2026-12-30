@@ -51,6 +51,10 @@ start, and a project that has moved away is not registered again.
 - Order at the switch: source marked as moved and out of its index, target registered, agent started.
 - Each move has a random id: in `state/moving.json` where it is typed, in both records, and in a mark in the outer folder of the unfinished copy (written first,
   removed last). The mark also has an id of the copy; `register` takes only the copy that was verified. Where the command is typed, a lock per project uuid.
-- `release` compares names, sizes and mtimes (ns) with those at the last listing, so that a file changed after the check stops the switch.
-- A start under way is caught in the agent provider, which asks `migration.hindrance` again right before it launches and once more when the agent is up.
+- `release` compares names, modes, sizes, mtimes and ctimes (ns) with those at the last listing, so that a file changed after the check stops the switch.
+- A step of a broken run may still be going. A `hold` stamps the record with its own name and changes or removes it only while that is there and nothing is
+  switched; a lock at the target (`state/arriving-UUID.lock`) keeps `unpack` and `register` apart.
+- An agent cl9 does not see (OpenCode, or one that has not reported) is found by its terminal (`Screen.terminals`): `facts`, `release` and the rename refuse
+  while one is open and no agent is known. A start that a move overtook closes what it opened.
+- A start under way is caught in the agent provider, which asks `migration.hindrance` again right before it launches and once more after it, however it ended.
 - Lost `state/moving.json`: before the switch `--give-up` in the source ends the move; after it there is no command to finish it.
