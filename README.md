@@ -210,8 +210,11 @@ cl9 -p planets backup create                              # the first time: show
 | `cl9 backup restic ARGS…` | restic with location and secrets set, e.g. `forget --keep-monthly 24 --prune` |
 
 - **In it**: the folder with uncommitted work, `.git`, `.cl9` with local tickets, what the agent noted for itself, the names of the secrets.
-  **Not in it**: `secrets/`, `exclude`, `.cl9/local`, `node_modules`, `.venv`, `__pycache__`, folders marked as caches (`CACHEDIR.TAG`).
-- restic runs as the user the project runs as; for a project with a user of its own, DIR has to be writable by that user.
+  **Not in it**: `secrets/`, `exclude`, `.cl9/local`, `node_modules`, `.venv`, `__pycache__`, folders marked as caches (`CACHEDIR.TAG`), and the
+  secrets and `.cl9/local` of registered projects that lie inside this one.
+- When some files could not be read, the run fails and its snapshot is marked `incomplete`; `list` shows that and `restore` says it.
+- restic runs as the user the project runs as; for a project with a user of its own, DIR has to be writable by that user. A new DIR is for that
+  user only (0700).
 - After a restore, `.cl9/restored/` in DIR has the agent's notes (`notes/`), the names of the secrets (`secrets.txt`) and, with beads, an export
   of the tickets (`tickets.jsonl`). A copy of beads' database made while it was written may not open; then, in DIR:
   `mv .beads/embeddeddolt .beads/damaged && bd bootstrap --yes && bd import .cl9/restored/tickets.jsonl`.

@@ -41,13 +41,28 @@ snapshots = json.loads(index.read_text()) if index.exists() else []
 if command == "backup":
     ident = hashlib.sha256(str(len(list(repo.iterdir()))).encode()).hexdigest()
     shutil.copytree(".", repo / ident, symlinks=True)
+    if (where / "vanish").exists():  # as a run that was left behind does when it ends
+        shutil.rmtree(".cl9/backup")
     snapshots.append({"id": ident, "time": f"2026-01-01T00:00:{len(snapshots):02d}.123456789+01:00", "summary": {"total_bytes_processed": 4321}})
     print(json.dumps({"message_type": "summary", "snapshot_id": ident, "total_bytes_processed": 4321}))
+    if (where / "incomplete").exists():
+        index.write_text(json.dumps(snapshots))
+        print("error: a file could not be read", file=sys.stderr)
+        sys.exit(3)
+elif command == "tag":
+    for s in snapshots:
+        if s["id"] == words[-1]:
+            s["tags"] = [args[args.index("--add") + 1]]
 elif command == "snapshots":
     print(json.dumps(snapshots))
 elif command == "restore":
     ident = snapshots[-1]["id"] if words[1] == "latest" else next(s["id"] for s in snapshots if s["id"].startswith(words[1]))
-    shutil.copytree(repo / ident, args[args.index("--target") + 1], symlinks=True, dirs_exist_ok=True)
+    target = Path(args[args.index("--target") + 1])
+    for entry in (repo / ident).iterdir():  # not the folder itself: restic leaves the target's mode as it is
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.copytree(entry, target / entry.name, symlinks=True)
+        else:
+            shutil.copy2(entry, target / entry.name, follow_symlinks=False)
 elif command == "forget":
     snapshots = [s for s in snapshots if s["id"] != words[1]]
 elif command == "check":

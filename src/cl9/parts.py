@@ -216,6 +216,7 @@ class Snapshot:
     id: str
     time: str
     size: int  # bytes of what it holds
+    whole: bool = True  # False: not all could be read when it was made
 
 
 class Backup(Part):

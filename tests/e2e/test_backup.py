@@ -101,7 +101,7 @@ def test_first_run_second_run_list_check_restore(sandbox):
     assert "backed up" in r.stdout and PASSWORD not in r.stdout + r.stderr
     assert len(ids(sandbox, p)) == 2
     assert "no errors were found" in sandbox.cl9("backup", "check", cwd=p).stdout
-    assert "backup" not in sandbox.cl9("doctor", cwd=p, check=False).stdout
+    assert not [ln for ln in sandbox.cl9("doctor", cwd=p, check=False).stdout.splitlines() if " backup " in ln]
     record = (p / ".cl9/local/backup.json").read_text()
     assert PASSWORD not in record and json.loads(record)["error"] == ""
 
@@ -298,3 +298,45 @@ def test_on_another_machine_and_under_broadcast(sandbox):
     assert code == 0 and "last snapshot" in out, out
     r = sandbox.cl9("-p", "venus", "backup", "restore", "--from", "/x/y", "--to", "z", check=False)
     assert r.returncode != 0 and "no -p" in r.stderr
+
+
+def test_links_modes_and_projects_inside(sandbox):
+    p = sandbox.project("p")
+    with_backup(sandbox, p)
+    (p / "sub/inner").mkdir(parents=True)
+    sandbox.cl9("init", p / "sub/inner", "-t", "development", "--tasks", "none")
+    (p / "sub/inner/secrets/KEY").write_text("of-the-inner-project")
+    (p / "sub/inner/.cl9/local/state").write_text("local")
+    (p / "data/secrets").mkdir(parents=True)
+    (p / "data/secrets/content").write_text("content")
+    outside = sandbox.root / "outside"
+    outside.mkdir()
+    (p / ".cl9/restored").symlink_to(outside)
+    p.chmod(0o700)
+    first(sandbox, p)
+    out = sandbox.root / "out"
+    sandbox.cl9("backup", "restore", "--to", out, cwd=p)
+    there = files(out)
+    assert {"data/secrets/content", "sub/inner/.cl9/project.toml", ".cl9/restored/secrets.txt"} <= there
+    assert not there & {"sub/inner/secrets", "sub/inner/.cl9/local"}, there
+    assert not (out / ".cl9/restored").is_symlink() and not list(outside.iterdir())
+    assert out.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.skipif(not os.geteuid(), reason="root reads every file")
+def test_an_unreadable_file_makes_the_snapshot_incomplete(sandbox):
+    p = sandbox.project("p")
+    with_backup(sandbox, p)
+    (p / "closed").write_text("x")
+    first(sandbox, p)
+    (p / "closed").chmod(0)
+    r = sandbox.cl9("backup", "create", cwd=p, check=False)
+    (p / "closed").chmod(0o644)
+    assert r.returncode == 1 and "not whole" in r.stderr and "marked as incomplete" in r.stderr, r.stderr
+    lines = sandbox.cl9("backup", "list", cwd=p).stdout.splitlines()
+    assert ["incomplete" in ln for ln in lines] == [False, True], lines
+    r = sandbox.cl9("backup", "restore", "--to", sandbox.root / "out", cwd=p)
+    assert r.stderr.count("is incomplete") == 2
+    r = sandbox.cl9("backup", "restore", "--from", f"{sandbox.root}/backups/{uuid_of(p)}", "--to", sandbox.root / "from",
+                    cwd=sandbox.root, env={"BACKUP_RESTIC_PASSWORD": PASSWORD})
+    assert r.stderr.count("is incomplete") == 2

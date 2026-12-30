@@ -26,6 +26,7 @@ from .process import CompletedProcess, attach, capture
 RECORD = LOCAL_DIR / "backup.json"  # the last run, for `diff`: {time, error, done: time of the last that worked}
 OLD = 8  # days
 NO_REPOSITORY, WRONG_PASSWORD, INCOMPLETE = 10, 12, 3  # exit codes of restic, the first two since 0.17
+PARTIAL = "incomplete"  # the tag of a snapshot that lacks files
 UNSET = ("RESTIC_REPOSITORY", "RESTIC_REPOSITORY_FILE", "RESTIC_PASSWORD", "RESTIC_PASSWORD_FILE", "RESTIC_PASSWORD_COMMAND", "RESTIC_KEY_HINT",
          "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE")
 # $1 the repository; then the names to remove, `--`, the names of the BACKUP_ variables, `--` and the command
@@ -35,16 +36,22 @@ while [ "$1" != -- ]; do unset "$1"; shift; done; shift
 while [ "$1" != -- ]; do eval "export ${{1#BACKUP_}}=\\"\\$$1\\""; unset "$1"; shift; done; shift
 export RESTIC_REPOSITORY="$r"
 exec "$@"'''
+# cl9 writes below these with the rights of whoever runs it, and the agent can put links there
+OWN = (".cl9", str(LOCAL_DIR))
+# in the project's folder: nothing of the backup's goes through a link
+NO_LINKS = "".join(f'[ ! -L {p} ] || {{ echo "cl9: {p} is a link: nothing is written" >&2; exit 1; }}\n' for p in OWN)
 # texts that come along, such as an export of the tickets, are written here first: they are too large for a command line
 ALONG = f"{LOCAL_DIR}/along"
-CLEAR = f'cd -P "$1" && rm -rf {ALONG} && mkdir -p {ALONG}'
-PUT = f'cd -P "$1" && cat > {ALONG}/"$2"'
+CLEAR = f'cd -P "$1" || exit 1\n{NO_LINKS}rm -rf {ALONG} && mkdir -p {ALONG}'
+PUT = f'cd -P "$1" || exit 1\n{NO_LINKS}[ ! -L {ALONG} ] && cat > {ALONG}/"$2"'
 # $1 the project's folder; then `NAME PATH` for what comes along, `--` and the command
-STAGE = '''cd -P "$1" || exit 1
+# A folder that is copied read-only, as it is in the notes, could not be removed
+STAGE = f'''cd -P "$1" || exit 1
 shift
-s=.cl9/backup
-rm -rf "$s" && mkdir -p "$s" || exit 1
-trap 'rm -rf "$s"' EXIT
+{NO_LINKS}s=.cl9/backup
+clear() {{ [ -L "$s" ] || [ ! -d "$s" ] || chmod -R u+w "$s"; rm -rf "$s"; }}
+clear && mkdir -p "$s" || exit 1
+trap clear EXIT
 trap 'exit 130' HUP INT TERM
 while [ "$1" != -- ]; do
   if [ -d "$2" ]; then mkdir "$s/$1" && cp -Rp "$2/." "$s/$1/" || exit 1
@@ -53,18 +60,39 @@ while [ "$1" != -- ]; do
   shift 2
 done
 shift
-"$@"'''
+"$@"
+code=$?
+# cl9 may have been killed while its shell went on, and that one removes the folder when it is done: then this run lacks it
+[ -d "$s" ] || [ "$code" != 0 ] || {{ echo "cl9: $s was removed during the run, by another backup of this project" >&2; code={INCOMPLETE}; }}
+exit "$code"'''
 # how much the first backup would take: the same run, without writing, into a repository that is thrown away
 SIZE = '''t=$(mktemp -d) || exit 1
 trap 'rm -rf "$t"' EXIT
 export RESTIC_REPOSITORY="$t"
 "$1" --no-cache init >/dev/null && "$@" --no-cache --dry-run'''
-# $1 the target, then the command. `.cl9/restored`, because the next backup makes `.cl9/backup` anew
+# $1 the target, then the command. The snapshot may hold links where folders are expected, which the agent can make: after
+# restic nothing goes through one. `.cl9/backup` becomes `.cl9/restored`, because the next backup makes the former anew. The
+# names of the secrets are printed here, by the user who can read the target
 RESTORE = '''t=$1; shift
-mkdir -p "$t" && [ -r "$t" ] && there=$(ls -A "$t") && [ -z "$there" ] || { echo "cl9: $t is not a new or empty folder" >&2; exit 1; }
+refuse() { echo "cl9: $*" >&2; exit 1; }
+if [ ! -e "$t" ]; then mkdir -p -m 700 "$t" || refuse "$t cannot be made: $(id -un) may not write there"; fi
+[ -d "$t" ] || refuse "$t is not a new or empty folder"
+[ -r "$t" ] && [ -w "$t" ] && [ -x "$t" ] || refuse "$t is not writable for $(id -un)"
+there=$(ls -A "$t") && [ -z "$there" ] || refuse "$t is not a new or empty folder"
 "$@" --target "$t" || exit
-[ -d "$t/.cl9/backup" ] || exit 0
-mkdir -p "$t/.cl9/restored" && cp -Rp "$t/.cl9/backup/." "$t/.cl9/restored/" && rm -rf "$t/.cl9/backup"'''
+c=$t/.cl9
+[ -e "$c" ] || [ -L "$c" ] || exit 0
+[ ! -L "$c" ] && [ -d "$c" ] || refuse "the files are restored, but $c is a link or no folder: nothing in it is moved"
+b=$c/backup r=$c/restored
+[ -e "$b" ] || [ -L "$b" ] || exit 0
+[ ! -L "$b" ] && [ -d "$b" ] || refuse "the files are restored, but $b is a link or no folder: it stays as it is"
+[ -L "$r" ] || [ ! -d "$r" ] || chmod -R u+w "$r"
+rm -rf "$r" && mv "$b" "$r" || exit 1
+f=$r/secrets.txt
+[ ! -L "$f" ] && [ -f "$f" ] && [ -s "$f" ] || exit 0
+echo "secrets are not in a backup; give these again, in the restored project:"
+LC_ALL=C grep -x "[A-Za-z0-9._-]*" "$f" | sed "s/^/  cl9 secrets set /"
+exit 0'''
 
 
 class Restic(Backup):
@@ -91,8 +119,13 @@ class Restic(Backup):
 
     def create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> Snapshot:
         self._ready()
+        if linked := self._linked():
+            raise PartError(f"{linked} is a link: nothing is written, nothing backed up")
         (self.project.path / LOCAL_DIR).mkdir(parents=True, exist_ok=True)
-        with migration.locked(self.project.path / LOCAL_DIR / "backup.lock", wait=False) as mine:
+        lock = self.project.path / LOCAL_DIR / "backup.lock"
+        if lock.is_symlink():
+            raise PartError(f"{lock} is a link: remove it")
+        with migration.locked(lock, wait=False, follow=False) as mine:
             if not mine:
                 raise PartError("a backup of this project is running")
             try:
@@ -110,7 +143,8 @@ class Restic(Backup):
             return []
         self._ok(r)
         try:
-            found = [Snapshot(s["id"], s["time"], s.get("summary", {}).get("total_bytes_processed", 0)) for s in json.loads(r.stdout) or []]
+            found = [Snapshot(s["id"], s["time"], s.get("summary", {}).get("total_bytes_processed", 0), PARTIAL not in (s.get("tags") or []))
+                     for s in json.loads(r.stdout) or []]
         except (ValueError, KeyError, TypeError, AttributeError):
             raise PartError("restic did not list the snapshots as expected") from None
         return sorted(found, key=lambda s: dt.datetime.fromisoformat(s.time))
@@ -213,10 +247,29 @@ class Restic(Backup):
         root = re.sub(r"([*?\[\\])", r"\\\1", os.path.realpath(self.project.path))  # the folder's name is no pattern
         backup = [env.restic(), "backup", "--json", "--exclude-caches", *(a for x in exclude for a in ("--exclude", f"{root}/{x.strip('/')}")), "."]
         if new:
-            agree(self._summary([*stage, "sh", "-c", SIZE, "sh", *backup])["total_bytes_processed"])
+            r = self._capture([*stage, "sh", "-c", SIZE, "sh", *backup])
+            if r.returncode != INCOMPLETE:  # the size will do; the backup says what could not be read
+                self._ok(r)
+            agree(self._summary(r)["total_bytes_processed"])
             self._ok(self._capture([env.restic(), "init"]))
-        said = self._summary([*stage, *backup])
+        r = self._capture([*stage, *backup])
+        if r.returncode == INCOMPLETE:
+            raise PartError(self._partial(r))
+        self._ok(r)
+        said = self._summary(r)
         return Snapshot(said.get("snapshot_id", ""), _now(), said["total_bytes_processed"])
+
+    def _partial(self, r: CompletedProcess[str]) -> str:
+        """restic has kept a snapshot that lacks files: mark it, so that nobody takes it for a whole one."""
+        unread = " ".join([ln for ln in r.stderr.splitlines() if ln.strip()][:3])
+        why = f"the backup is not whole, not all of it could be read: {unread}"
+        try:
+            ident = self._summary(r)["snapshot_id"]
+        except (PartError, KeyError):
+            return why
+        if self._capture([env.restic(), "tag", "--add", PARTIAL, ident]).returncode != 0:
+            return f"{why}. Its snapshot {ident[:8]} could not be marked as incomplete: `cl9 backup drop {ident[:8]}`"
+        return f"{why}. Its snapshot is kept, marked as incomplete"
 
     def _script(self, script: str, *args: str, input: str = "") -> None:
         """A shell script about the project's files, as the user they belong to."""
@@ -224,12 +277,7 @@ class Restic(Backup):
         if r.returncode != 0:
             raise PartError(f"cannot prepare the backup: {r.stderr.strip()[-300:]}")
 
-    def _summary(self, command: Sequence[str]) -> dict:
-        r = self._capture(command)
-        if r.returncode == INCOMPLETE:
-            said = [ln for ln in r.stderr.splitlines() if ln.strip()]
-            raise PartError(f"the backup is not whole, some files could not be read: {' '.join(said[:3])}")
-        self._ok(r)
+    def _summary(self, r: CompletedProcess[str]) -> dict:
         for line in reversed(r.stdout.splitlines()):
             try:
                 said = json.loads(line)
@@ -241,9 +289,16 @@ class Restic(Backup):
 
     # ---- the last run -----------------------------------------------------------------------------
 
+    def _linked(self) -> str:
+        """The folder of cl9's own that is a link, if one is."""
+        return next((p for p in OWN if (self.project.path / p).is_symlink()), "")
+
     def _last(self) -> dict[str, str]:
+        if self._linked():
+            return {}
         try:
-            said = json.loads((self.project.path / RECORD).read_text())
+            with open(self.project.path / RECORD, opener=_no_follow) as f:
+                said = json.load(f)
             return {k: str(said[k]) for k in ("time", "error", "done")}
         except (OSError, ValueError, KeyError, TypeError):
             return {}
@@ -252,11 +307,19 @@ class Restic(Backup):
         now, path = _now(), self.project.path / RECORD
         said = {"time": now, "error": error, "done": self._last().get("done", "") if error else now}
         try:
+            if linked := self._linked():
+                raise OSError(f"{linked} is a link")
             tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-            tmp.write_text(json.dumps(said) + "\n")
-            os.replace(tmp, path)
+            tmp.unlink(missing_ok=True)
+            with open(tmp, "x", opener=_no_follow) as f:
+                f.write(json.dumps(said) + "\n")
+            os.replace(tmp, path)  # a link at `path` is replaced, not followed
         except OSError as e:
             print(f"cannot write {path}, so `cl9 doctor` does not know of this run: {e}")
+
+
+def _no_follow(path: str, flags: int) -> int:
+    return os.open(path, flags | os.O_NOFOLLOW, 0o666)
 
 
 def _now() -> str:
