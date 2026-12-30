@@ -81,7 +81,7 @@ def doctor_(project: Project, verbose: bool, strict: bool, fix: bool, yes: bool,
 @command(BOTH, "info", changes=False)
 @click.option("--json", "as_json", is_flag=True, help="Print one JSON object")
 def info(project: Project, as_json: bool) -> None:
-    """Show this project: id, name, type, labels, standard, path; --json adds the screen config and launch argv."""
+    """Show this project: uuid, name, type, labels, standard, path; --json adds the screen config and launch argv."""
     m, rec = project.spec, project.agent.status()
     sid = project.state.session
     state = rec.state if rec else "stopped" if sid else None
@@ -90,7 +90,7 @@ def info(project: Project, as_json: bool) -> None:
     except PartError:  # `doctor` says what is wrong
         launch = None
     if as_json:
-        click.echo(json.dumps({"id": m.id, "name": m.name, "type": m.type, "labels": m.selector_labels(),
+        click.echo(json.dumps({"uuid": m.uuid, "name": m.name, "type": m.type, "labels": m.selector_labels(),
                                "standard": m.standard, "path": str(project.path),
                                "screen": {"manager": m.screen_manager, "space": m.screen_space,
                                           "editor": m.screen_editor, "wrap": m.screen_wrap,
@@ -100,7 +100,7 @@ def info(project: Project, as_json: bool) -> None:
                                           "pid": rec.pid if rec else None, "terminal": rec.terminal if rec else None}}))
         return
     labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
-    click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  agent {shlex.join([m.agent.provider, *m.agent.args])}  master {state or '-'}  {project.path}")
+    click.echo(f"{projects.short(m.uuid, projects.registered())}  {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  agent {shlex.join([m.agent.provider, *m.agent.args])}  master {state or '-'}  {project.path}")
 
 
 def _set_status(project: Project, value: str) -> None:
@@ -306,7 +306,7 @@ command(TASK, "list", changes=False)(
 @click.argument("title")
 @click.option("-d", "--description", "text", default="", help="What it is about")
 @click.option("-f", "--file", type=click.File(), help="Read that from FILE (`-`: stdin)")
-@click.option("--to", metavar="PROJECT", help="Leave it for another project: its id or name (`cl9 list`)")
+@click.option("--to", metavar="PROJECT", help="Leave it for another project: its name or the beginning of its uuid (`cl9 list`)")
 @click.option("--public", is_flag=True, help="Also where everybody can read it: an issue of a public repository")
 def task_create(project: Project, title: str, text: str, file: TextIO | None, to: str | None, public: bool) -> None:
     """Add a task TITLE to this project, or leave it for another one; prints where it is. Tells nobody."""
@@ -317,7 +317,7 @@ def task_create(project: Project, title: str, text: str, file: TextIO | None, to
     sender = ""
     if to:
         try:
-            target = here(Path(projects.named(to).path))
+            target = here(Path(projects.resolve(to, projects.registered()).path))
         except LookupError as e:
             raise click.ClickException(str(e.args[0])) from None
         project, sender = target, "" if target.path == project.path else project.spec.name
@@ -335,11 +335,10 @@ command(group(BOTH, "presentation", "This project's presentations, in slides/.")
 # ---- not about one project ----------------------------------------------------------------------
 
 @main.command("list")
-@click.option("--all", "removed", is_flag=True, help="Also entries removed from the index")
 @_json
-def list_(removed: bool, as_json: bool) -> None:
+def list_(as_json: bool) -> None:
     """List all projects: what each agent is doing, and the folder."""
-    lists.everything(removed, as_json)
+    lists.everything(as_json)
 
 
 @main.command()
@@ -363,6 +362,8 @@ def init(path: Path, name: str | None, ptype: str, parent: str, agent: str, agen
     if not path.is_dir():
         raise click.UsageError(f"{path} is not a directory")
     root = path.resolve()
+    if not dry_run and index.load().old:
+        raise index.IndexOld
     if (root / MANIFEST).exists():
         raise click.ClickException(f"{root} is already a cl9 project; use `cl9 doctor --fix`")
     spec = Manifest(
@@ -446,30 +447,38 @@ def global_() -> None:
 
 
 @global_.command("doctor")
-@click.option("--fix", is_flag=True, help="Show the plan: tombstone stale entries")
-@click.option("--yes", is_flag=True, help="With --fix: apply the plan (index backed up first)")
+@click.option("--fix", is_flag=True, help="Convert a machine that still has numbers (backed up first); show the plan for stale entries")
+@click.option("--yes", is_flag=True, help="With --fix: also remove the stale entries (index backed up first)")
 def global_doctor_cmd(fix: bool, yes: bool) -> None:
-    """Check the index. Exit 1 on errors (stale entries); warnings do not fail."""
+    """Check the index and cl9d's records. Exit 1 on errors (not converted, stale entries); warnings do not fail."""
+    if fix and global_doctor.unconverted():
+        for line in global_doctor.convert():
+            click.echo(line)
+    old = global_doctor.unconverted()
     errors, warns = global_doctor.check()
+    reg = projects.registered()
+    if old:
+        click.echo(f"  {click.style('error', fg='red')} this machine still has project numbers (before standard 5): "
+                   "stop cl9d, then `cl9 global doctor --fix`")
     for e, msg in errors:
-        click.echo(f"  {click.style('error', fg='red')} {e.id:<4} {msg}")
+        click.echo(f"  {click.style('error', fg='red')} {projects.short(e.uuid, reg)}  {msg}")
     for msg in warns:
         click.echo(f"  {click.style('warn ', fg='yellow')} {msg}")
     if fix and errors:
         click.echo("plan:")
         for e, _ in errors:
-            click.echo(f"  tombstone  {e.id}  {e.path}")
+            click.echo(f"  remove  {projects.short(e.uuid, reg)}  {e.path}")
         if not yes:
             click.echo("plan only: re-run with --fix --yes to apply")
             click.echo("result: error (plan not applied)")
             sys.exit(1)
         else:
-            click.echo(f"backup: {global_doctor.tombstone(index.load(), [e.id for e, _ in errors])}")
+            click.echo(f"backup: {global_doctor.remove(index.load(), [e for e, _ in errors])}")
             errors = []
     elif fix:
         click.echo("nothing to fix")
-    click.echo(f"result: {'error' if errors else 'warn' if warns else 'ok'}")
-    sys.exit(1 if errors else 0)
+    click.echo(f"result: {'error' if errors or old else 'warn' if warns else 'ok'}")
+    sys.exit(1 if errors or old else 0)
 
 
 def _ui_options(f):
@@ -618,6 +627,6 @@ def cron_list(as_json: bool) -> None:
         if e["note"]:
             click.echo(f"  {e['note']}")
         for p in e["projects"]:
-            line = f"  {p['id']:<4} {p['name']:<24} {p['result'] or '-':<12} {_local(p['time']):<17} {p['msg'] or ''}"
+            line = f"  {p['short']}  {p['name']:<24} {p['result'] or '-':<12} {_local(p['time']):<17} {p['msg'] or ''}"
             notes = [p["detail"], None if p["selected"] else "no longer selected"]
             click.echo((line + "".join(f"  ({n})" for n in notes if n)).rstrip())

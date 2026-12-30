@@ -7,9 +7,9 @@ Running one cl9 command across many projects: selecting targets from the index, 
 ## Requirements
 
 ### Requirement: Target selection
-`cl9 broadcast` SHALL select from the index: an optional comma-separated id list and/or one
-`-l key=value` equality selector; both given means both must match. Default is all registered
-projects. Unknown ids SHALL be an error before anything runs.
+`cl9 broadcast` SHALL select from the index: an optional `-p` with comma-separated projects, each by name or the beginning of
+its uuid (`project-index`), and/or one `-l key=value` equality selector; both given means both must match. Default is all
+registered projects. A `-p` entry that does not fit exactly one project SHALL be an error before anything runs.
 A `-l key=value` selector matches only projects that have that label with that value; a project
 without the label does not match (kubectl equality semantics).
 
@@ -21,8 +21,8 @@ without the label does not match (kubectl equality semantics).
 - **WHEN** a project has no `status` label and `-l status=active` is given
 - **THEN** it is not selected
 
-#### Scenario: Unknown id
-- **WHEN** `cl9 broadcast 99 --yes info` runs and id 99 is not in the index
+#### Scenario: Unknown project
+- **WHEN** `cl9 broadcast -p math,nobody info` runs and no project is `nobody`
 - **THEN** it fails without running anything
 
 ### Requirement: Skipped targets
@@ -48,7 +48,7 @@ defined.
 - **THEN** the first runs at once and the second asks before
 
 ### Requirement: Confirmation
-`broadcast` SHALL print the resolved targets (id, name) and the command. For changing commands it
+`broadcast` SHALL print the resolved targets (short uuid, name) and the command. For changing commands it
 SHALL then ask once; `--yes` skips the question; without a terminal and without `--yes` it SHALL
 fail without running. Read-only commands SHALL run without asking.
 
@@ -62,7 +62,7 @@ fail without running. Read-only commands SHALL run without asking.
 
 ### Requirement: Per-project execution
 Every command about one project SHALL be a function of that project, defined once and registered twice:
-under `cl9` for the project here, and under `broadcast`. For each target in id order, `broadcast` SHALL call
+under `cl9` for the project here, and under `broadcast`. For each target in order of names, `broadcast` SHALL call
 that function in its own process; cl9 MUST NOT start cl9. A command that raises an error SHALL count as that
 project's failure and not end the broadcast.
 
@@ -72,7 +72,7 @@ project's failure and not end the broadcast.
 
 ### Requirement: Folder, environment and output of each project
 What a command starts SHALL run in the project's own folder and environment, and nothing SHALL be read from the
-terminal. Each output line SHALL be prefixed with the project's id and name as soon as it is complete.
+terminal. Each output line SHALL be prefixed with the project's short uuid and name as soon as it is complete.
 
 #### Scenario: A prompting command does not hang
 - **WHEN** `cl9 broadcast --yes run -- cat` runs on a terminal
@@ -121,7 +121,7 @@ any target failed.
 ### Requirement: JSON aggregation
 With `--json`, `broadcast` SHALL first check that the command has a `--json` option of its own (`info` and `doctor` do,
 `run` does not) and otherwise fail before running anything. It SHALL turn that option on, print no prefixes or prompts on
-stdout, and print one JSON array of `{id, name, path, exit, result}` where `result` is the
+stdout, and print one JSON array of `{uuid, name, path, exit, result}` where `result` is the
 command's parsed JSON output (null when it is not JSON). For changing commands `--json` requires
 `--yes`.
 

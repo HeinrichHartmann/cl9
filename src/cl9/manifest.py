@@ -21,7 +21,7 @@ STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
 DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
 TASKS_WITH = {"github": "github"}  # the task provider `init` takes unasked, by storage provider; else beads
-STANDARD = 4  # bump only together with a migration (ADR 0004)
+STANDARD = 5  # bump only together with a migration (ADR 0004)
 
 
 class ManifestError(Exception):
@@ -40,7 +40,6 @@ class Manifest:
     type: str
     parent: str = ""
     uuid: str = ""
-    id: int = 0
     parent_uuid: str = ""
     agent: AgentSpec = field(default_factory=AgentSpec)
     screen_manager: str = "herdr"
@@ -91,7 +90,6 @@ class Manifest:
             type=data.get("type", ""),
             parent=data.get("parent", ""),
             uuid=data.get("uuid", ""),
-            id=int(data.get("id", 0)),
             parent_uuid=data.get("parent_uuid", ""),
             agent=AgentSpec(str(agent.get("provider", "claude")), args),
             screen_manager=screen.get("manager", "herdr"),
@@ -160,7 +158,6 @@ class Manifest:
             f"# cl9 project manifest (see `cl9 doctor`)\n"
             f"standard = {self.standard}\n"
             f"uuid = {q(self.uuid)}             # identity, never changes\n"
-            f"id = {self.id}                 # slot in the index (cl9 list)\n"
             f"name = {q(self.name)}\n"
             f"type = {q(self.type)}            # {' | '.join(TYPES)}\n"
             f"parent = {q(self.parent)}             # advisory: who this project reports to\n"

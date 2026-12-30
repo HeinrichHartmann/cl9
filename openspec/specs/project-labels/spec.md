@@ -21,12 +21,12 @@ For selection, the manifest field `type` SHALL behave as a label `type` unless `
 
 ### Requirement: info shows this project
 `cl9 info` SHALL print one line for the project found by walking up from the working directory:
-id, name, type, labels, standard and path. `--json` SHALL print one JSON object with the same
+uuid, name, type, labels, standard and path. `--json` SHALL print one JSON object with the same
 fields. Outside a cl9 project it SHALL fail with a message.
 
 #### Scenario: Inside a project
 - **WHEN** `cl9 info --json` runs in a sub-folder of a registered project
-- **THEN** it prints that project's id, name, labels and resolved path
+- **THEN** it prints that project's uuid, name, labels and resolved path
 
 ### Requirement: run executes a command in the project
 `cl9 run -- <cmd> [args]` SHALL run the command with the project root as working directory, via
@@ -46,13 +46,13 @@ the command's exit code. It MUST NOT go through a shell; the user passes `sh -c`
 - **THEN** it prints the project root
 
 ### Requirement: list shows all projects
-`cl9 list` SHALL print each project in the index from any folder: id, name from its manifest or
-`(manifest missing)`, what its agent is doing (as `cl9 info` reports it, `-` when it is not running) and
+`cl9 list` SHALL print each project in the index from any folder, in order of names: name from its manifest or
+`(manifest missing)`, the short uuid (`--json`: the whole one), what its agent is doing (as `cl9 info` reports it, `-` when it is not running) and
 path, without running commands in projects. `--json` SHALL print the same as an array.
 
 #### Scenario: Missing manifest
 - **WHEN** a registered folder no longer has a manifest
-- **THEN** `cl9 list` still lists its id and path, marked `(manifest missing)`
+- **THEN** `cl9 list` still lists its uuid and path, marked `(manifest missing)`
 
 ### Requirement: Lists of a project's things
 `cl9 task list`, `cl9 wiki list` and `cl9 presentation list` SHALL list the current project's tasks,

@@ -21,7 +21,7 @@ def test_lifecycle(sandbox):
     # create -> check: everything but the old project is registered by init
     for p in portfolio:
         sandbox.cl9("doctor", p, check=False)
-    assert [e["id"] for e in tomllib.loads((sandbox.cl9_home / "index.toml").read_text())["project"]] == [1, 2, 3, 4]
+    assert len(tomllib.loads((sandbox.cl9_home / "index.toml").read_text())["project"]) == 4
 
     # repair and upgrade, two passes: parents list children registered after them
     for _ in range(2):
@@ -29,7 +29,7 @@ def test_lifecycle(sandbox):
             sandbox.cl9("doctor", p, "--fix")
 
     index = tomllib.loads((sandbox.cl9_home / "index.toml").read_text())["project"]
-    assert [e["id"] for e in index] == [1, 2, 3, 4, 5]
+    assert all(set(e) == {"uuid", "path", "registered"} for e in index)
     assert {e["path"] for e in index} == {str(p.resolve()) for p in portfolio}
     problems = []
     for p in portfolio:

@@ -1,7 +1,7 @@
 """The project index `$CL9_HOME/index.toml` (ADR 0005): which folders are projects.
 
-Paths are stored resolved, so symlinked spellings map to one entry. Ids only ever increase and are
-never reused. No locking: concurrent registrations are a usage error.
+A project is known by its uuid (ADR 0026); an entry that is removed is gone. Paths are stored resolved, so symlinked
+spellings map to one entry. No locking: concurrent registrations are a usage error.
 """
 
 from __future__ import annotations
@@ -21,46 +21,54 @@ class IndexCorrupt(click.ClickException):
     pass
 
 
+class IndexOld(click.ClickException):
+    """The index still has numbers (before standard 5). It is read, but not written: the numbers are what translates cl9d's
+    records, so only `cl9 global doctor --fix` rewrites it, after them (ADR 0026)."""
+
+    def __init__(self) -> None:
+        super().__init__("the index still has numbers: run `cl9 global doctor --fix` first; nothing was written to it")
+
+
 @dataclass
 class Entry:
-    id: int
     uuid: str
     path: str
     registered: str = ""
-    removed: str = ""  # tombstone time; the id stays taken
 
 
 @dataclass
 class Index:
-    next_id: int = 1
+    """A set of projects: the order means nothing."""
+
     projects: list[Entry] = field(default_factory=list)
+    old: bool = False  # it still has numbers
+    numbers: dict[int, str] = field(default_factory=dict)  # of an old index: number -> uuid, also of removed entries
 
     def by_uuid(self, uuid: str) -> Entry | None:
-        return next((e for e in self.projects if uuid and e.uuid == uuid and not e.removed), None)
+        return next((e for e in self.projects if uuid and e.uuid == uuid), None)
 
     def by_path(self, path: Path) -> Entry | None:
         p = str(path.resolve())
-        return next((e for e in self.projects if e.path == p and not e.removed), None)
+        return next((e for e in self.projects if e.path == p), None)
 
     def register(self, uuid: str, path: Path) -> Entry:
-        e = Entry(self.next_id, uuid, str(path.resolve()), dt.datetime.now().astimezone().isoformat(timespec="seconds"))
-        self.next_id += 1
+        e = Entry(uuid, str(path.resolve()), dt.datetime.now().astimezone().isoformat(timespec="seconds"))
         self.projects.append(e)
         return e
 
     def save(self) -> None:
+        if self.old:
+            raise IndexOld
         q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-        out = f"next_id = {self.next_id}\n"
+        out = ""
         for e in self.projects:
-            out += f"\n[[project]]\nid = {e.id}\nuuid = {q(e.uuid)}\npath = {q(e.path)}\n"
+            out += f"\n[[project]]\nuuid = {q(e.uuid)}\npath = {q(e.path)}\n"
             if e.registered:
                 out += f"registered = {q(e.registered)}\n"
-            if e.removed:
-                out += f"removed = {q(e.removed)}\n"
         path = file()
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(out)
+        tmp.write_text(out.lstrip("\n"))
         os.replace(tmp, path)
 
 
@@ -75,8 +83,11 @@ def load() -> Index:
         return Index()
     except tomllib.TOMLDecodeError as e:
         raise IndexCorrupt(f"invalid TOML in {file()}: {e}") from None
-    entries = [Entry(int(p["id"]), p["uuid"], p["path"], _ts(p.get("registered", "")), _ts(p.get("removed", ""))) for p in data.get("project", [])]
-    return Index(int(data.get("next_id", 1)), entries)
+    rows = data.get("project", [])
+    # before standard 5 (ADR 0026) there were numbers, and removed projects stayed; those are not projects
+    old = "next_id" in data or any("id" in p or "removed" in p for p in rows)
+    entries = [Entry(p["uuid"], p["path"], _ts(p.get("registered", ""))) for p in rows if not p.get("removed")]
+    return Index(entries, old, {int(p["id"]): p["uuid"] for p in rows if "id" in p})
 
 
 def _ts(v: object) -> str:

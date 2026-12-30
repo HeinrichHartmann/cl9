@@ -2,34 +2,48 @@
 
 ## Purpose
 
-The index of known projects and how a project is identified: identity (uuid), index slot (id),
-location (path) and label (name). The index is the only source cl9 uses for "all projects" and for
+The index of known projects and how a project is identified and selected: identity (uuid), label (name)
+and location (path) (ADR 0026). The index is the only source cl9 uses for "all projects" and for
 relations between projects.
 
 ## Requirements
 
-### Requirement: Four separate concerns identify a project
-Each project SHALL have a `uuid` (identity, generated once, never changed), an `id` (its slot in the
-index: a low integer used for selection), a `path` (its location, stored resolved in the index) and
-a `name` (a label). The manifest SHALL record `uuid` and `id`; the index SHALL record `id`, `uuid`
-and `path`.
+### Requirement: A project has a uuid and a name, and no number
+Each project SHALL have a `uuid` (identity, generated once, never changed), a `name` (a label, the owner's to change) and a
+`path` (its location, stored resolved in the index). The manifest SHALL record `uuid` and `name` and no `id`. The index SHALL
+be a set of entries with `uuid`, `path` and time of registration; its order means nothing, and a project that is removed
+SHALL be deleted from it.
 
 #### Scenario: Fields after init
 - **WHEN** a project is created with `cl9 init`
-- **THEN** its manifest has a `uuid` and an `id`, and the index has an entry with the same `id`, `uuid` and the resolved path
+- **THEN** its manifest has a `uuid` and no `id`, and the index has an entry with the same `uuid` and the resolved path
 
-### Requirement: Ids are low integers and never reused
-Project ids SHALL be positive integers assigned in registration order, only ever increasing. An id
-once assigned MUST NOT be given to another project, also after its project was removed. (This change
-adds no removal command; removal is later `cl9 global` maintenance.)
+### Requirement: Saying which project
+Wherever a command takes a project, it SHALL take its name or the beginning of its uuid (at least 4 characters), upper and
+lower case not mattering. A whole uuid SHALL always win. Else it must fit exactly one project; if it fits none or several,
+cl9 SHALL say what fits and do nothing. Lists SHALL show 4 characters of the uuid, more where 4 do not say which project is
+meant; `--json` SHALL have the whole uuid.
 
-#### Scenario: First registrations
-- **WHEN** three projects are created with `cl9 init` in a fresh `CL9_HOME`
-- **THEN** they get ids 1, 2 and 3 in creation order
+#### Scenario: A shared name
+- **WHEN** two projects are named `twin` and `cl9 task create X --to twin` runs
+- **THEN** both are listed with their short uuids and nothing is created
 
-#### Scenario: Removed project keeps its id taken
-- **WHEN** project 2's entry is removed from the index (by hand, as tests do) and a new project is registered
-- **THEN** the new project gets id 4, not 2
+#### Scenario: A name that is another's uuid prefix
+- **WHEN** one project is named `77c2` and another's uuid begins with `77c2`
+- **THEN** `77c2` is ambiguous and nothing is done
+
+#### Scenario: Numbers
+- **WHEN** `--to 1` is given and no project is named `1`
+- **THEN** it fails: there is no such project
+
+### Requirement: An index with numbers is read and not written
+An index of an earlier standard SHALL be read, ignoring ids, with removed entries absent. No command SHALL write it, so that
+the ids which cl9d's records need stay until `cl9 global doctor --fix` has converted the records (`global-doctor`). `cl9 init`
+SHALL refuse before writing anything; `cl9 doctor --fix` SHALL do the rest and say that the project is not registered.
+
+#### Scenario: Doctor before the conversion
+- **WHEN** `cl9 doctor --fix` runs in an unregistered project while the index still has numbers
+- **THEN** the index is byte-identical afterwards and the output names `cl9 global doctor --fix`
 
 ### Requirement: Init creates what is missing and changes nothing that exists
 `cl9 init` SHALL create, from templates, only what is missing (`.cl9/` with manifest and generated
@@ -87,11 +101,11 @@ if missing) and update the path of a moved one; a copy is only reported.
 
 #### Scenario: Manifest without registration
 - **WHEN** a folder has a manifest unknown to the index and `cl9 doctor --fix` runs
-- **THEN** the project is registered with the next free id and keeps (or gets) a uuid
+- **THEN** the project is registered and keeps (or gets) a uuid
 
 #### Scenario: Folder moved
 - **WHEN** a registered project folder is moved and `cl9 doctor --fix` runs in its new location
-- **THEN** the index entry keeps its id and uuid and now has the new path; no second entry is created
+- **THEN** the index entry keeps its uuid and now has the new path; no second entry is created
 
 #### Scenario: Folder copied
 - **WHEN** a registered project folder is copied and `cl9 doctor` runs in the copy
@@ -111,8 +125,8 @@ warn in both.
 
 ### Requirement: Parent links use the uuid, with the name for humans
 A manifest MAY set `parent` (a name) and `parent_uuid`. When `parent_uuid` is set it SHALL decide;
-otherwise the name SHALL be resolved through the index, choosing the lowest id and warning when it
-is ambiguous. `cl9 doctor --fix` SHALL fill in `parent_uuid` when the name resolves unambiguously.
+otherwise the name SHALL be resolved through the index; when several projects have it, none SHALL be chosen and `doctor`
+SHALL warn. `cl9 doctor --fix` SHALL fill in `parent_uuid` when the name resolves unambiguously.
 
 #### Scenario: Parent set by name
 - **WHEN** a child's manifest has `parent = "Boss"` only and `cl9 doctor --fix` runs
@@ -141,13 +155,12 @@ folders. A project's children are the registered projects whose parent link reso
 
 ### Requirement: Upgrades within v2 run as migrations
 `cl9 doctor --fix` SHALL run pending migrations for projects on an older v2 standard before other
-repairs. This change adds the first one, standard 1 → 2: assign a uuid, register the project and
-record its id in the manifest, and fill in `parent_uuid` where the parent name resolves. Projects
-from cl9 v1 are not supported.
+repairs, all of them in one go: standard 1 → 2 assigns a uuid and fills in `parent_uuid` where the parent name resolves,
+4 → 5 removes `id` from the manifest; the repairs that follow register the project. Projects from cl9 v1 are not supported.
 
 #### Scenario: Standard 1 project upgraded
-- **WHEN** a project with a standard-1 manifest (no uuid, no id) is repaired with `cl9 doctor --fix`
-- **THEN** its manifest is on standard 2 with a uuid and id, it is registered, and its own content is unchanged
+- **WHEN** a project with a standard-1 manifest (no uuid) is repaired with `cl9 doctor --fix`
+- **THEN** its manifest is on the current standard with a uuid and no id, it is registered, and its own content is unchanged
 
 #### Scenario: Normal commands refuse an old standard
 - **WHEN** a command that acts on one project, other than `doctor`, runs on a standard-1 project

@@ -1,4 +1,5 @@
-"""`cl9 global doctor`: index health, and tombstones for stale entries (ADR 0005 §7)."""
+"""`cl9 global doctor`: index health, removal of stale entries (ADR 0005 §7), and the one-time conversion of a machine
+from project numbers to uuids (ADR 0026 §3)."""
 
 from __future__ import annotations
 
@@ -6,14 +7,17 @@ import datetime as dt
 import shutil
 from pathlib import Path
 
-from . import env, index, projects
+import click
+
+from . import daemon, env, index, projects, schedule
 
 
 def check() -> tuple[list[tuple[index.Entry, str]], list[str]]:
-    """(errors: entry and message, warnings) for the live entries; reads manifests, runs nothing."""
+    """(errors: entry and message, warnings) for the entries; reads manifests and the schedule, runs nothing."""
     errors: list[tuple[index.Entry, str]] = []
-    names: dict[str, list[int]] = {}
-    for e, m in projects.registered():
+    reg = projects.registered()
+    names: dict[str, list[str]] = {}
+    for e, m in reg:
         if not Path(e.path).is_dir():
             errors.append((e, f"folder missing: {e.path}"))
         elif m is None:
@@ -21,13 +25,60 @@ def check() -> tuple[list[tuple[index.Entry, str]], list[str]]:
         elif m.uuid != e.uuid:
             errors.append((e, f"manifest uuid differs from the entry (folder holds another project): {e.path}"))
         else:
-            names.setdefault(m.name, []).append(e.id)
-    warns = [f"name {n!r} is shared by projects {', '.join(map(str, ids))}" for n, ids in names.items() if len(ids) > 1]
+            names.setdefault(m.name, []).append(projects.short(e.uuid, reg))
+    warns = [f"name {n!r} is shared by projects {', '.join(ids)}" for n, ids in names.items() if len(ids) > 1]
+    try:
+        warns += [f"{schedule.file()}: [{name}] does not run: {why}" for name, why in schedule.load().problems.items()]
+    except schedule.ScheduleError as e:
+        warns.append(e.message)
     return errors, warns
 
 
-def tombstone(idx: index.Index, ids: list[int]) -> Path:
-    """Back up the index, then mark these entries removed in idx. Returns the backup folder."""
+def unconverted() -> bool:
+    """Whether the index or cl9d's records still have numbers. Records that cannot be read say nothing about it."""
+    if index.load().old:
+        return True
+    try:
+        return schedule.numbered(schedule.load_state(numbers=True))
+    except schedule.ScheduleError:
+        return False
+
+
+def convert() -> list[str]:
+    """Numbers to uuids: cl9d's records first, then the index, which is what translates them. Both are backed up first.
+    Refused while cl9d runs. It can run again after it was interrupted anywhere. What it did, to print."""
+    stop = "cl9d runs: stop it first (`cl9 daemon uninstall`, or end `cl9 daemon run`); nothing was changed"
+    if daemon.running():
+        raise click.ClickException(stop)
+    with daemon.locked():  # none starts meanwhile
+        idx = index.load()
+        try:
+            state = schedule.load_state(numbers=True)
+        except schedule.ScheduleError as e:
+            raise click.ClickException(f"{e.message}; nothing was changed: move the file aside, then again") from None
+        said = [f"backup: {_backup(index.file(), schedule.state_file())}"]
+        if schedule.numbered(state):
+            said += schedule.convert(state, idx.numbers)
+            schedule.save_state(state)
+            said.append("converted cl9d's records to uuids")
+        if idx.old:
+            said += _numbers(idx)
+            index.Index(idx.projects).save()
+            said.append("rewrote the index without numbers")
+        return said
+
+
+def _numbers(idx: index.Index) -> list[str]:
+    """What the numbers meant, for the owner: the index is the last to know, and cron.toml is theirs to change."""
+    reg, live = projects.registered(), {e.uuid for e in idx.projects}
+    names = {e.uuid: m.name if m else "(manifest missing)" for e, m in reg}
+    said = ["the numbers were (for `to` in cron.toml, which takes whole uuids):"]
+    said += [f"  {n:<4} {uuid}  {names.get(uuid, '?')}" for n, uuid in sorted(idx.numbers.items()) if uuid in live]
+    return said
+
+
+def _backup(*files: Path) -> Path:
+    """Copies of those that exist, in a new folder."""
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     root = env.home() / "backups"
     root.mkdir(parents=True, exist_ok=True)
@@ -39,11 +90,18 @@ def tombstone(idx: index.Index, ids: list[int]) -> Path:
         except FileExistsError:
             n += 1
             bdir = root / f"{stamp}-{n}"
-    if index.file().exists():
-        shutil.copy2(index.file(), bdir / "index.toml")
-    now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
-    for e in idx.projects:
-        if e.id in ids:
-            e.removed = now
+    for f in files:
+        if f.exists():
+            shutil.copy2(f, bdir / f.name)
+    return bdir
+
+
+def remove(idx: index.Index, entries: list[index.Entry]) -> Path:
+    """Back up the index, then delete these entries from it. Returns the backup folder."""
+    if idx.old:
+        raise index.IndexOld
+    bdir = _backup(index.file())
+    gone = {(e.uuid, e.path) for e in entries}
+    idx.projects = [e for e in idx.projects if (e.uuid, e.path) not in gone]
     idx.save()
     return bdir

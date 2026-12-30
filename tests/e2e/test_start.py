@@ -3,6 +3,9 @@
 import json
 import subprocess
 import time
+import tomllib
+
+import pytest
 
 
 def make(sandbox, name, manager="tmux", status="active"):
@@ -11,6 +14,12 @@ def make(sandbox, name, manager="tmux", status="active"):
     text = f.read_text().replace('manager = "herdr"', f'manager = "{manager}"')
     f.write_text(text + (f'\n[labels]\nstatus = "{status}"\n' if status else ""))
     return p
+
+
+def terminal(project):
+    """What cl9 calls the project's terminal."""
+    uuid = tomllib.loads((project / ".cl9/project.toml").read_text())["uuid"]
+    return f"{project.name}-{uuid[:4]}"
 
 
 def sessions(tmux):
@@ -26,30 +35,43 @@ def wait_for(fn, timeout=5.0):
 
 
 def test_reboot_restore_via_broadcast(sandbox, tmux):
-    make(sandbox, "a")
+    a = make(sandbox, "a")
     make(sandbox, "b", status="inactive")
-    make(sandbox, "c")
+    c = make(sandbox, "c")
+    both = sorted([terminal(a), terminal(c)])
     r = sandbox.cl9("broadcast", "-l", "status=active", "--yes", "agent", "start")
     assert "3 projects" not in r.stdout
-    assert sessions(tmux) == ["cl9-1", "cl9-3"]
+    assert sessions(tmux) == both
     wait_for(lambda: all((sandbox.projects / n / ".cl9/master.pid").exists() for n in "ac"))
     r = sandbox.cl9("broadcast", "-l", "status=active", "--yes", "agent", "start")
     assert r.stdout.count("already running") == 2
-    assert sessions(tmux) == ["cl9-1", "cl9-3"]
+    assert sessions(tmux) == both
     pids = [read_pid_file(sandbox.projects / n)["pid"] for n in "ac"]
     tmux.kill()  # reboot
     assert sessions(tmux) == []
     wait_for(lambda: not any(sandbox.run(["ps", "-p", pid], check=False).returncode == 0 for pid in pids))  # they take a moment to die
     sandbox.cl9("broadcast", "-l", "status=active", "--yes", "agent", "start")
-    assert sessions(tmux) == ["cl9-1", "cl9-3"]
+    assert sessions(tmux) == both
 
 
 def test_running_check_is_exact_not_prefix(sandbox, tmux):
-    """cl9-1 is not running just because cl9-10 is (tmux targets match by prefix without `=`)."""
+    """`p-1234` is not open just because `p-12345` is (tmux targets match by prefix without `=`)."""
     p = make(sandbox, "p")
-    tmux.start("cl9-10", "sleep 60")
+    tmux.start(f"{terminal(p)}5", "sleep 60")
     assert "started in tmux" in sandbox.cl9("agent", "start", cwd=p).stdout
-    assert sessions(tmux) == ["cl9-1", "cl9-10"]
+    assert sessions(tmux) == [terminal(p), f"{terminal(p)}5"]
+
+
+@pytest.mark.parametrize("old", ["cl9-7", "earlier-name"])
+def test_an_open_terminal_under_another_name_is_not_missed(sandbox, tmux, old):
+    """A terminal from before standard 5, or from before the project was renamed, still belongs to the project."""
+    p, other = make(sandbox, "p"), make(sandbox, "other")
+    old = old if old.startswith("cl9-") else f"{old}-{terminal(p)[-4:]}"
+    tmux.run("new-session", "-d", "-s", old, "-c", str(p), "sleep 60")
+    tmux.run("new-session", "-d", "-s", "cl9-3", "-c", str(sandbox.root), "sleep 60")  # not in this project's folder
+    r = sandbox.cl9("agent", "start", cwd=p, check=False)
+    assert r.returncode == 1 and f"{old} is still open" in r.stderr
+    assert "started in tmux" in sandbox.cl9("agent", "start", cwd=other).stdout
 
 
 def read_pid_file(p):
@@ -62,12 +84,12 @@ def test_fresh_start_records_the_session_once(sandbox, tmux):
     before = (p / ".cl9/project.toml").read_bytes()
     (p / ".cl9/master.pid").write_text("session=gone\npid=999999\nstarted=x\nterminal=-\nstate=idle\nsince=x\n")  # leftover
     assert json.loads((p / ".cl9/state.json").read_text()) == {"agent": {"session": ""}}
-    tmux.start("cl9-1", "sleep 60")  # the session name is taken: the launch fails
+    tmux.start(terminal(p), "sleep 60")  # the session name is taken: the launch fails
     r = sandbox.cl9("agent", "start", cwd=p, check=False)
-    assert r.returncode == 1 and "cl9-1 is still open" in r.stderr
+    assert r.returncode == 1 and f"{terminal(p)} is still open" in r.stderr
     assert not (p / ".cl9/master.pid").exists()  # the stale record was dropped before the launch
     assert (p / ".cl9/project.toml").read_bytes() == before  # a failed launch leaves the manifest untouched
-    tmux.run("kill-session", "-t", "cl9-1")
+    tmux.run("kill-session", "-t", terminal(p))
     sandbox.cl9("agent", "start", cwd=p, env={"HC_TERMINAL_ID": "outer-terminal"})  # launched from a Herdr terminal
     toml = (p / ".cl9/project.toml").read_text()
     assert toml == before.decode()  # a start writes no configuration

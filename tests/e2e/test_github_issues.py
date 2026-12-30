@@ -115,7 +115,7 @@ def test_leaving_a_task_for_another_project(sandbox):
     assert "issue" not in (a / ".beads/issues.jsonl").read_text()
     assert title in sandbox.cl9("task", "list", cwd=b).stdout
 
-    id = sandbox.cl9("task", "create", "An export", "--to", "1", "-f", "-", cwd=b, input="From stdin\n").stdout.strip()  # alpha, by its id, in beads
+    id = sandbox.cl9("task", "create", "An export", "--to", "alpha", "-f", "-", cwd=b, input="From stdin\n").stdout.strip()  # alpha, in beads
     assert id == "alpha-1" and (a / ".beads/alpha-1.txt").read_text() == "From stdin\n\nLeft by the agent of the cl9 project beta."
     sandbox.cl9("task", "create", "My own", "-d", "Text", "--to", "beta", cwd=b)
     sandbox.cl9("task", "create", "Mine too", cwd=b)
@@ -140,10 +140,10 @@ def test_who_is_meant_must_be_clear(sandbox):
     m = b / ".cl9/project.toml"
     m.write_text(m.read_text().replace('name = "other"', 'name = "twin"'))
     say = lambda *args: sandbox.cl9("task", "create", "x", *args, cwd=a, check=False).stderr
-    assert "use an id, 1 or 2" in say("--to", "twin") and "no project 'nobody'" in say("--to", "nobody") and "no project '9'" in say("--to", "9")
-    assert "broadcast already says" in sandbox.cl9("broadcast", "--yes", "1,2", "task", "create", "x", "--to", "2", check=False).stderr
+    assert "fits several projects" in say("--to", "twin") and "no project 'nobody'" in say("--to", "nobody") and "no project '9'" in say("--to", "9")
+    assert "broadcast already says" in sandbox.cl9("broadcast", "--yes", "task", "create", "x", "--to", "other", check=False).stderr
     assert [(p / ".beads/issues.jsonl").read_text() for p in (a, b)] == ["", ""]
-    sandbox.cl9("broadcast", "--yes", "1,2", "task", "create", "Same for both")
+    sandbox.cl9("broadcast", "--yes", "task", "create", "Same for both")
     assert ["Same for both" in (p / ".beads/issues.jsonl").read_text() for p in (a, b)] == [True, True]
 
 

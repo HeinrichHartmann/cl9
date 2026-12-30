@@ -25,9 +25,9 @@ LATE = timedelta(hours=3)  # after this a prompt is not sent any more
 STALE = timedelta(minutes=2)  # without a round for this long, something is wrong with the daemon
 KEYS = ("cron", "to", "text")
 
-# a `to` -> the ids of the projects it means now, the ids it names that no project has, and the ids of projects whose
+# a `to` -> the uuids of the projects it means now, the uuids it names that no project has, and the uuids of projects whose
 # manifest cannot be read, so that nobody knows whether it means them
-Select = Callable[[str], tuple[list[int], list[int], list[int]]]
+Select = Callable[[str], tuple[list[str], list[str], list[str]]]
 
 
 class ScheduleError(click.ClickException):
@@ -36,6 +36,10 @@ class ScheduleError(click.ClickException):
 
 class StateBroken(ScheduleError):
     """The state file can be read, but it is not the state of cl9d."""
+
+
+class StateOld(ScheduleError):
+    """The records name projects by number (before standard 5): nobody can tell what has been sent to whom."""
 
 
 @dataclass(frozen=True)
@@ -142,7 +146,7 @@ def late(due: str, now: datetime) -> bool:
 class Waiting:
     """One prompt for one project that is not sent yet."""
     entry: str
-    project: int
+    project: str  # uuid
     due: str  # UTC, as `stamp` writes it
 
     @property
@@ -156,26 +160,26 @@ class Event:
     """What happened to a prompt: a line in the audit log and in the daemon's."""
     event: str  # due | waiting | sent | outdated | dropped | uncertain | failed
     entry: str
-    project: int
+    project: str  # uuid
     msg: str
     detail: str = ""
 
     def __str__(self) -> str:
-        return f"{self.entry}: project {self.project}: {self.event} {self.msg}" + (f" ({self.detail})" if self.detail else "")
+        return f"{self.entry}: project {self.project[:8]}: {self.event} {self.msg}" + (f" ({self.detail})" if self.detail else "")
 
 
 @dataclass
 class State:
     handled: dict[str, dict[str, str]] = field(default_factory=dict)  # entry -> {cron, at}: the last time dealt with
     waiting: list[Waiting] = field(default_factory=list)
-    # entry -> project id -> {result, time, msg, detail}; result: sent | sending | waiting | outdated | uncertain | failed
+    # entry -> project uuid -> {result, time, msg, detail}; result: sent | sending | waiting | outdated | uncertain | failed
     results: dict[str, dict[str, dict[str, str]]] = field(default_factory=dict)
     last_round: str = ""  # when the daemon last got through one
 
     def note(self, w: Waiting, result: str, now: datetime, detail: str = "") -> None:
-        self.results.setdefault(w.entry, {})[str(w.project)] = {"result": result, "time": stamp(now), "msg": w.msg, "detail": detail}
+        self.results.setdefault(w.entry, {})[w.project] = {"result": result, "time": stamp(now), "msg": w.msg, "detail": detail}
 
-    def drop(self, entry: str, project: int) -> None:
+    def drop(self, entry: str, project: str) -> None:
         self.waiting = [w for w in self.waiting if (w.entry, w.project) != (entry, project)]
 
     def finish(self, w: Waiting, result: str, now: datetime, detail: str = "") -> None:
@@ -186,12 +190,13 @@ class State:
     def discard(self, w: Waiting) -> Event:
         """`w` is not to be sent after all: it and its `waiting` are gone. What to report."""
         self.drop(w.entry, w.project)
-        if self.results.get(w.entry, {}).get(str(w.project), {}).get("msg") == w.msg:
-            del self.results[w.entry][str(w.project)]
+        if self.results.get(w.entry, {}).get(w.project, {}).get("msg") == w.msg:
+            del self.results[w.entry][w.project]
         return Event("dropped", w.entry, w.project, w.msg, "the schedule has changed")
 
 
-def load_state() -> State:
+def load_state(numbers: bool = False) -> State:
+    """Records with project numbers are an error (StateOld), except for the conversion, which asks for them."""
     try:
         data = json.loads(state_file().read_text())
         state = State(data["handled"], [Waiting(**w) for w in data["waiting"]], data["results"], data.get("last_round", ""))
@@ -202,6 +207,8 @@ def load_state() -> State:
         for r in [r for per_project in state.results.values() for r in per_project.values()]:
             _ = r["result"], r["time"], r["msg"]
         _ = [h["cron"] for h in state.handled.values()]
+        if not numbers and numbered(state):
+            raise StateOld(f"{state_file()} still has project numbers: stop cl9d and run `cl9 global doctor --fix`")
         return state
     except FileNotFoundError:
         return State()
@@ -209,6 +216,48 @@ def load_state() -> State:
         raise ScheduleError(f"cannot read {state_file()}: {e}") from None
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         raise StateBroken(f"wrong content in {state_file()}: {type(e).__name__}: {e}") from None
+
+
+def numbered(state: State) -> bool:
+    return any(isinstance(w.project, int) for w in state.waiting) or any(
+        k.isdecimal() for per_project in state.results.values() for k in per_project)
+
+
+# `sent` and its like: it went out, or may have, so it is never sent again
+OUT = ("sent", "sending", "uncertain")
+
+
+def _weight(r: dict[str, str]) -> tuple[str, int, str]:
+    """Which of two records of one entry and project says more: the later message, then what is known to be done with it."""
+    return r["msg"], 2 if r["result"] in OUT else 0 if r["result"] == "waiting" else 1, r["time"]
+
+
+def convert(state: State, uuids: dict[int, str]) -> list[str]:
+    """Replace project numbers in the records by uuids. Records that are converted already stay as they are, so it can be
+    repeated. A number that is not in `uuids` means no project: its records are left out, and told. Two numbers can be
+    one project (removed, then registered again): their records are merged, and what was dealt with does not wait."""
+    said: list[str] = []
+    for name, per_project in state.results.items():
+        merged: dict[str, dict[str, str]] = {}
+        for key, r in per_project.items():
+            uuid = uuids.get(int(key)) if key.isdecimal() else key
+            if uuid is None:
+                said.append(f"unknown project number {key}: left out the record of {r['msg']} ({r['result']}) of [{name}]")
+            elif uuid not in merged or _weight(r) > _weight(merged[uuid]):
+                merged[uuid] = r
+        state.results[name] = merged
+    waiting: dict[tuple[str, str], Waiting] = {}
+    for w in sorted(state.waiting, key=lambda w: w.due):
+        number = w.project if isinstance(w.project, int) else None
+        uuid = uuids.get(number) if number is not None else w.project
+        if uuid is None:
+            said.append(f"unknown project number {number}: the waiting prompt {w.msg} is left out (it is in the backup)")
+            continue
+        r = state.results.get(w.entry, {}).get(uuid)
+        if r is None or r["msg"] < w.msg or r["result"] == "waiting":
+            waiting[w.entry, uuid] = Waiting(w.entry, uuid, w.due)
+    state.waiting = list(waiting.values())
+    return said
 
 
 def set_state_aside() -> Path:
@@ -241,7 +290,7 @@ def interrupted(state: State) -> list[Event]:
         for pid, r in per_project.items():
             if r["result"] == "sending":
                 r["result"] = "uncertain"
-                said.append(Event("uncertain", name, int(pid), r["msg"], "not sent again"))
+                said.append(Event("uncertain", name, pid, r["msg"], "not sent again"))
     return said
 
 
@@ -250,7 +299,7 @@ def advance(state: State, schedule: Schedule | None, now: datetime, select: Sele
     to report. `schedule` None: the file cannot be read, so nothing becomes due and what waits is kept."""
     said: list[Event | str] = []
     for w in [w for w in state.waiting if late(w.due, now)]:
-        why = state.results.get(w.entry, {}).get(str(w.project), {}).get("detail", "")
+        why = state.results.get(w.entry, {}).get(w.project, {}).get("detail", "")
         state.finish(w, "outdated", now, why)
         said.append(Event("outdated", w.entry, w.project, w.msg, why))
     if schedule is None:
@@ -274,9 +323,9 @@ def advance(state: State, schedule: Schedule | None, now: datetime, select: Sele
             continue
         state.handled[name] = {"cron": entry.cron, "at": stamp(due)}
         if unknown:
-            said.append(f"{name}: unknown project id: {', '.join(map(str, unknown))}")
+            said.append(f"{name}: unknown project: {', '.join(unknown)}")
         if unreadable:
-            said.append(f"{name}: left out, manifest missing or unreadable: project {', '.join(map(str, unreadable))}")
+            said.append(f"{name}: left out, manifest missing or unreadable: project {', '.join(unreadable)}")
         if not ids:
             said.append(f"{name}: no project matches {entry.to!r}")
         for pid in ids:
@@ -296,7 +345,7 @@ def advance(state: State, schedule: Schedule | None, now: datetime, select: Sele
 
 def next_up(state: State, schedule: Schedule) -> list[Waiting]:
     """The prompts to try in this round: for each project its oldest one whose entry is right."""
-    out: dict[int, Waiting] = {}
+    out: dict[str, Waiting] = {}
     for w in sorted(state.waiting, key=lambda w: (w.due, w.entry)):
         if w.entry in schedule.entries:
             out.setdefault(w.project, w)

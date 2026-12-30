@@ -68,7 +68,7 @@ def test_the_commands_are_shown_and_need_a_terminal(linux, monkeypatch):
     assert f"--comment 'cl9 {UUID}' cl9-my-app" in r.output and "nothing changed: confirm on a terminal" in r.output
     old = linux / ".cl9/project.toml"  # what comes along without asking is named too
     text = old.read_text()
-    old.write_text(text.replace("standard = 4", "standard = 3"))
+    old.write_text(text.replace("standard = 5", "standard = 3"))
     r = CliRunner().invoke(main, ["doctor", str(linux), "--fix", "--yes"])
     assert "without asking" in r.output and "migrations pending" in r.output and "standard = 3" in old.read_text()
     old.write_text(text)

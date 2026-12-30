@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from .. import env
 from ..parts import ScreenError
+from .process import Timeout, capture
 from .terminals import TIMEOUT, Terminals
 
 
@@ -17,7 +18,19 @@ class Tmux(Terminals):
         return ["tmux", *(["-f", conf] if conf else []), *(["-L", sock] if sock else []), *args]
 
     def _run_argv(self, command: Sequence[str]) -> list[str]:
-        return self._argv("new-session", "-d", "-s", f"cl9-{self.project.spec.id}", "-c", str(self.project.path), "--", *command)
+        return self._argv("new-session", "-d", "-s", self._name(), "-c", str(self.project.path), "--", *command)
+
+    def _open(self) -> list[str]:
+        """Sessions that were started in this folder. Without a server there is none."""
+        try:
+            r = capture(self._argv("-u", "list-sessions", "-F", "#{session_name} #{session_path}"), timeout=TIMEOUT)
+        except OSError as e:
+            raise ScreenError(f"cannot run tmux: {e}") from None
+        except Timeout:
+            raise ScreenError(f"tmux did not answer within {TIMEOUT} s") from None
+        here = str(self.project.path.resolve())
+        found = [line.partition(" ") for line in r.stdout.splitlines()] if r.returncode == 0 else []
+        return [name for name, _, path in found if self._ours(name) and os.path.realpath(path) == here]
 
     def run(self, command: Sequence[str]) -> None:
         self._launch("tmux new-session", self._run_argv(command))

@@ -12,7 +12,7 @@ v1 (the session manager) lives on the `v1` branch.
 
 | Part | Where |
 |---|---|
-| Manifest: name, type, advisory parent, master session, screen manager, tools, tasks | `.cl9/project.toml` (local state in `.cl9/local/`, gitignored) |
+| Manifest: uuid, name, type, advisory parent, master session, screen manager, tools, tasks | `.cl9/project.toml` (local state in `.cl9/local/`, gitignored) |
 | Day-one brief for the master agent | `AGENTS.md`, with `CLAUDE.md` → `AGENTS.md` |
 | Tasks | the issues of the GitHub repository (`gh` on PATH and logged in), beads (`.beads/`, `bd` on PATH), a Todoist project (`td` on PATH and logged in), or a Linear project (`linear` on PATH and logged in) |
 | Knowledge | `wiki/index.md`, `wiki/schemas/page.schema.json`, markdown pages with front matter |
@@ -25,21 +25,21 @@ v1 (the session manager) lives on the `v1` branch.
 cl9 init [PATH] -t <type> [--parent P] [--agent claude|opencode] [--agent-args ARGS] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates, registers, repairs
-cl9 list [--all] [--json]                                      # all projects: id, name, what the agent is doing, folder
+cl9 list [--json]                                              # all projects: name, uuid, what the agent is doing, folder
 cl9 task|wiki|presentation list [--json]                       # this project's tasks (--all: closed too), wiki pages, presentations
 cl9 task create TITLE [-d TEXT | -f FILE] [--to PROJECT] [--public]
                                                                # add a task here, or leave one for another project (GitHub issues, beads); --public: where everybody can read it
-cl9 info [--json]                                              # this project: id, name, type, labels, standard, path, master state
+cl9 info [--json]                                              # this project: uuid, name, type, labels, standard, path, master state
 cl9 activate | deactivate                                      # set label status=active|inactive in this project
 cl9 agent start|stop|restart|pin|reset                         # the project's agent, see below
 cl9 send [--force] "<text>"                                    # type text + a reply instruction into the master session (refused while it is working/blocked); prints the msg id
 cl9 msg ls|show <id> [--json]                                  # messages sent to this project and their replies; `msg reply <id> [-f FILE] [--status done|partial|declined]` writes one
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
-cl9 broadcast [-l key=value] [--yes] [--keep-going] [--json] [IDS] <cmd> [args]
+cl9 broadcast [-p PROJECTS] [-l key=value] [--yes] [--keep-going] [--json] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt)
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every indexed project, project selector on the logo
-cl9 global doctor [--fix --yes]                                 # index health; --fix tombstones stale entries (index backed up)
+cl9 global doctor [--fix --yes]                                 # index health; --fix --yes removes stale entries (index backed up)
 cl9 daemon run [--host HOST] [--port PORT]                     # cl9d: the UI for all projects (port 8790) and the scheduled prompts
 cl9 daemon install | uninstall | status                        # the same as a launchd agent (macOS): at login, and again when it ends
 cl9 cron list [--json]                                         # each scheduled prompt's next time and last result per project
@@ -47,6 +47,30 @@ cl9 cron list [--json]                                         # each scheduled 
 
 Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index.toml`). Skills install under
 `$CL9_SKILL_HOME` (default `HOME`).
+
+### Which project
+
+A project has a `uuid`, made once, and a `name`, the owner's to change. It has no number
+([`adr/0026-uuids-and-names.md`](adr/0026-uuids-and-names.md)). Wherever a command takes a project, give its name or the
+beginning of its uuid (at least 4 characters); upper and lower case do not matter. It must fit exactly one project, else cl9
+lists what fits and does nothing. Lists show 4 characters of the uuid, more where 4 are not unique; `--json` has all of it.
+
+```bash
+cl9 broadcast -p math,penny agent start
+cl9 task create "Fix the export" --to 77c2
+```
+
+Terminals are called after the name and the uuid, such as `math-b0a1`.
+
+**From project numbers (before standard 5), once per machine**, in this order:
+
+```bash
+cl9 daemon uninstall               # stop cl9d (or end `cl9 daemon run`)
+cl9 global doctor --fix            # backs up, converts cl9d's records and the index; prints which uuid each number was
+cl9 broadcast --yes doctor --fix   # each project: removes `id` from its manifest
+# in ~/.cl9/cron.toml, replace numbers in `to` by whole uuids
+cl9 daemon install                 # cl9d does not start on records with numbers
+```
 
 ### The agent
 
@@ -118,7 +142,7 @@ cl9 reads it, and there is none in a project.
 ```toml
 [morning]
 cron = "30 7 * * mon-fri"    # five fields, local time
-to = "status=active"         # a label, as `broadcast -l`; or ids "1,4"; or "all"
+to = "status=active"         # a label, as `broadcast -l`; or whole uuids, comma-separated; or "all". No names.
 text = "Morning routine: check open tasks and tell me what needs me."
 ```
 

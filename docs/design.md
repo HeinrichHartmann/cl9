@@ -136,9 +136,9 @@ own installers, not per project. `doctor` checks the cl9 skill is present and cu
 | `cl9 init PATH -t TYPE [--parent] [--session] [--agent NAME] [--agent-args ARGS]` | manifest, `.cl9/AGENTS.md` + pointer, wiki skeleton, `.cl9/local`, beads tracker |
 | `cl9 doctor [PATH] [--fix]` (`lint`) | what differs from the standard and the manifest; `--fix` repairs it and prints what is left (ADR 0016) |
 | `cl9 skill install / status` | global skill |
-| `cl9 info [--json]` | this project: id, name, type, labels, standard, path |
+| `cl9 info [--json]` | this project: uuid, name, type, labels, standard, path |
 | `cl9 run -- CMD` | run CMD in the project's folder and environment |
-| `cl9 broadcast [-l k=v] [IDS] CMD` | `cl9 CMD` in each selected project (portfolio list: `broadcast info`; check all: `broadcast doctor`) |
+| `cl9 broadcast [-p PROJECTS] [-l k=v] CMD` | `cl9 CMD` in each selected project (portfolio list: `broadcast info`; check all: `broadcast doctor`) |
 | `cl9 global ls` | the index as stored |
 | `cl9 daemon run / install / uninstall / status` | cl9d: the UI for all projects and the scheduled prompts (ADR 0018) |
 | `cl9 cron list` | the owner's schedule and what became of it |
@@ -169,7 +169,7 @@ field in every page) is allowed only because the header format is cl9's; it chan
 structure, never the prose.
 
 ### 9.2 Standard version
-- The manifest records the standard a project is on: `standard = 1` in `.cl9/project.toml`.
+- The manifest records the standard a project is on: `standard = N` in `.cl9/project.toml`.
   This is separate from the cl9 package version: many releases share one standard; the
   standard only bumps when a migration exists.
 - `doctor` compares it with the current standard: older → warn "N migrations pending,
@@ -215,21 +215,21 @@ cl9 owns the task and wiki *systems*, so it is responsible for their data surviv
 cl9 owns the contract a federation relies on, and builds its first step.
 
 **Contract (standardized now):** discovery via the project index `$CL9_HOME/index.toml` (default `~/.cl9`) plus
-manifests, with no projects root; identity (`uuid`, index `id`, `path`, label `name`) and relations (`type`, `parent` + `parent_uuid`); read interfaces (beads,
+manifests, with no projects root; identity (`uuid`), label `name`, `path` and relations (`type`, `parent` + `parent_uuid`); read interfaces (beads,
 wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`.
 
 **Step 1 (to build):**
-- Index `$CL9_HOME/index.toml`: the only source of "all projects" and children. Entries: `id` (low
-  integer, increasing, never reused), `uuid`, resolved `path`. `init` registers and refuses on an
+- Index `$CL9_HOME/index.toml`: the only source of "all projects" and children. A set of entries: `uuid`, resolved
+  `path`, time of registration (ADR 0026); a removed project is deleted from it. `init` registers and refuses on an
   initialised folder; `doctor` checks (unregistered / moved / copied, by uuid); `doctor --fix`
   registers, updates moved paths and runs migrations; pruning later. No backward compatibility.
-- Identity: `uuid` identifies, `id` selects, `path` locates, `name` is a label that may clash (doctor
+- Identity: `uuid` identifies, the name or the beginning of the uuid selects (exactly one project, else nothing), `path` locates, `name` is a label that may clash (doctor
   warns); the local manifest is authoritative for the name; doctor warns if folder, name and GitHub
   repo differ (never renames).
 - Labels: free-form `[labels]` in the manifest; `status` (active/inactive) is a label; `type` is still a manifest field and selectable as the label `type`.
 - **One command set:** every command is project-local (`cl9 info|doctor|run|start|send|msg`);
-  `cl9 broadcast [-l key=value] [ids] <cmd>` calls the same function for each selected project, with one confirmation and a summary. Guards live in the local commands.
-- Selection now: comma-separated ids and one `-l key=value`; default all; more selector forms only
+  `cl9 broadcast [-p names-or-uuids] [-l key=value] <cmd>` calls the same function for each selected project, with one confirmation and a summary. Guards live in the local commands.
+- Selection now: `-p`, comma-separated, and one `-l key=value`; default all; more selector forms only
   when needed, with exact kubectl semantics.
 - Messages: `send` delivers text + "reply with `cl9 msg reply <id>`"; sent/reply files in each
   project's `.cl9/msgs/`; `cl9 broadcast msg show <id>` collects. cl9 owns the transport only.
