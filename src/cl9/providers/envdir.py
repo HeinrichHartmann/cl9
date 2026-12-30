@@ -20,7 +20,8 @@ from .repo import git
 FOLDER = "secrets"
 # $1 the project's folder. `inside FILE`: a file, and in the secrets folder of this project also when it is reached by a link.
 # `foreign`: somebody else's folder
-PROLOGUE = f'''_cl9r=$(cd -P "$1" && pwd -P) || exit 1; _cl9d=$1/{FOLDER}
+PROLOGUE = f'''_cl9r=$(cd -P "$1" && pwd -P) || exit 1
+_cl9d=$1/{FOLDER}
 there() {{ [ -e "$_cl9d" ] || [ -L "$_cl9d" ]; }}
 folder() {{ [ "$(cd -P "$_cl9d" 2>/dev/null && pwd -P)" = "$_cl9r/{FOLDER}" ]; }}
 ignored() {{ [ -f "$_cl9d/.gitignore" ] && [ ! -L "$_cl9d/.gitignore" ] && [ "$(cat "$_cl9d/.gitignore")" = "*" ]; }}
@@ -40,26 +41,32 @@ mkdir -p "$_cl9d" && folder || refuse "{NOT_A_FOLDER}"
 ignored || printf '*\\n' > "$_cl9d/.gitignore" || exit 1
 chmod 700 "$_cl9d" || exit 1
 '''
-# names of our own are `_cl9*`: a secret called like a variable of this script would be changed by it. `export` says what it
-# was given when it fails, so it is not heard
-LOAD = PROLOGUE + f'''_cl9nl="
-"
-if ! there; then :
-elif ! folder; then echo "cl9: {NOT_A_FOLDER}, no secret is set" >&2
-elif foreign; then echo "cl9: {FOREIGN}, no secret is set" >&2
-else
-  for _cl9f in "$_cl9d"/*; do
-    _cl9n=${{_cl9f##*/}}
-    case $_cl9n in "*"|[0-9]*|*[!A-Za-z0-9_]*|_cl9*) continue ;; esac
-    inside "$_cl9f" || {{ echo "cl9: {FOLDER}/$_cl9n is no file in that folder, not set" >&2; continue; }}
-    _cl9v=$(cat "$_cl9f" && echo .) || continue
-    _cl9v=${{_cl9v%.}}
-    command export "$_cl9n=${{_cl9v%"$_cl9nl"}}" 2>/dev/null
-  done
-fi
-unset _cl9r _cl9d _cl9f _cl9n _cl9v _cl9nl
-shift
-exec "$@"'''
+ARG_LIMIT = 131072  # Linux: the most one variable may take, `NAME=value` and the byte that ends it
+# One line: a screen manager may hand the command on through a shell. Names of our own are `_cl9*`: a secret called like a
+# variable of this script would be changed by it. A variable too large would stop every start, and a NUL would be lost.
+# `export` says what it was given when it fails, so it is not heard
+SKIP = f'''{{{{ echo "cl9: {FOLDER}/$_cl9n {{}}, not set" >&2; continue; }}}}'''
+LOOP = "; ".join([
+    'for _cl9f in "$_cl9d"/*',
+    'do _cl9n=${_cl9f##*/}',
+    'case $_cl9n in "*"|[0-9]*|*[!A-Za-z0-9_]*|_cl9*) continue ;; esac',
+    f'inside "$_cl9f" || {SKIP.format("is no file in that folder")}',
+    '_cl9s=$(wc -c < "$_cl9f") || continue',
+    f'[ "$((_cl9s + ${{#_cl9n}} + 2))" -le {ARG_LIMIT} ] || {SKIP.format("is too large for a variable")}',
+    f"[ \"$(LC_ALL=C tr -d '\\000' < \"$_cl9f\" | wc -c)\" -eq \"$_cl9s\" ] || {SKIP.format('has NUL bytes')}",
+    '_cl9v=$(cat "$_cl9f" && echo .) || continue',
+    '_cl9v=${_cl9v%.}',
+    'command export "$_cl9n=${_cl9v%"$_cl9nl"}" 2>/dev/null',
+    "done"])
+LOAD = "; ".join([
+    *PROLOGUE.strip().split("\n"),
+    '_cl9nl=$(printf "\\n.")',
+    "_cl9nl=${_cl9nl%.}",
+    (f'''if ! there; then :; elif ! folder; then echo "cl9: {NOT_A_FOLDER}, no secret is set" >&2; '''
+    f'''elif foreign; then echo "cl9: {FOREIGN}, no secret is set" >&2; else {LOOP}; fi'''),
+    "unset _cl9r _cl9d _cl9f _cl9n _cl9s _cl9v _cl9nl",
+    "shift",
+    'exec "$@"'])
 LIST = PROLOGUE + f'''there || exit 0
 {USABLE}for f in "$_cl9d"/*; do inside "$f" && printf '%s\\n' "${{f##*/}}"; done; exit 0'''
 GET = PROLOGUE + f'''there || refuse "no secret $2"

@@ -18,4 +18,4 @@
 - `cl9 list` and `registry refresh` ask each machine once, for exactly the locations in the registry here, all at the same time. They never change a location and never mention projects
   that are not in the registry here.
 - `cl9 list` without entries elsewhere prints exactly what it does today.
-- `-p` works for the commands about one project (`command(BOTH, …)`) and `secret unlock/lock`. With others it is refused.
+- `-p` works for the commands about one project (`command(BOTH, …)`) and `secrets set/get/list` (first: the commands of the gopass store, since ADR 0029 gone). With others it is refused.

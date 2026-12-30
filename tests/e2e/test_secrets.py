@@ -1,9 +1,13 @@
 """Secrets as files (ADR 0029): the commands, and what a started command sees. With a user of its own: test_unix_user.py."""
 
+import json
 import os
+import pty
 import re
+import select
 import shutil
 import subprocess
+import sys
 import time
 
 import pytest
@@ -212,6 +216,8 @@ def test_the_agent_starts_with_them(sandbox, tmux):
         assert time.monotonic() < end, "the agent did not start"
         time.sleep(0.02)
     assert out.read_text() == "s3cret"
+    launch = json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["screen"]["launch"]
+    assert "sh" in launch and not [a for a in launch if "\n" in a]  # a screen manager may join them into a shell line
     assert "s3cret" not in " ".join(tmux.run("list-panes", "-a", "-F", "#{pane_start_command}").stdout.split())
 
 
@@ -225,3 +231,102 @@ def test_on_another_machine(sandbox):
     assert raw(sandbox, None, "-p", "venus", "secrets", "get", "TOKEN") == VALUE.encode()
     assert sandbox.cl9("-p", "venus", "secrets", "list").stdout == "TOKEN\n"
     assert not [c for c in calls(sandbox) if "line one" in c["command"]]
+
+
+def typed(sandbox, project, data):
+    """`secrets set TOKEN` on a terminal, `data` typed after the prompt: what it said, and whether the shell got some of it."""
+    left = "import select; print('LEFT' if select.select([0], [], [], 0.5)[0] else 'CLEAN')"
+    pid, fd = pty.fork()
+    if not pid:
+        os.chdir(project)
+        os.execve("/bin/sh", ["sh", "-c", '"$1" secrets set TOKEN; echo "exit $?"; "$2" -c "$3"', "sh", sandbox.env["CL9_BIN"], sys.executable, left], sandbox.env)
+    out, end = b"", time.monotonic() + 30
+    while time.monotonic() < end:
+        if select.select([fd], [], [], 0.1)[0]:
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            out += chunk
+        if data and b"< FILE): " in out:
+            while data:
+                data = data[os.write(fd, data[:1024]):]
+                time.sleep(0.001)
+    os.close(fd)
+    os.waitpid(pid, 0)
+    return out.decode(errors="replace")
+
+
+@pytest.mark.parametrize("value", ["plain", "  with 'quotes' \"and\" grüße 雪 ", "x" * (1000 if sys.platform == "darwin" else 4094)])
+def test_a_line_typed_on_a_terminal(sandbox, value):
+    p = sandbox.project("p")
+    out = typed(sandbox, p, value.encode() + b"\n")
+    assert "exit 0" in out and "CLEAN" in out and "one line" in out and value not in out, out[-500:]
+    assert (p / "secrets/TOKEN").read_bytes() == value.encode() + b"\n"
+
+
+@pytest.mark.parametrize(("data", "says"), [
+    (b"first\nsecond\nthird\n", "more than one line"), (b"first\nhalf a li", "more than one line"), (b"first\n\n", "more than one line"),
+    (b"y" * 5000 + b"\n", "longer than a terminal takes"), (b"\n", "empty value")])
+def test_what_a_terminal_would_cut_is_not_stored(sandbox, data, says):
+    p = sandbox.project("p")
+    out = typed(sandbox, p, data)
+    assert says in out and "exit 1" in out and "CLEAN" in out, out[-500:]
+    assert os.listdir(p / "secrets") == [".gitignore"] and "second" not in out and "yyyy" not in out
+
+
+def test_what_cannot_be_a_variable_does_not_stop_the_start(sandbox):
+    p = sandbox.project("p")
+    sandbox.cl9("secrets", "set", "OK", cwd=p, input="fine")
+    fits = 131072 - len("FITS") - 2  # what Linux takes for one variable
+    for name, data in (("FITS", b"x" * fits), ("LARGE", b"x" * (fits + 10)), ("NUL", b"a\0b"), ("LATIN", b"\xff\xfe")):
+        raw(sandbox, p, "secrets", "set", name, data=data)
+    code = "import os; e = os.environb; print(len(e[b'FITS']), e[b'OK'], e[b'LATIN'], b'LARGE' in e, b'NUL' in e)"
+    r = sandbox.cl9("run", "--", sys.executable, "-c", code, cwd=p)
+    assert r.stdout == f"{fits} b'fine' b'\\xff\\xfe' False False\n", r.stdout
+    assert "secrets/LARGE is too large for a variable, not set" in r.stderr and "secrets/NUL has NUL bytes, not set" in r.stderr
+    assert "xxxx" not in r.stderr
+
+
+def stand_in(path, script):
+    path.write_text("#!/bin/sh\n" + script)
+    path.chmod(0o755)
+    return str(path)
+
+
+# each says in the log whether the secret was set when it ran: the order is isolation, environment, loader
+def with_claude(sandbox):
+    """A PATH with a `claude`: under mise cl9 looks whether it is there, and not every machine has one."""
+    (sandbox.root / "bin").mkdir(exist_ok=True)
+    stand_in(sandbox.root / "bin/claude", "exit 0\n")
+    return f"{sandbox.root / 'bin'}:{sandbox.env['PATH']}"
+
+
+def test_with_mise(sandbox):
+    p = sandbox.project("p")
+    f, log = p / ".cl9/project.toml", sandbox.root / "order"
+    f.write_text(f.read_text() + '\n[environment]\nprovider = "mise"\n')
+    sandbox.cl9("secrets", "set", "TOKEN", cwd=p, input="s3cret")
+    mise = stand_in(sandbox.root / "mise", f'[ "$1" = exec ] || exit 0\nshift 2\necho "mise ${{TOKEN-unset}}" >> {log}\n'
+                    'export TOKEN=of-mise FROM_MISE=1\nexec "$@"\n')
+    r = sandbox.cl9("run", "--", "sh", "-c", 'echo "$TOKEN $FROM_MISE"', cwd=p, env={"CL9_MISE": mise, "PATH": with_claude(sandbox)})
+    assert r.stdout == "s3cret 1\n" and log.read_text().splitlines()[-1] == "mise unset", r.stdout + log.read_text()
+
+
+def test_with_nono(sandbox):
+    p = sandbox.project("p")
+    f, log = p / ".cl9/project.toml", sandbox.root / "order"
+    f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "nono"')
+                 + '\n[environment]\nprovider = "mise"\n')
+    nono = stand_in(sandbox.root / "nono", f'case " $* " in *" --dry-run "*) exit 0 ;; esac\nwhile [ "$1" != -- ]; do shift; done; shift\n'
+                    f'echo "nono ${{TOKEN-unset}}" >> {log}\nIN_NONO=1 exec "$@"\n')
+    mise = stand_in(sandbox.root / "mise", f'[ "$1" = exec ] || exit 0\nshift 2\necho "mise ${{IN_NONO-outside}} ${{TOKEN-unset}}" >> {log}\nexec "$@"\n')
+    env = {"CL9_NONO": nono, "CL9_MISE": mise, "PATH": with_claude(sandbox)}
+    sandbox.cl9("doctor", "--fix", cwd=p, env=env, check=False)  # writes the rules
+    sandbox.cl9("secrets", "set", "TOKEN", cwd=p, input="s3cret")
+    log.write_text("")
+    r = sandbox.cl9("run", "--", "sh", "-c", 'echo "$TOKEN"', cwd=p, env=env)
+    said = log.read_text().splitlines()  # before them, mise is asked about the tools
+    assert r.stdout == "s3cret\n" and said[-2:] == ["nono unset", "mise 1 unset"], r.stdout + r.stderr + log.read_text()
