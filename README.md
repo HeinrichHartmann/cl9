@@ -76,6 +76,11 @@ cl9 daemon install                 # cl9d does not start on records with numbers
 - `global doctor --fix` can end with `result: error` because of stale entries although the conversion is done: it says
   `rewrote the index without numbers`. Remove the stale entries with `--fix --yes`.
 - Do not leave cl9d off for more than 3 hours: prompts that wait expire. They also wait until their project is on standard 5.
+- With systemd, stop and start cl9d with `systemctl --user stop cl9d` and `start cl9d`. A cl9 installed from a tag is not moved by
+  `uv tool upgrade`: `uv tool install --force git+https://github.com/HeinrichHartmann/cl9@TAG`.
+- **Projects with a Unix user of their own** have a cl9 there too, from the release with this version's tag, which has to be published first.
+  In each: `cl9 doctor --fix --yes` writes the new version into the user's tools, and `cl9 run -- cl9 --version` installs it.
+  Until then, `cl9 doctor` run by the agent fails with "standard 5 is newer than this cl9".
 
 **Going back:**
 1. `cl9 daemon uninstall`, then install the version from before: check out its commit, `make install && cl9 skill install`.
