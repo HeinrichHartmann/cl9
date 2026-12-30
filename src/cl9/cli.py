@@ -43,6 +43,7 @@ from .broadcast import (
     LOCAL_ONLY,
     ONCE,
     OneProject,
+    Unrepeated,
     Words,
     broadcast,
     command,
@@ -81,12 +82,20 @@ def main(ctx: click.Context, which: tuple[str, ...], local: bool, words: list[st
     privileges.drop()
     ctx.meta[LOCAL_ONLY], ctx.meta[WORDS] = local, words
     if len(which) > 1 or which and "," in which[0]:
-        if words[:2] == ["secrets", "set"]:  # a value is not repeated
-            words = [*words[:2], *(w.partition("=")[0] for w in words[2:])]
+        words = _unsaid(words)
         raise click.UsageError(f"-p names one project; for several: `cl9 broadcast {'--local ' if local else ''}"
                                f"-p {shlex.quote(','.join(which))} {shlex.join(words)}`; nothing ran")
     if which:
         _for_project(ctx, which[0], local, words)
+
+
+def _unsaid(words: list[str]) -> list[str]:
+    """The words as they may be repeated: after `secrets set`, the NAME only."""
+    for i in range(len(words) - 1):
+        if words[i:i + 2] == ["secrets", "set"]:
+            n = i + 3 if words[i + 2:i + 3] == ["--"] else i + 2
+            return [*words[:n], *(w.partition("=")[0] for w in words[n:n + 1])]
+    return words
 
 
 WORDS = "cl9.words"  # in click's `meta`
@@ -103,6 +112,8 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
             ctx.meta[MOVED_FROM] = _moved_from(which, local, None if target is None else str(target))
             return
     name, args = _one_project_command(ctx, words)
+    if isinstance(name, Unrepeated):  # first of all: no word too many, and none repeated
+        name.make_context(name.name, list(args), parent=ctx)
     given = _given(ctx, name, args)
     _refuse_elsewhere(given)
     try:
@@ -120,7 +131,6 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
     if name is SECRETS[0].commands["set"]:
         secret, sep, value = str(given.get("name", "")).partition("=")
         if sep:  # the value goes there by stdin, never in a command line
-            name.make_context("set", list(args), parent=ctx)  # no word too many: it would be dropped without one
             if not value:
                 raise click.ClickException("empty value, nothing stored")
             ctx.exit(registry.run(found, ["secrets", "set", "--", secret], os.fsencode(value)))
@@ -364,7 +374,7 @@ def run(project: Project, argv: tuple[str, ...]) -> int:
 MSG = group(BOTH, "msg", "Messages sent to this project's master and the replies (.cl9/msgs/).")
 
 
-@command(MSG, "reply", changes=True)
+@command(MSG, "reply", changes=True, reads=True)
 @click.argument("msg_id")
 @click.option("-f", "--file", "file", type=click.Path(dir_okay=False, path_type=Path), help="Reply text file (default: stdin)")
 @click.option("--status", "state", type=click.Choice(msgs.STATUSES), default="done", show_default=True)
