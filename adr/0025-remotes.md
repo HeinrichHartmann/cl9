@@ -128,6 +128,20 @@ an agent is a way to run commands.
 A project is on one machine. `cl9 migrate location` moves it (0027). It keeps its uuid, and it is gone from the old machine's own projects before its agent starts on the new one, so
 that there are never two.
 
+### 10. `cl9 broadcast` reaches every node
+`-p` is for one project, `broadcast` for several. A *node* is a machine with cl9.
+
+- **Targets are the projects of the whole registry**, wherever they are; `--local` limits it to this node. On another node it does what `cl9 -p PROJECT` does there, so a broadcast never sets off another one.
+- **Selected by attributes**: `-l KEY=VALUE` knows `type`, `status`, the project's own `[labels]`, and **`node`**, which a project cannot set itself: the server's name as in its location, for this node the short host
+  name. Several `-l` have to match all; `-p A,B,C` names projects.
+- **A changing command** first shows all targets with their node and asks once (`--yes` skips that). Every node is contacted before: if one is not reached, or a project is gone, nothing runs. With `--keep-going` it
+  runs on the others and names what was left out.
+- **A reading command** goes on without a node that is not reached, and says so.
+- What needs a person at a terminal stays so (ADR 0021).
+- `secrets set` and `secrets list` work under broadcast (ADR 0029): the value is asked for once and goes to other nodes by stdin only.
+- `cl9 -p A -p B` and `cl9 -p A,B` are errors that point to `broadcast`.
+- The schedule (`cl9 cron`) stays with the projects of its node.
+
 ## Considered and rejected
 - **One controller with the only list**: see Context.
 - **A list of machines instead of projects** (`cl9 remote add`), asked each time: new projects would appear by themselves, but it is a second concept next to the registry, and one
@@ -152,6 +166,6 @@ that there are never two.
 
 ## Steps
 1. `cl9 registry import / list / refresh`, `cl9 list`, `cl9 -p`, `--local`, `cl9 init LOCATION`, `global doctor` for entries that are gone.
-2. `broadcast` across machines.
+2. `broadcast` across nodes (section 10, #85).
 3. `cl9 global ui` across machines: `openspec/changes/add-ui-registry`.
 4. `agent attach`; what `global doctor` checks about the machine.
