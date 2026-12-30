@@ -37,7 +37,18 @@ from . import (
     sending,
     skills,
 )
-from .broadcast import CHOSEN, OneProject, Words, broadcast, command, group, here
+from .broadcast import (
+    CHOSEN,
+    LOCAL_ONLY,
+    ONCE,
+    OneProject,
+    Unrepeated,
+    Words,
+    broadcast,
+    command,
+    group,
+    here,
+)
 from .doctor import COLORS
 from .manifest import (
     AGENT_PROVIDERS,
@@ -61,19 +72,32 @@ from .providers import launchd
 
 @click.group(cls=Words, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, prog_name="cl9")
-@click.option("-p", "--project", "which", metavar="PROJECT",
+@click.option("-p", "--project", "which", multiple=True, metavar="PROJECT",
               help="Run the command for this project, wherever it is: its name or the beginning of its uuid")
 @click.option("--local", is_flag=True, help="This machine only: no other one is asked")
 @click.pass_context
-def main(ctx: click.Context, which: str | None, local: bool, words: list[str]) -> None:
+def main(ctx: click.Context, which: tuple[str, ...], local: bool, words: list[str]) -> None:
     """cl9: scaffold and lint projects to a common standard."""
     privileges.drop()
     ctx.meta[LOCAL_ONLY], ctx.meta[WORDS] = local, words
-    if which is not None:
-        _for_project(ctx, which, local, words)
+    if len(which) > 1 or which and "," in which[0]:
+        words = _unsaid(words)
+        raise click.UsageError(f"-p names one project; for several: `cl9 broadcast {'--local ' if local else ''}"
+                               f"-p {shlex.quote(','.join(which))} {shlex.join(words)}`; nothing ran")
+    if which:
+        _for_project(ctx, which[0], local, words)
 
 
-LOCAL_ONLY, WORDS = "cl9.local", "cl9.words"  # in click's `meta`
+def _unsaid(words: list[str]) -> list[str]:
+    """The words as they may be repeated: after `secrets set`, the NAME only."""
+    for i in range(len(words) - 1):
+        if words[i:i + 2] == ["secrets", "set"]:
+            n = i + 3 if words[i + 2:i + 3] == ["--"] else i + 2
+            return [*words[:n], *(w.partition("=")[0] for w in words[n:n + 1])]
+    return words
+
+
+WORDS = "cl9.words"  # in click's `meta`
 MOVED_FROM = "cl9.moving"  # there too: the place `-p` chose for `migrate location`
 
 
@@ -87,6 +111,8 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
             ctx.meta[MOVED_FROM] = _moved_from(which, local, None if target is None else str(target))
             return
     name, args = _one_project_command(ctx, words)
+    if isinstance(name, Unrepeated):  # first of all: no word too many, and none repeated
+        name.make_context(name.name, list(args), parent=ctx)
     given = _given(ctx, name, args)
     _refuse_elsewhere(given)
     try:
@@ -101,8 +127,14 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
     if given.get("file", "-") != "-":
         raise click.UsageError(f"-f names a file on this machine, which {found.at.label} cannot read: pipe it in instead, "
                                "`-f - < FILE`")
-    if name is secrets_set and sys.stdin.isatty() and not sys.stdout.isatty():
-        raise click.UsageError("the value would show on the screen: do not pipe the output of `secrets set`")
+    if name is SECRETS[0].commands["set"]:
+        secret, sep, value = str(given.get("name", "")).partition("=")
+        if sep:  # the value goes there by stdin, never in a command line
+            if not value:
+                raise click.ClickException("empty value, nothing stored")
+            ctx.exit(registry.run(found, ["secrets", "set", "--", secret], os.fsencode(value)))
+        if sys.stdin.isatty() and not sys.stdout.isatty():
+            raise click.UsageError("the value would show on the screen: do not pipe the output of `secrets set`")
     ctx.exit(registry.run(found, words))
 
 
@@ -341,7 +373,7 @@ def run(project: Project, argv: tuple[str, ...]) -> int:
 MSG = group(BOTH, "msg", "Messages sent to this project's master and the replies (.cl9/msgs/).")
 
 
-@command(MSG, "reply", changes=True)
+@command(MSG, "reply", changes=True, reads=True)
 @click.argument("msg_id")
 @click.option("-f", "--file", "file", type=click.Path(dir_okay=False, path_type=Path), help="Reply text file (default: stdin)")
 @click.option("--status", "state", type=click.Choice(msgs.STATUSES), default="done", show_default=True)
@@ -414,6 +446,50 @@ def task_create(project: Project, title: str, text: str, file: TextIO | None, to
     except PartError as e:
         raise click.ClickException(f"{project.spec.name}: {e}") from None
     click.echo(where)
+
+
+SECRETS = group(BOTH, "secrets", "The project's secrets: one file each in secrets/, the name is the variable, the content the value.")
+
+
+def _value(name: str) -> str:
+    return _typed(name) if sys.stdin.isatty() else os.fsdecode(sys.stdin.buffer.read())
+
+
+@command(SECRETS, "set", changes=True, secret=_value)
+@click.argument("name", metavar="NAME[=VALUE]")
+def secrets_set(project: Project, name: str, value: str) -> None:
+    """Store a value: one line, typed without being shown, or all of stdin. It arrives at the next start.
+
+    NAME=VALUE works too, split at the first `=`. That value is part of your command line: it stays in the shell's history,
+    and other users of this machine can see it in the list of processes while cl9 runs. It goes to another node by stdin."""
+    try:
+        project.secrets.set(name, value)
+    except (OSError, PartError) as e:
+        raise click.ClickException(str(e)) from None
+
+
+@SECRETS[0].command("get", cls=OneProject)
+@click.argument("name")
+def secrets_get(name: str) -> None:
+    """Print a value, exactly as it is in the file."""
+    try:
+        code = here().secrets.get(name)
+    except (OSError, PartError) as e:
+        raise click.ClickException(str(e)) from None
+    sys.exit(code)
+
+
+@command(SECRETS, "list", changes=False)
+def secrets_list(project: Project) -> None:
+    """Show the names."""
+    try:
+        names = project.secrets.names()
+    except (OSError, PartError) as e:
+        raise click.ClickException(str(e)) from None
+    if names is None:
+        raise click.ClickException(NO_SECRETS)
+    for name in names:
+        click.echo(name)
 
 
 command(group(BOTH, "wiki", "This project's knowledge, in wiki/."), "list", changes=False)(_json(lists.pages))
@@ -671,11 +747,12 @@ def watch_(ctx: click.Context, path: str, uuid: str) -> None:
 
 
 @main.command("_at", hidden=True, context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False})
+@click.option("--once", multiple=True, metavar="KEY=VALUE", help="An argument of a broadcast, the same for all projects")
 @click.argument("path")
 @click.argument("uuid")
 @click.argument("words", nargs=-1, required=True, type=click.UNPROCESSED)
 @click.pass_context
-def at_(ctx: click.Context, path: str, uuid: str, words: tuple[str, ...]) -> None:
+def at_(ctx: click.Context, once: tuple[str, ...], path: str, uuid: str, words: tuple[str, ...]) -> None:
     """Run `cl9 WORDS` for the project at PATH, if it is the one with UUID. For another machine; its registry is not asked."""
     root = Path(os.path.expanduser(path))
     if not projects.holds(str(root), uuid):
@@ -686,6 +763,7 @@ def at_(ctx: click.Context, path: str, uuid: str, words: tuple[str, ...]) -> Non
     name, args = _one_project_command(top, list(words))
     _refuse_elsewhere(_given(top, name, args))
     top.meta[CHOSEN] = uuid, root.resolve()
+    top.meta[ONCE] = dict(v.split("=", 1) for v in once)
     _, cmd, rest = main.resolve_command(top, list(words))
     assert cmd is not None
     with cmd.make_context(words[0], rest, parent=top) as sub:
@@ -710,24 +788,6 @@ def skill_status() -> None:
     sev, msg = skills.status()
     click.echo(f"  {click.style(sev.ljust(5), fg=COLORS[sev])} {msg}")
     sys.exit(0 if sev == "ok" else 1)
-
-
-@main.group("secrets")
-def secrets_() -> None:
-    """The project's secrets: one file each in secrets/, the name is the variable, the content the value."""
-
-
-@secrets_.command("set", cls=OneProject)
-@click.argument("name")
-def secrets_set(name: str) -> None:
-    """Store a value: one line, typed without being shown, or all of stdin. It arrives at the next start."""
-    value = _typed(name) if sys.stdin.isatty() else os.fsdecode(sys.stdin.buffer.read())
-    if not value:
-        raise click.ClickException("empty value, nothing stored")
-    try:
-        here().secrets.set(name, value)
-    except (OSError, PartError) as e:
-        raise click.ClickException(str(e)) from None
 
 
 # what a terminal takes of one line, the rest is dropped without a word: MAX_CANON of macOS, and Linux's buffer
@@ -762,30 +822,6 @@ def _typed(name: str) -> str:
     if len(value) >= LINE_LIMIT:
         raise click.ClickException(f"the line is longer than a terminal takes, nothing stored: `cl9 secrets set {name} < FILE`")
     return os.fsdecode(line) if value else ""
-
-
-@secrets_.command("get", cls=OneProject)
-@click.argument("name")
-def secrets_get(name: str) -> None:
-    """Print a value, exactly as it is in the file."""
-    try:
-        code = here().secrets.get(name)
-    except (OSError, PartError) as e:
-        raise click.ClickException(str(e)) from None
-    sys.exit(code)
-
-
-@secrets_.command("list", cls=OneProject)
-def secrets_list() -> None:
-    """Show the names."""
-    try:
-        names = here().secrets.names()
-    except (OSError, PartError) as e:
-        raise click.ClickException(str(e)) from None
-    if names is None:
-        raise click.ClickException(NO_SECRETS)
-    for name in names:
-        click.echo(name)
 
 
 @main.group("global")

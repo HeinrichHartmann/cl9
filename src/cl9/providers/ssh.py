@@ -233,6 +233,19 @@ class Session:
         return code
 
 
+def relay(host: str, args: Sequence[str], input: bytes, *, port: int | None = None) -> int:
+    """`attach` without a terminal: `input` is the stdin of the command there, nothing is asked, and what it prints goes to
+    stdout and stderr here, line by line as it arrives."""
+    version(host, port=port)
+    try:
+        code = process.relay(_ssh_line(host, port, _cl9(args), batch=True), input)
+    except OSError as e:
+        raise NotReached(f"cannot run {env.ssh()}: {e}") from None
+    if code == 255:
+        raise BrokenOff("the connection ended")
+    return code
+
+
 def attach(host: str, args: Sequence[str], *, port: int | None = None) -> int:
     """Run `cl9 --local ARGS` there with the user's stdin, stdout and stderr, in a terminal when stdin and stdout are one, and
     return its exit code. NotReached and NoCl9 are found out first, so nothing ran; BrokenOff after that."""

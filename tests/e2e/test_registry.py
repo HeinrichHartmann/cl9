@@ -235,7 +235,7 @@ def test_init_makes_the_last_folder(sandbox):
 def test_without_entries_elsewhere_nothing_is_new(sandbox):
     sandbox.project("mars")
     assert set(rows(sandbox)[0]) == {"project", "uuid", "agent", "outdated", "path"}
-    assert "MACHINE" not in sandbox.cl9("list").stdout
+    assert "NODE" not in sandbox.cl9("list").stdout
     assert "mars" in sandbox.cl9("-p", "mars", "info").stdout
     assert sandbox.cl9("global", "doctor").returncode == 0
     assert not calls(sandbox)
@@ -247,11 +247,11 @@ def test_one_list(sandbox, server):
     venus = server.project("venus")
     imports(sandbox, "ssh://server")
     assert sandbox.cl9("--local", "list", "--json").stdout == before
-    assert "MACHINE" not in sandbox.cl9("--local", "list").stdout
+    assert "NODE" not in sandbox.cl9("--local", "list").stdout
     assert [(r["project"], r["machine"], r["reached"], r["problem"], bool(r["seen"]), r["uuid"], r["path"]) for r in rows(sandbox)] == [
         ("mars", "local", True, "", True, uuid(mars), str(mars)), ("venus", "server", True, "", True, uuid(venus), str(venus))]
     out = sandbox.cl9("list").stdout.splitlines()
-    assert out[0].split() == ["PROJECT", "UUID", "MACHINE", "AGENT", "PATH"] and out[2].split()[2] == "server"
+    assert out[0].split() == ["PROJECT", "UUID", "NODE", "AGENT", "PATH"] and out[2].split()[2] == "server"
     before = (sandbox.cl9_home / "index.toml").read_text()
     server.project("io")
     for args in (["list"], ["registry", "refresh"]):
@@ -564,8 +564,9 @@ def test_local_commands_stay_local(sandbox, server):
     server.project("venus")
     imports(sandbox, "ssh://server")
     forget_calls(sandbox)
-    r = sandbox.cl9("broadcast", "info")
-    assert "on 1 projects" in r.stdout
-    assert sandbox.cl9("broadcast", "-p", "venus", "info", check=False).returncode == 1
+    for args in (["--local", "broadcast", "info"], ["broadcast", "--local", "info"]):
+        assert "on 1 projects" in sandbox.cl9(*args).stdout
+    assert sandbox.cl9("broadcast", "--local", "-p", "venus", "info", check=False).returncode == 1
+    assert "on 1 projects" in sandbox.cl9("broadcast", "-p", "mars", "info").stdout
     sandbox.cl9("doctor", cwd=sandbox.projects / "mars", check=False)
     assert not calls(sandbox)

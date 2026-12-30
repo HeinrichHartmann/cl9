@@ -233,14 +233,15 @@ def test_on_another_machine(sandbox):
     assert not [c for c in calls(sandbox) if "line one" in c["command"]]
 
 
-def typed(sandbox, project, data):
-    """`secrets set TOKEN` on a terminal, `data` typed after the prompt: what it said, and whether the shell got some of it."""
+def typed_at(sandbox, project, args, answers):
+    """`cl9 ARGS` on a terminal, each answer typed after its prompt: what it said, and whether the shell got some of it."""
     left = "import select; print('LEFT' if select.select([0], [], [], 0.5)[0] else 'CLEAN')"
     pid, fd = pty.fork()
     if not pid:
         os.chdir(project)
-        os.execve("/bin/sh", ["sh", "-c", '"$1" secrets set TOKEN; echo "exit $?"; "$2" -c "$3"', "sh", sandbox.env["CL9_BIN"], sys.executable, left], sandbox.env)
-    out, end = b"", time.monotonic() + 30
+        script = 'py=$1; left=$2; shift 2; "$@"; echo "exit $?"; "$py" -c "$left"'
+        os.execve("/bin/sh", ["sh", "-c", script, "sh", sys.executable, left, sandbox.env["CL9_BIN"], *args], sandbox.env)
+    out, end, answers = b"", time.monotonic() + 30, [*answers]
     while time.monotonic() < end:
         if select.select([fd], [], [], 0.1)[0]:
             try:
@@ -250,13 +251,19 @@ def typed(sandbox, project, data):
             if not chunk:
                 break
             out += chunk
-        if data and b"< FILE): " in out:
+        if answers and answers[0][0] in out:
+            data = answers.pop(0)[1]
             while data:
                 data = data[os.write(fd, data[:1024]):]
                 time.sleep(0.001)
     os.close(fd)
     os.waitpid(pid, 0)
     return out.decode(errors="replace")
+
+
+def typed(sandbox, project, data):
+    """`secrets set TOKEN` on a terminal, `data` typed after the prompt."""
+    return typed_at(sandbox, project, ["secrets", "set", "TOKEN"], [(b"< FILE): ", data)])
 
 
 @pytest.mark.parametrize("value", ["plain", "  with 'quotes' \"and\" grüße 雪 ", "x" * (1000 if sys.platform == "darwin" else 4094)])

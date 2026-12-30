@@ -28,7 +28,6 @@ from typing import IO, Any
 import click
 
 from . import (
-    broadcast,
     env,
     index,
     location,
@@ -213,7 +212,7 @@ def _state_folder() -> Path:
 @contextlib.contextmanager
 def _alone(uuid: str) -> Iterator[None]:
     """One run at a time for a project, where it is typed."""
-    if not broadcast.UUID.fullmatch(uuid):
+    if not projects.UUID.fullmatch(uuid):
         raise PartError("the source has no proper uuid: `cl9 doctor --fix` there")
     with locked(_state_folder() / f"moving-{uuid.lower()}.lock", wait=False) as free:
         if not free:

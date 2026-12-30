@@ -3,6 +3,7 @@ index; no folder is scanned."""
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import replace
 from pathlib import Path
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
     from .project import Project
 
 Registered = list[tuple[index.Entry, Manifest | None]]
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 SHORT = 4  # characters of a uuid that are shown, and the fewest that select
 
 
