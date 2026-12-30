@@ -63,7 +63,7 @@ The way back is `cl9 migrate isolation none --to PATH`. The user is not deleted.
 
 | Comes along | Does not |
 |---|---|
-| the folder, with uncommitted work, local tickets and an encrypted secrets store | logins, keys, passphrases |
+| the folder, with uncommitted work, local tickets and secrets | logins, keys, passphrases |
 | what the agent noted for itself about the project | the conversation; the handover replaces it |
 | uuid and name | process state, and what can be built again, such as `node_modules` and `.venv` |
 
@@ -100,7 +100,7 @@ A move with a working source is the easy case. If the machine is lost, only what
 | Settings: the manifest, the master's brief (#70) | the repository; today all of `.cl9/` is ignored | to be committed |
 | uuid, conversation, ids of outside resources | `.cl9/state.json` | local; the uuid is also in the index, which needs a backup |
 | Tickets | the provider: GitHub is elsewhere already, beads is not | needs a backup |
-| Secrets | the project's store, in the backup too | the owner's key opens it (0023 §2, 0028) |
+| Secrets, the project's key | files in its folder, in the backup too | the owner's key opens the backup (0028, 0029) |
 | Logins | nowhere | made again |
 
 **The uuid does not go into the repository**: every clone would claim to be the same project. So it moves from the manifest to the state before the manifest is committed.
