@@ -1,7 +1,7 @@
 # ADR 0028: A project backs itself up with restic; the owner gives it the password
 
 **Date**: 2026-12-30
-**Status**: Accepted; not built (#81). Replaces two earlier versions of the same day
+**Status**: Accepted; built (#81). Replaces two earlier versions of the same day
 **Changes**: ADR 0016 (a new optional part `Backup`)
 **Related**: issues #82 (the whole design), #81, #71 (recovery); ADR 0026 (uuid), 0027 (what moves), 0029 (trusted disk, secrets)
 
@@ -42,7 +42,7 @@ What depends on the environment to say where it points (`b2:BUCKET`, a bare buck
 ### 3. One repository for each project
 - `<location>/<uuid>`: the uuid, not the name, so renaming or moving a project changes nothing.
 - **In it**: the project's folder with uncommitted work, its tickets, what the agent noted for itself outside the folder, and the names of the secrets.
-- **Not in it**: the secrets themselves (one gets new ones), `exclude`, `.cl9/local`, what can be built again (`node_modules`, `.venv`, `__pycache__`), caches.
+- **Not in it**: the secrets themselves (one gets new ones), also those of registered projects that lie inside this one; `exclude`, `.cl9/local`, what can be built again (`node_modules`, `.venv`, `__pycache__`), caches.
 
 ### 4. Commands
 | Command | Does |
@@ -59,9 +59,14 @@ What depends on the environment to say where it points (`b2:BUCKET`, a bare buck
 - `drop` takes one full or unambiguous ID, never "latest" or "all", and says so when it is the last snapshot. Without a terminal it refuses: an agent does not delete backups by the way.
 - `restore` beside a living project makes a copy of files. It is not registered: two projects with one uuid would be one too many.
 - cl9 deletes nothing by itself and schedules nothing, for now.
+- When some files could not be read, `create` fails. restic keeps such a snapshot: it is marked `incomplete`, `list` shows that and `restore` says it.
+- What an agent can put into a snapshot is not trusted: `create` and `restore` follow no link in cl9's own folders.
 
 ### 5. The part `Backup`
-`create(paths, exclude)`, `list()`, `restore(id, target)`, `check()`, `drop(id)`. cl9 decides what goes in, the provider how it is stored.
+`create(paths, exclude, agree)`, `list()`, `restore(id, target)`, `check()`, `drop(id)`, `run(args)`. cl9 decides what goes in, the provider how it is stored.
+- `paths`: what comes along from outside the folder, such as the agent's notes. After a restore it is in `.cl9/restored/`.
+- `agree(size)`: asks the owner before the first backup.
+- Any part can have an `export()`: what a copy of its files, taken while they are written, may damage. Beads exports the tickets.
 
 ### 6. `cl9 doctor`
 It never contacts the bucket; it reports the result of the last run.
@@ -74,7 +79,7 @@ It never contacts the bucket; it reports the result of the last run.
 - Backups need another part, `Secrets`: a project with `[secrets] provider = "none"` cannot back up.
 - **If the password is lost, the backup is lost.** One entry for each project in the password manager; should that become a nuisance, passwords can be derived from one master password later.
 - An agent can read its bucket key, and could delete its own backups with it. So the key should reach `<uuid>/` only, and the bucket should keep deleted data for a while. For the same time, `drop` does not free the space.
-- Files written during a run may arrive half written, the tickets' database first of all. The test restores a project whose tickets were written meanwhile; if that shows damage, cl9 exports the tickets first.
+- Files written during a run may arrive half written, the tickets' database first of all. In a test, a restored ticket database did not open once. So the tickets are exported as well, and the README says how to get them back.
 
 ## Considered and rejected
 - **A password made by the project**, encrypted for the owner's public key: needs key pairs, an owner's key on every laptop, and ways to exchange them.

@@ -1,7 +1,7 @@
 # ADR 0029: The disk is trusted; secrets are files
 
 **Date**: 2026-12-30
-**Status**: Accepted; section 3 is built (#74), section 2 is not (#83)
+**Status**: Accepted; built: section 3 (#74), section 2 (#83)
 **Changes**: replaces section 2 of ADR 0023 and its gopass store; ADR 0016 (the part `Secrets` has the providers `none` and `envdir`), 0021 (what a sandbox may read)
 **Related**: issues #82 (the whole design), #74 (secrets), #83 (check of the disk), #81 (backup); ADR 0021 (Unix users)
 
