@@ -24,9 +24,9 @@ from test_migrate_location import (
 )
 
 from cl9 import migrate_location, moving, privileges
-from cl9.migration import RECORD, hindrance, locked
+from cl9.migration import RECORD, Record, hindrance, locked
 from cl9.parts import PartError
-from cl9.providers import direnv
+from cl9.providers import direnv, ssh
 
 __all__ = ["away", "here", "server"]  # fixtures
 THERE = "ssh://server/~/Projects/math"
@@ -268,17 +268,222 @@ def test_a_ticket_made_during_the_handover_comes_along(here, monkeypatch):
     assert r.exit_code == 0, r.output
 
 
-def test_a_file_changed_after_the_check(here, server, monkeypatch):
+def changing(monkeypatch, old, times):
+    """A file of the source changes between the check and the switch, this many times."""
+    real, left = moving.release, list(range(times))
+
+    def release(**kw):
+        if left:
+            (old / "work.txt").write_text(f"changed {left.pop()} later" + "!" * len(left))
+        return real(**kw)
+
+    monkeypatch.setattr(moving, "release", release)
+
+
+def test_what_changed_after_the_check_is_copied_again(here, server, monkeypatch):
     old = here.project("math")
     (old / "work.txt").write_text("1")
-    real = moving.release
-    with monkeypatch.context() as m:
-        m.setattr(moving, "release", lambda **kw: ((old / "work.txt").write_text("2 later"), real(**kw))[1])
-        r = move(old, THERE)
-        assert r.exit_code == 1 and "changed after the copy was checked" in r.output and registry(here.cl9_home)[0] == [str(old)], r.output
-    assert not (server.home / "Projects/math").exists()
+    changing(monkeypatch, old, 1)
     r = move(old, THERE)
-    assert r.exit_code == 0 and (server.home / "Projects/math/work.txt").read_text() == "2 later", r.output
+    assert r.exit_code == 0 and "work.txt; copying again" in r.output, r.output
+    assert (server.home / "Projects/math/work.txt").read_text() == "changed 0 later"
+
+
+def test_what_changes_every_time_is_unfinished_and_named(here, server, monkeypatch):
+    old = here.project("math")
+    (old / "work.txt").write_text("1")
+    with monkeypatch.context() as m:
+        changing(m, old, 9)
+        r = move(old, THERE)
+    assert r.exit_code == 1 and "unfinished: 3 times" in r.output and "work.txt" in r.output, r.output
+    assert registry(here.cl9_home)[0] == [str(old)] and hindrance(old)
+    assert move(old, THERE).exit_code == 0
+
+
+@pytest.mark.parametrize("how", ["mode", "same size and time"])
+def test_what_a_size_and_time_do_not_show(here, server, monkeypatch, how):
+    old = here.project("math")
+    f = old / "work.txt"
+    f.write_text("AAAA")
+    real, once = moving.release, [1]
+
+    def release(**kw):
+        if once:
+            once.pop()
+            st = f.stat()
+            time.sleep(0.05)
+            if how == "mode":
+                f.chmod(0o600)
+            else:
+                f.write_text("BBBB")
+                os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
+        return real(**kw)
+
+    monkeypatch.setattr(moving, "release", release)
+    r = move(old, THERE)
+    there = server.home / "Projects/math/work.txt"
+    assert r.exit_code == 0 and "copying again" in r.output, r.output
+    assert (there.read_text(), there.stat().st_mode & 0o777) == (f.read_text(), f.stat().st_mode & 0o777)
+
+
+# ---- broken connections -------------------------------------------------------------------------
+
+def breaking(monkeypatch, verb, times):
+    """The connection ends before this step answers, this many times."""
+    left = [1] * times
+    def cut(real):
+        def step(host, args, *a, **kw):
+            if left and args[1] == verb:
+                left.pop()
+                raise ssh.BrokenOff("connection lost")
+            return real(host, args, *a, **kw)
+        return step
+
+    for name in ("ask", "stream"):
+        monkeypatch.setattr(ssh, name, cut(getattr(ssh, name)))
+
+
+@pytest.mark.parametrize("verb", ["mark", "hold", "listing", "pack", "unpack", "release", "register", "start", "finish"])
+def test_a_broken_connection_is_tried_again(here, server, away, monkeypatch, verb):
+    monkeypatch.setattr(migrate_location, "PAUSES", (0, 0))
+    new = here.projects / "fetched"
+    source_step = verb in ("hold", "listing", "pack", "release", "finish")
+    breaking(monkeypatch, verb, 2)
+    r = cl9("-p", "math", "migrate", "location", new)
+    assert r.exit_code == 0 and new.is_dir(), r.output
+    assert "trying again" in r.output or not source_step  # the other steps are this machine's
+
+
+def test_after_the_last_try_it_is_unfinished_and_resumed(here, server, monkeypatch):
+    monkeypatch.setattr(migrate_location, "PAUSES", (0, 0))
+    old = here.project("math")
+    server.mode("cut", "_end unpack ")
+    r = move(old, THERE)
+    assert r.exit_code == 1 and r.output.count("trying again") == 2 and "run the same command again" in r.output, r.output
+    (here.ssh / "server.cut").unlink()
+    assert move(old, THERE).exit_code == 0
+
+
+# ---- in migration -------------------------------------------------------------------------------
+
+def test_both_ends_are_marked_first_and_cleaned_last(here, server, monkeypatch):
+    old = here.project("math")
+    real, seen = moving.hold, []
+
+    def hold(**kw):
+        wrapper = server.home / "Projects/.math.cl9-moving"
+        seen.append(((wrapper / "tree" / RECORD).is_file(), sorted(os.listdir(wrapper / "tree"))))
+        return real(**kw)
+
+    monkeypatch.setattr(moving, "hold", hold)
+    assert move(old, THERE).exit_code == 0
+    assert seen == [(True, [".cl9"])]  # the target is marked before any data goes
+    assert not (server.home / "Projects/math" / RECORD).exists() and not hindrance(server.home / "Projects/math")
+    record = json.loads((old / RECORD).read_text())  # what is left says where it went, and is not "in migration"
+    assert record["moved"] and record["done"]["finished"] and record["since"] and "in migration" not in cl9("list", cwd=old).output
+
+
+def test_an_unfinished_move_is_seen(here, server):
+    old = here.project("math")
+    server.mode("cut", "_end register ")
+    assert move(old, THERE).exit_code == 1
+    command = f"cl9 -p math migrate location '{THERE}'"
+    for args in (["list"], ["registry", "list"], ["global", "doctor"]):
+        r = cl9(*args, cwd=here.root)
+        assert "in migration since" in r.output and command in r.output, (args, r.output)
+    r = cl9("doctor", cwd=old)
+    assert "in migration since" in r.stderr and "goes on with it" in r.stdout, r.output
+    r = cl9("info", "--json", cwd=old)
+    assert "in migration" in r.stderr and json.loads(r.stdout), r.output  # one line beside the answer, not in it
+    assert r.exit_code == 0 and r.stderr.count("in migration") == 1
+    (here.ssh / "server.cut").unlink()
+    wrapper = server.home / "Projects/.math.cl9-moving/tree"
+    assert "where it was typed" in server.cl9("doctor", cwd=wrapper, check=False).stdout
+    r = cl9("-p", "math", "migrate", "location", THERE)
+    assert r.exit_code == 0 and "in migration" not in cl9("list").output, r.output
+
+
+def test_a_project_elsewhere_is_listed_as_in_migration(here, server, away):
+    server.mode("cut", "_end pack ")
+    assert cl9("-p", "math", "migrate", "location", here.projects / "fetched").exit_code == 1
+    (here.ssh / "server.cut").unlink()
+    (here.cl9_home / "state/moving.json").unlink()  # what the other machine says by itself
+    r = cl9("list")
+    assert "in migration" in r.stdout and "where it was typed" in r.stderr, r.output
+
+
+def test_leftovers_in_two_places_name_the_newer(here, server, monkeypatch):
+    old = here.project("math")
+    with monkeypatch.context() as m:
+        break_once(m, moving, "finish", False)
+        assert move(old, THERE).exit_code == 1
+    (old / RECORD).unlink()  # by hand: both can start now
+    here.cl9("doctor", "--fix", cwd=old, check=False)
+    r = cl9("list")
+    assert "is in several places" in r.output and f"the newer one is at {THERE}" in r.output, r.output
+
+
+# ---- terminals nobody knows ---------------------------------------------------------------------
+
+def test_a_terminal_without_a_known_agent_is_closed(here, server, tmux):
+    old = here.project("math")
+    tmux_agent(here, old)
+    name = f"math-{uuid(old)[:4]}"
+    here.run(["tmux", "-L", here.env["CL9_TMUX"], "new-session", "-d", "-s", name, "-c", str(old), "sleep", "600"])
+    r = move(old, THERE)
+    assert r.exit_code == 0 and f"no agent cl9 knows of are closed: {name}" in r.output, r.output
+    assert name not in here.run(["tmux", "-L", here.env["CL9_TMUX"], "ls"], check=False).stdout
+
+
+# ---- leftovers of broken runs -------------------------------------------------------------------
+
+def test_a_leftover_hold_leaves_what_is_newer_alone(here, server, tmux, monkeypatch):
+    old = here.project("math")
+    tmux_agent(here, old)
+    here.cl9("agent", "start", cwd=old)
+
+    def late(project, *a):
+        """Another run went on and switched while this one waited for its handover."""
+        record = Record.load(project.path)
+        record.moved, record.done["hold"] = True, "another"
+        record.save(project.path)
+        raise PartError("no reply")
+
+    monkeypatch.setattr(moving, "hand_over", late)
+    r = move(old, THERE)
+    assert r.exit_code == 1 and Record.load(old).moved, r.output
+
+
+def test_no_giving_up_says_what_is_left_to_do(here, server):
+    old = here.project("math")
+    server.mode("cut", "_end register ")
+    assert move(old, THERE).exit_code == 1
+    assert "remove .cl9/migration.json there" in give_up(cwd=old).output
+
+
+def test_a_copy_of_a_project_elsewhere(here, server, away):
+    copy = here.projects / "backup"
+    shutil.copytree(away, copy, symlinks=True)
+    r = move(copy, here.projects / "other")
+    assert r.exit_code == 1 and "this folder is a copy" in r.output, r.output
+
+
+def test_a_rename_whose_note_is_lost(here, monkeypatch):
+    old, new = here.project("math"), here.projects / "algebra"
+    with monkeypatch.context() as m:
+        break_once(m, moving, "register", False)
+        assert move(old, new).exit_code == 1
+    (here.cl9_home / "state/moving.json").unlink()
+    r = move(new, new)
+    assert r.exit_code == 0 and startable(new), r.output
+
+
+def test_a_source_deleted_before_the_end(here, server, monkeypatch):
+    old = here.project("math")
+    real = moving.finish
+    monkeypatch.setattr(moving, "finish", lambda **kw: (shutil.rmtree(old), real(**kw))[1])
+    r = move(old, THERE)
+    assert r.exit_code == 0 and not old.exists(), r.output
 
 
 # ---- cut off ------------------------------------------------------------------------------------
@@ -344,17 +549,6 @@ def test_no_giving_up_after_the_switch(here, server):
     assert move(old, THERE).exit_code == 1
     r = give_up(cwd=old)
     assert r.exit_code == 1 and "switched over already" in r.output and not startable(old), r.output
-
-
-def test_given_up_between_the_plan_and_the_hold(here, server, monkeypatch):
-    old = here.project("math")
-    server.mode("cut", "_end unpack ")
-    assert move(old, THERE).exit_code == 1
-    (here.ssh / "server.cut").unlink()
-    real = moving.hold
-    monkeypatch.setattr(moving, "hold", lambda **kw: (moving.give_up(str(old), ""), real(**kw))[1])
-    r = move(old, THERE)
-    assert r.exit_code == 1 and "given up" in r.output and not (old / RECORD).exists(), r.output
 
 
 @pytest.mark.parametrize("during", ["hold", "listing", "check"])

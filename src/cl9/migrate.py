@@ -11,7 +11,7 @@ import click
 from . import env, msgs, privileges, sending
 from .migrate_isolation import ToOperator, ToUser
 from .migrate_tasks import MoveTasks
-from .migration import HANDOVER, Migration, Options, Record
+from .migration import HANDOVER, Migration, Options, Record, now
 from .parts import PartError
 from .project import Project
 
@@ -44,7 +44,7 @@ def run(project: Project, what: str, target: str, options: Options, handover: bo
     if record and (record.moved or (record.what, record.target) != (what, target)):
         raise PartError(record.text())
     again = record is not None
-    record = record or Record(what, target)
+    record = record or Record(what, target, since=now())
     migration = kind(project, target, options, record)
     lines = migration.plan()
     if not lines and not again:
@@ -61,12 +61,17 @@ def run(project: Project, what: str, target: str, options: Options, handover: bo
     if not privileges.is_root() and not (sys.stdin.isatty() and click.confirm("do it?")):
         click.echo("not agreed to, nothing changed" + ("" if sys.stdin.isatty() else ": confirm on a terminal"))
         return False
+    record.ran = record.ran or rec is not None
+    record.save(project.path)  # the mark comes first: from here on the project is "in migration"
     if writes:
-        hand_over(project, what, target, force)
+        try:
+            hand_over(project, what, target, force)
+        except PartError:
+            if not again:  # nothing has changed yet
+                record.remove(project.path)
+            raise
     if project.agent.status():
         project.agent.stop()
-    record.ran = record.ran or rec is not None
-    record.save(project.path)
     migration.carry()
     there = migration.switch()
     if there is None:

@@ -4,8 +4,10 @@ It has two ends, the source and the target, which do the same steps wherever the
 that there are never two agents: the source is marked before the copy; at the switch it is marked moved and leaves its registry,
 only then the target registers the project, and only then its agent starts. Every step can be asked for again.
 
-A move has an id, made here at the first yes and kept with what has begun (`state/moving.json`); the records at both ends carry it.
-A lock for the project's uuid keeps two runs on this machine apart."""
+What counts is that a move finishes: a broken connection is tried again, what changed is copied again, and where it cannot go on,
+both ends stay marked "in migration" and the same command resumes it. A move has an id, made here at the first yes and kept with
+what has begun (`state/moving.json`); the records at both ends carry it. A lock for the project's uuid keeps two runs on this
+machine apart."""
 
 from __future__ import annotations
 
@@ -16,11 +18,12 @@ import os
 import shlex
 import sys
 import threading
+import time
 import uuid as uuids
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 import click
 
@@ -38,7 +41,7 @@ from . import (
 )
 from .location import Location
 from .manifest import Manifest, ManifestError
-from .migration import HANDOVER, Record, locked
+from .migration import HANDOVER, Record, locked, moves, moves_file, now
 from .parts import PartError
 from .providers import ssh
 from .registry import Place
@@ -52,10 +55,11 @@ ANSWERS: dict[str, dict] = {
     "facts": {"name": str, "uuid": str, "spec": "text", "problems": [str], "size": int, "entries": int, "tasks": int, "left": [str],
               "links": [str], "special": [str], "needs": [str], "tools": "tools", "schedules": [str], "notes": [("raw", str)],
               "secrets": bool, "agent": str, "own": bool, "session": str, "moved": bool, "unnoted": [str], "ran": bool,
-              "finished": bool, "held": bool},
+              "finished": bool, "terminals": [str], "blind": str},
     "look": {"path": "path", "state": str, "problems": [str], "same_disk": bool},
-    "hold": {"tasks": int}, "listing": {"files": FILES, "seen": str, "newest": int}, "staged": {"files": FILES, "copy": str},
-    "check": {"tasks": int, "problems": [str], "spec": "text"}, "release": {}, "finish": {}, "register": {"warning": str}, "start": {},
+    "hold": {"refused": str}, "listing": {"files": FILES, "seen": str, "newest": int, "tasks": int}, "staged": {"files": FILES, "copy": str},
+    "check": {"tasks": int, "problems": [str], "spec": "text"}, "release": {"changed": [str]}, "finish": {}, "register": {"warning": str}, "start": {},
+    "mark": {}, "unmark": {},
     "give_up": {"target": str},
 }
 STREAMS = ("pack", "unpack")  # their data is the tar stream
@@ -64,6 +68,8 @@ ANSWER_LIMIT = 1024 * 1024
 ENTRY_LIMIT, LISTING_LIMIT = 4096, 256 * ANSWER_LIMIT  # bytes of a listing: for each announced file, and at most
 TEXT_LIMIT, SPEC_LIMIT = 4096, 32 * 1024
 WAIT = 600  # seconds a step there may take
+PAUSES = (2, 4, 8, 16, 30, 60)  # seconds before a step is tried again after a broken connection: about two minutes in all
+TRIES = 3  # times the files are copied again when they changed meanwhile
 UNTIMED = ("listing", "staged")  # hashing takes as long as the project is large; ssh itself notices a dead connection
 
 
@@ -98,14 +104,35 @@ def _checked(value: object, shape: object) -> object:
     return value
 
 
-@dataclass(frozen=True)
+class Lost(PartError):
+    """The connection to the other machine failed."""
+
+
+def _again(step: Callable[[], Any]) -> Any:
+    """Every step can be asked for again, so a broken connection is waited out."""
+    for pause in PAUSES:
+        try:
+            return step()
+        except Lost as e:
+            click.echo(f"{_lines(str(e))}; trying again in {pause} s")
+            time.sleep(pause)
+    return step()
+
+
+@dataclass
 class End:
     """One side of the move: this machine, or another, asked over SSH."""
     at: Location | None  # None: this machine
+    patient: bool = False  # the move has begun: a broken connection is tried again
 
     def call(self, verb: str, limit: int = ANSWER_LIMIT, **args) -> dict:
         if self.at is None:
             return getattr(moving, verb)(**args)
+        ask = lambda: self._ask(verb, limit, args)
+        return _again(ask) if self.patient else ask()
+
+    def _ask(self, verb: str, limit: int, args: dict) -> dict:
+        assert self.at is not None
         wait = math.inf if verb in UNTIMED else WAIT + (env.handover_wait() if verb == "hold" else 0)
         with self._reached():
             r = ssh.ask(self.at.host, ["_end", verb, json.dumps(args)], timeout=wait, port=self.at.port, limit=limit)
@@ -133,7 +160,8 @@ class End:
             yield
         except ssh.SshError as e:
             what = registry.PROBLEMS[type(e)]
-            raise PartError(f"{self.at.label}: {what}: {e}; run the same command again, it goes on") from None
+            kind = Lost if isinstance(e, ssh.NotReached | ssh.BrokenOff) else PartError
+            raise kind(f"{self.at.label}: {what}: {e}; run the same command again, it goes on") from None
         except (ValueError, RecursionError) as e:
             raise PartError(f"{self.at.label}: wrong answer: {e}") from None
 
@@ -249,10 +277,10 @@ class _Move:
         self.path = to.path if to else target  # the folder on the target machine
 
     def go(self, handover: bool, force: bool) -> bool:
-        begun = _notes().get(self.place.uuid)
+        begun = moves().get(self.place.uuid)
         if begun and (begun["source"], begun["target"]) != (str(self.place), self.target):
             begun = None
-        if (renamed := _notes().get(self.place.uuid) or self._carried_along()) and self._renamed(renamed):
+        if (renamed := moves().get(self.place.uuid) or self._carried_along()) and self._renamed(renamed):
             return self._finish_rename(renamed)
         move = begun["move"] if begun else uuids.uuid4().hex  # kept from the first yes on
         facts = self.source.call("facts", path=self.place.path, uuid=self.place.uuid, target=self.target, move=move)
@@ -274,13 +302,13 @@ class _Move:
         click.echo("this needs your OK:\n" + "\n".join(f"  {ssh.clean(ln)}" for ln in self._plan(facts, look, rename, handover)))
         if not _agreed():
             return False
-        note = {"name": facts["name"], "source": str(self.place), "target": self.target, "move": move, "ran": "yes" if facts["ran"] else ""}
+        since = begun["since"] if begun else now()
+        note = {"name": facts["name"], "source": str(self.place), "target": self.target, "move": move, "ran": "yes" if facts["ran"] else "",
+                "since": since}
         _note(self.place.uuid, note)
+        self.source.patient = self.dest.patient = True
         if not facts["moved"]:
-            if handover and self.place.at:  # what that machine says while it waits arrives only with its answer
-                click.echo(f"asking the agent there to write {HANDOVER}, and waiting for it")
-            facts["tasks"] = self.source.call("hold", path=self.place.path, uuid=self.place.uuid, target=self.target, move=move, handover=handover,
-                                              force=force, elsewhere=self.place.at is not None, agent=bool(facts["agent"]), held=facts["held"])["tasks"]
+            self._mark(facts, "" if rename else look["path"], move, since, handover=handover, force=force, new=begun is None)
         if rename:
             moving.rename(self.place.path, self.path, move)
             self._switch_target(facts, self.path, move, "", facts["ran"])
@@ -288,6 +316,23 @@ class _Move:
         else:
             self._copy_and_switch(facts, look, move)
         return True
+
+    def _mark(self, facts: dict, path: str, move: str, since: str, *, handover: bool, force: bool, new: bool) -> None:
+        """Both ends are marked "in migration" before anything else: the target's place (`path`, empty for a rename), then the
+        source, whose `hold` also asks for the handover and ends the agent."""
+        uuid = self.place.uuid
+        if path:
+            self.dest.call("mark", path=path, uuid=uuid, target=self.target, move=move, since=since)
+        if handover and self.place.at:  # what that machine says while it waits arrives only with its answer
+            click.echo(f"asking the agent there to write {HANDOVER}, and waiting for it")
+        if why := self.source.call("hold", path=self.place.path, uuid=uuid, target=self.target, move=move, handover=handover, force=force,
+                                   elsewhere=self.place.at is not None, agent=bool(facts["agent"]), terminals=facts["terminals"],
+                                   since=since)["refused"]:
+            if new:
+                if path:
+                    self.dest.call("unmark", path=path, uuid=uuid, move=move)
+                _note(uuid, None)
+            raise PartError(why)
 
     def _there_already(self) -> bool:
         click.echo("it is there already, nothing to do")
@@ -339,6 +384,10 @@ class _Move:
                     f"at the target: isolation {spec.isolation}; the agent: {agent}; screen.wrap: {shlex.join(spec.screen_wrap) or 'none'}"]
             if facts["schedules"]:
                 out.append(f"cron.toml on the source machine names it ({', '.join(facts['schedules'])}): that will not reach it any more")
+        if facts["terminals"]:
+            out.append(f"open terminals with no agent cl9 knows of are closed: {', '.join(facts['terminals'])}")
+        if facts["blind"]:
+            out.append(f"the open terminals cannot be seen ({facts['blind']}): end what runs in the project yourself")
         if facts["agent"]:
             out.append(f"the agent {f'writes {HANDOVER}, ' if handover else ''}is stopped, and started at the target")
         elif facts["ran"]:
@@ -350,39 +399,48 @@ class _Move:
     # ---- carrying it out ------------------------------------------------------------------------
 
     def _copy_and_switch(self, facts: dict, look: dict, move: str) -> None:
-        # also after the switch at the source, as long as the copy has no name yet: one made meanwhile is compared like the first
-        copy, seen, newest = self._carry(facts, look, move) if look["state"] in ("free", "copying") else ("", "", 0)
-        self.source.call("release", path=self.place.path, uuid=self.place.uuid, target=self.target, move=move, seen=seen, newest=newest)
+        # also after the switch at the source, as long as the copy has no name yet
+        unnamed, names = look["state"] in ("free", "copying"), ""
+        for tried in range(TRIES):
+            copy, seen, newest, changed = self._carry(facts, look, move, look["state"] == "copying" and not tried) if unnamed else ("", "", 0, [])
+            changed = changed or self.source.call("release", path=self.place.path, uuid=self.place.uuid, target=self.target, move=move,
+                                                  seen=seen, newest=newest)["changed"]
+            if not changed:
+                break
+            names = ", ".join(map(ssh.clean, changed[:10]))
+            click.echo(f"not the same any more since it was copied: {names}" + ("; copying again" if tried + 1 < TRIES else ""))
+        else:
+            raise PartError(f"unfinished: {TRIES} times it changed while it was copied ({names}): run the same command again")
         self._switch_target(facts, look["path"], move, copy, facts["ran"])
         self.source.call("finish", path=self.place.path, target=self.target, move=move)
         _note(self.place.uuid, None)
 
-    def _carry(self, facts: dict, look: dict, move: str) -> tuple[str, str, int]:
-        """Copy, and verify: nothing is switched when anything differs. Returns which copy was verified, and what the source
-        looked like then."""
+    def _carry(self, facts: dict, look: dict, move: str, there: bool) -> tuple[str, str, int, list[str]]:
+        """Copy, unless what is `there` is enough, and verify. Returns which copy was verified, what the source looked like then,
+        and what differs."""
         path = look["path"]
         limit = min(ANSWER_LIMIT + facts["entries"] * ENTRY_LIMIT, LISTING_LIMIT)
 
         def compared() -> tuple[list[str], str, dict]:
             sent = self.source.call("listing", path=self.place.path, target=self.target, move=move, limit=limit)
-            there = self.dest.call("staged", path=path, uuid=self.place.uuid, move=move, limit=limit)
-            return tree.differences(sent["files"], there["files"]), there["copy"], sent
+            got = self.dest.call("staged", path=path, uuid=self.place.uuid, move=move, limit=limit)
+            return tree.differences(sent["files"], got["files"]), got["copy"], sent
 
-        wrong, copy, sent = compared() if look["state"] == "copying" else ([""], "", {})
+        wrong, copy, sent = compared() if there else ([""], "", {})
         if wrong:
             click.echo(f"copying to {self.target}")
-            self._transfer(path, facts, move)
+            _again(lambda: self._transfer(path, facts, move))
             wrong, copy, sent = compared()
-            if wrong:
-                raise PartError("the copy is not what the source has, so nothing is switched: " + "; ".join(map(ssh.clean, wrong[:10])))
+        if wrong:
+            return copy, "", 0, wrong
         found = self.dest.call("check", path=path, uuid=self.place.uuid, move=move, copy=copy)
-        if found["tasks"] != facts["tasks"]:
-            found["problems"].append(f"{found['tasks']} tickets there, {facts['tasks']} here")
+        if found["tasks"] != sent["tasks"] and not found["problems"]:
+            return copy, "", 0, [f"{found['tasks']} tickets there, {sent['tasks']} here"]
         if not self.same_machine and found["spec"] != facts["spec"]:
             found["problems"].append("the manifest in the copy is not the one the plan was made from: run the command again")
         if found["problems"]:
             raise PartError("nothing is switched:\n" + "\n".join(f"  {p}" for p in found["problems"]))
-        return copy, sent["seen"], sent["newest"]
+        return copy, sent["seen"], sent["newest"], []
 
     def _transfer(self, path: str, facts: dict, move: str) -> None:
         """From one end into the other through a pipe, so that it is stored nowhere in between."""
@@ -466,19 +524,6 @@ def _size(n: int) -> str:
 
 
 # ---- what has begun -----------------------------------------------------------------------------
-# For `-p`: between the switch at the source and the registry entry, only this says where the source is.
-
-def _notes_file() -> Path:
-    return env.home() / "state" / "moving.json"
-
-
-def _notes() -> dict[str, dict[str, str]]:
-    try:
-        data = json.loads(_notes_file().read_text())
-        return {u: {k: str(row[k]) for k in ("name", "source", "target", "move", "ran")} for u, row in data.items()}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {}
-
 
 def _note(uuid: str, row: dict[str, str] | None) -> None:
     with locked(_state_folder() / "moving.lock"):  # other projects' moves write it too
@@ -486,12 +531,12 @@ def _note(uuid: str, row: dict[str, str] | None) -> None:
 
 
 def _write_note(uuid: str, row: dict[str, str] | None) -> None:
-    data = _notes()
+    data = moves()
     if row is None:
         data.pop(uuid, None)
     else:
         data[uuid] = row
-    path = _notes_file()
+    path = moves_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n")
@@ -502,7 +547,7 @@ def unfinished(which: str, target: str | None) -> Place | None:
     """The source of a move that has begun here (to `target`, when given), for the project `which` means."""
     with _said():
         wanted = None if target is None else _target(target)[1]
-    rows = [(u, row) for u, row in _notes().items() if wanted in (None, row["target"])]
+    rows = [(u, row) for u, row in moves().items() if wanted in (None, row["target"])]
     fits = projects.fitting(which, [(u, row["name"]) for u, row in rows])
     if len(fits) != 1:
         return None

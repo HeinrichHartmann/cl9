@@ -106,3 +106,12 @@ def test_what_is_packed_arrives(tmp_path):
     data.seek(0)
     base = unpack(tmp_path, data)
     assert tree.differences(tree.listing(items), tree.listing(tree.walk(base / "tree").items)) == []
+
+
+def test_an_endless_header_is_not_read(tmp_path):
+    info = tarfile.TarInfo("x")
+    info.type, info.size = tarfile.XHDTYPE, tree.HEADER_LIMIT + 1
+    stream = io.BytesIO(info.tobuf(tarfile.USTAR_FORMAT) + b"1" * 2_000_000)
+    with pytest.raises(tree.Refused, match="header"):
+        tree.unpack(stream, tmp_path, 10_000_000, 10)
+    assert stream.tell() < tree.HEADER_LIMIT

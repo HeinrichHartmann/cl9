@@ -10,6 +10,8 @@ from pathlib import Path
 import click
 
 from . import index, projects, registry
+from .manifest import Manifest, ManifestError, find_root
+from .migration import in_migration, moves, moving_lines
 from .parts import PartError
 from .project import Project
 
@@ -45,8 +47,9 @@ def _here(reg: projects.Registered) -> list[dict]:
     for e, m in reg:
         agent = Project(Path(e.path), m).agent if m else None
         rec = agent.status() if agent else None
+        line = in_migration(Path(e.path))
         out.append({"project": m.name if m else registry.MISSING, "uuid": e.uuid, "agent": rec.state if rec else None,
-                    "outdated": bool(rec and agent and agent.outdated()), "path": e.path})
+                    "outdated": bool(rec and agent and agent.outdated()), "path": e.path, **({"migration": line} if line else {})})
     return out
 
 
@@ -62,6 +65,11 @@ def everything(as_json: bool, local: bool) -> None:
                for p in out]
         out = sorted(out + rows, key=lambda p: (p["project"].casefold(), p["uuid"]))
         keys = ("project", "uuid", "machine", "agent", "path")
+    places: dict[str, list[str]] = {}
+    for p in out:
+        if not p.get("problem"):
+            places.setdefault(p["uuid"], []).append(p.get("machine", registry.LOCAL))
+    _add_moving(out)
     if as_json:
         show(out, keys, True, "")
     else:
@@ -69,13 +77,33 @@ def everything(as_json: bool, local: bool) -> None:
         show([_shown(p, handles) for p in out], keys, False, "no projects yet: `cl9 init`")
     for error in errors:
         click.echo(error, err=True)
-    places: dict[str, list[str]] = {}
     for p in out:
-        if not p.get("problem"):
-            places.setdefault(p["uuid"], []).append(p.get("machine", registry.LOCAL))
+        if p.get("migration") and not as_json:
+            click.echo(f"{p['project']}: {p['migration']}", err=True)
+    begun = moves()
     for uuid, on in places.items():
         if len(on) > 1:
-            click.echo(f"conflict: {uuid} is in several places: {', '.join(on)}", err=True)
+            newer = f"; the newer one is at {begun[uuid]['target']}, where a move that has not finished goes" if uuid in begun else ""
+            click.echo(f"conflict: {uuid} is in several places: {', '.join(on)}{newer}", err=True)
+
+
+def _add_moving(rows: list[dict]) -> None:
+    """The moves begun on this machine, and the project of this folder when it is in migration: also when the registry has no
+    entry for them just now."""
+    lines, begun = moving_lines(), moves()
+    for p in rows:
+        if p["uuid"] in lines:
+            p["migration"] = lines[p["uuid"]]
+    known = {p["uuid"] for p in rows}
+    missing = [{"project": begun[u]["name"], "uuid": u, "path": begun[u]["source"], "migration": lines[u]} for u in lines if u not in known]
+    if (root := find_root(Path.cwd())) and (line := in_migration(root)):
+        try:
+            m = Manifest.load(root)
+        except ManifestError:
+            m = None
+        if m and m.uuid not in known | set(lines):
+            missing.append({"project": m.name, "uuid": m.uuid, "path": str(root), "migration": line})
+    rows += [{"agent": None, "outdated": False, **p} for p in missing]
 
 
 def _shown(p: dict, handles: list[tuple[str, str]]) -> dict:
@@ -84,9 +112,9 @@ def _shown(p: dict, handles: list[tuple[str, str]]) -> dict:
     note = p.get("problem", "")
     if note and p["seen"]:
         note += f", seen {local_time(p['seen'])}"
+    agent = f"{p['agent']}, outdated" if p["agent"] and p["outdated"] else p["agent"]
     return {**p, "uuid": projects.shorten(p["uuid"], handles), "machine": machine + (f" ({note})" if note else ""),
-            "path": home(p["path"]) if machine == registry.LOCAL else p["path"],
-            "agent": f"{p['agent']}, outdated" if p["agent"] and p["outdated"] else p["agent"]}
+            "path": home(p["path"]) if machine == registry.LOCAL else p["path"], "agent": "in migration" if p.get("migration") else agent}
 
 
 def local_time(text: str) -> str:

@@ -11,7 +11,7 @@ from click.testing import CliRunner
 from conftest import FAKE_CLAUDE
 from machines import Machine, uuid
 
-from cl9 import moving, privileges
+from cl9 import migrate_location, moving, privileges
 from cl9.cli import main
 from cl9.migration import RECORD, hindrance
 from cl9.parts import PartError
@@ -30,6 +30,7 @@ def here(sandbox, monkeypatch):
     (programs / "cl9").symlink_to(sandbox.env["CL9_BIN"])
     monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(privileges, "is_root", lambda: True)
+    monkeypatch.setattr(migrate_location, "PAUSES", ())  # a broken connection ends the run at once
     monkeypatch.chdir(sandbox.root)
     return sandbox
 
@@ -467,7 +468,7 @@ def test_the_agent_there_hands_over(here, server, away, tmux, monkeypatch, harm,
 
 GOOD = {"name": "math", "uuid": "11111111-1111-1111-1111-111111111111", "spec": 'name = "math"\ntype = "project"\n', "problems": [], "size": 0,
         "entries": 1, "tasks": 0, "left": [], "links": [], "special": [], "needs": [], "tools": {}, "schedules": [], "notes": [], "secrets": False,
-        "agent": "", "own": False, "session": "", "moved": False, "unnoted": [], "ran": False, "copy": "", "finished": False, "held": False}
+        "agent": "", "own": False, "session": "", "moved": False, "unnoted": [], "ran": False, "copy": "", "finished": False, "terminals": [], "blind": ""}
 
 
 @pytest.mark.parametrize("answer", [

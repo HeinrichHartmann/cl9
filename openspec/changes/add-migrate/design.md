@@ -42,7 +42,7 @@ start, and a project that has moved away is not registered again.
   migrations: the source need not be a folder here.
 - The parts are asked through `Part.tools` (host programs and their versions), `Isolation.bound` (why the folder cannot be taken elsewhere) and `Agent.memory`.
 - The machine the command is typed on notes a begun move in `state/moving.json`, so that `-p` finds the source between the two registry entries.
-- Two ends, one interface: facts, hold, listing, pack, release, finish, give_up; look, unpack, staged, check, rename, register, start. The local end calls functions; the other end runs the hidden command `cl9 --local _end …` there
+- Two ends, one interface: facts, hold, listing, pack, release, finish, give_up; look, mark, unmark, unpack, staged, check, rename, register, start. The local end calls functions; the other end runs the hidden command `cl9 --local _end …` there
   through `providers/ssh.py`. Files go as a tar stream through the machine the command is typed on.
 - Unpacked into a folder beside the target (`.NAME.cl9-moving`), verified against a list of checksums, then renamed.
 - The number of tasks is asked at the target before the switch: this also shows an incompatible tool.
@@ -51,10 +51,13 @@ start, and a project that has moved away is not registered again.
 - Order at the switch: source marked as moved and out of its index, target registered, agent started.
 - Each move has a random id: in `state/moving.json` where it is typed, in both records, and in a mark in the outer folder of the unfinished copy (written first,
   removed last). The mark also has an id of the copy; `register` takes only the copy that was verified. Where the command is typed, a lock per project uuid.
-- `release` compares names, modes, sizes, mtimes and ctimes (ns) with those at the last listing, so that a file changed after the check stops the switch.
-- A step of a broken run may still be going. A `hold` stamps the record with its own name and changes or removes it only while that is there and nothing is
-  switched; a lock at the target (`state/arriving-UUID.lock`) keeps `unpack` and `register` apart.
-- An agent cl9 does not see (OpenCode, or one that has not reported) is found by its terminal (`Screen.terminals`): `facts`, `release` and the rename refuse
-  while one is open and no agent is known. A start that a move overtook closes what it opened.
-- A start under way is caught in the agent provider, which asks `migration.hindrance` again right before it launches and once more after it, however it ended.
+- What counts is that the move finishes. That an agent never runs in two places is not guaranteed against every timing: the marks, their order and the move id cover what
+  happens in practice, and the rest is visible and resumed.
+- A broken connection is tried again after growing pauses, once the owner has agreed. `release` compares names, modes, sizes, mtimes and ctimes (ns) with those at the last
+  listing and names what differs; then it is copied again.
+- A step of a broken run may still be going. A `hold` stamps the record with its own name and changes or removes it only while that is there and nothing is switched.
+- An agent cl9 does not see (OpenCode, or one that has not reported) is found by its terminal (`Screen.terminals`): the plan names it and `hold` closes it.
+- A start that a move overtook is caught in the agent provider, which asks `migration.hindrance` before it launches and once more after it.
+- "In migration" is `Record.unfinished`. It is said where a project is picked (`broadcast.here`), and shown from the record in the folder and from `state/moving.json`.
+  `_look` has a field `migration` for projects elsewhere.
 - Lost `state/moving.json`: before the switch `--give-up` in the source ends the move; after it there is no command to finish it.

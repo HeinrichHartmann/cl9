@@ -19,6 +19,7 @@ import click
 
 from . import projects
 from .manifest import MANIFEST, STANDARD, Manifest, ManifestError, find_root
+from .migration import in_migration, moving_lines
 from .project import Project
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
@@ -55,7 +56,15 @@ def broadcast(**_: object) -> None:
 
 
 def here(path: Path | None = None) -> Project:
-    """The project that `-p` chose, else the one this folder, or `path`, is in."""
+    """The project that `-p` chose, else the one this folder, or `path`, is in. The one place where a project is picked, so here
+    it is said that it is in migration."""
+    project = _picked(path)
+    if line := in_migration(project.path) or moving_lines().get(project.spec.uuid):
+        click.echo(f"{project.spec.name}: {line}", err=True)
+    return project
+
+
+def _picked(path: Path | None) -> Project:
     ctx = click.get_current_context(silent=True)
     if path is None and ctx is not None and CHOSEN in ctx.meta:
         return _chosen(*ctx.meta[CHOSEN])
@@ -72,7 +81,7 @@ def _chosen(uuid: str, path: Path) -> Project:
     """The project registered at `path`, and no other: not one that has taken its place, nor one around it."""
     if not (path / MANIFEST).is_file():
         raise click.ClickException(f"{path} has no {MANIFEST}: the project has moved or is gone; nothing ran")
-    project = here(path)
+    project = _picked(path)
     if project.spec.uuid not in ("", uuid):
         raise click.ClickException(f"{path} has another project by now; nothing ran")
     return project

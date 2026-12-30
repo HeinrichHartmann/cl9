@@ -10,6 +10,7 @@ from pathlib import Path
 import click
 
 from . import daemon, env, index, projects, schedule
+from .migration import moves, moving_lines
 
 
 def check() -> tuple[list[tuple[index.Entry, str]], list[str]]:
@@ -27,6 +28,8 @@ def check() -> tuple[list[tuple[index.Entry, str]], list[str]]:
         else:
             names.setdefault(m.name, []).append(projects.short(e.uuid, reg))
     warns = [f"name {n!r} is shared by projects {', '.join(ids)}" for n, ids in names.items() if len(ids) > 1]
+    begun = moves()
+    warns += [f"{begun[u]['name']}: {line}" for u, line in moving_lines().items() if u in begun]
     try:
         warns += [f"{schedule.file()}: [{name}] does not run: {why}" for name, why in schedule.load().problems.items()]
     except schedule.ScheduleError as e:

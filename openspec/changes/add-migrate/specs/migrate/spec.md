@@ -53,18 +53,25 @@ without `--public`.
 ### Requirement: Location
 `cl9 migrate location TARGET` SHALL move the project to a path on this machine, or with `ssh://SERVER[/PATH]` to another machine, and with `-p` fetch it from one. It SHALL carry
 uncommitted work, local tickets and the agent's memory, keep uuid and name, verify the copy by checksums, and say what does not come along. It SHALL refuse a target that lacks what
-the project needs or its isolation, or where something is already. A move SHALL have a random id, made where the command is typed at the first yes and kept there and
-in the records at both ends; a step with another id than the record's SHALL be refused. A source that is marked moved SHALL NOT be copied to a free target again.
-Until it is marked moved, `cl9 migrate location --give-up` in the source (or with `-p`) SHALL end the move. The plan SHALL show what runs at another machine
-(isolation, the agent provider with its arguments, `screen.wrap`) and whether the agent is started there; what it does not say SHALL NOT be done.
+the project needs or its isolation, or where something is already. A move SHALL finish where it can: a broken connection SHALL be tried again with growing pauses for about
+two minutes, what changed since it was copied SHALL be copied again up to three times, and terminals of the project in which cl9 knows of no agent SHALL be closed, as the
+plan says. A move SHALL have a random id, made where the command is typed at the first yes and kept there and in the records at both ends; a step with another id than the
+record's SHALL be refused. A source that is marked moved SHALL NOT be copied to a free target again. Until it is marked moved, `cl9 migrate location --give-up` in the
+source (or with `-p`) SHALL end the move. The plan SHALL show what runs at another machine (isolation, the agent provider with its arguments, `screen.wrap`) and whether
+the agent is started there; what it does not say SHALL NOT be done.
 
 #### Scenario: To another machine
 - **WHEN** a project moves to another machine
 - **THEN** that machine lists it with the same uuid, here it is registered at the new location, and `cl9 doctor --fix` in the old folder does not register it again
 
-#### Scenario: Never two agents
-- **WHEN** the connection breaks at any moment
-- **THEN** the agent can start on at most one of the two machines
+#### Scenario: Unfinished is visible and can be resumed
+- **WHEN** a move cannot go on, such as after the last try to reach a machine
+- **THEN** both ends stay marked, `cl9 list`, `cl9 doctor` and `cl9 registry list` where it was typed show it with the command that goes on, a folder at either end says how
+  or where to go on, and that command finishes the move
+
+#### Scenario: Changed while it was copied
+- **WHEN** a file or a ticket of the source changes after it was copied
+- **THEN** it is copied and compared again, and after the third time the move ends unfinished and names the files
 
 #### Scenario: Damaged copy
 - **WHEN** a file at the target differs from the source
@@ -84,7 +91,7 @@ Until it is marked moved, `cl9 migrate location --give-up` in the source (or wit
 
 #### Scenario: An agent cl9 does not see
 - **WHEN** a terminal of the project is open and no agent is known
-- **THEN** the move is refused before the yes, and nothing is switched
+- **THEN** the plan says so, and the terminal is closed before anything is copied
 
 #### Scenario: Giving up
 - **WHEN** an unfinished move is given up before the source is marked moved
@@ -93,3 +100,25 @@ Until it is marked moved, `cl9 migrate location --give-up` in the source (or wit
 #### Scenario: No giving up after the switch
 - **WHEN** the source is marked moved
 - **THEN** `--give-up` is refused, and the same command finishes the move
+
+### Requirement: In migration is a status
+From the owner's yes until all is done, `cl9 migrate` SHALL keep the status "in migration" in `.cl9/migration.json` with what, target, since when and how to resume: written
+first, before the handover, before the agent is stopped and before anything is copied, at both ends of a move, and removed last. A folder a project has moved away from keeps
+a note that says where to, which is not "in migration". While the status is there every command about the project SHALL warn in one line on stderr, without changing its
+exit code or what it prints as `--json`; the lists SHALL show it as the project's state; and the agent SHALL NOT start.
+
+#### Scenario: The mark comes first
+- **WHEN** the owner agreed and the process is killed while the agent writes the handover
+- **THEN** the mark is there, and the same command goes on
+
+#### Scenario: No handover
+- **WHEN** the agent does not reply
+- **THEN** nothing has changed, and the mark is removed again
+
+#### Scenario: Warning
+- **WHEN** a command about a project in migration runs
+- **THEN** stderr says since when and which command goes on with it, and the command does what it does otherwise
+
+#### Scenario: Cleaned up
+- **WHEN** the migration is done
+- **THEN** no folder is marked as in migration, and nothing warns

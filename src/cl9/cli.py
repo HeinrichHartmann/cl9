@@ -613,8 +613,13 @@ def registry_list(as_json: bool) -> None:
     rows = [(m.name if m else known.get(e.uuid, ("", ""))[1], e.uuid, e.path) for e, m in projects.registered()]
     if not local:
         rows += [(known.get(r.uuid, ("", ""))[1], r.uuid, r.location) for r in idx.remote]
+    lines, begun = migration.moving_lines(), migration.moves()
+    rows += [(begun[u]["name"], u, begun[u]["source"]) for u in lines if u not in {r[1] for r in rows}]
     rows.sort(key=lambda r: (r[0].casefold(), r[1]))
     data = [{"name": name, "uuid": uuid, "location": at, "seen": known.get(uuid, ("", ""))[0] or None} for name, uuid, at in rows]
+    for d in data:  # what a folder here says, unless a move begun here says more
+        if line := lines.get(d["uuid"]) or not d["location"].startswith("ssh://") and migration.in_migration(Path(d["location"])):
+            d["migration"] = line
     if as_json:
         click.echo(json.dumps(data))
         return
@@ -622,6 +627,9 @@ def registry_list(as_json: bool) -> None:
     shown = [{**d, "uuid": projects.shorten(d["uuid"], hs), "location": lists.home(d["location"]),
               "seen": lists.local_time(d["seen"]) if d["seen"] else None} for d in data]
     lists.show(shown, ("name", "uuid", "location", "seen"), False, "no projects yet: `cl9 init`")
+    for d in data:
+        if "migration" in d:
+            click.echo(f"{d['name']}: {d['migration']}", err=True)
 
 
 @registry_.command("refresh")

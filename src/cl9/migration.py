@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import fcntl
 import json
 import os
@@ -14,12 +15,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import env
+
 if TYPE_CHECKING:
     from .project import Project
 
 RECORD = Path(".cl9/migration.json")
 HANDOVER = Path(".cl9/handover.md")
-LOCK = Path(".cl9/migration.lock")  # held while the record is read and then changed
 
 
 @contextlib.contextmanager
@@ -34,14 +36,23 @@ def locked(path: Path, wait: bool = True) -> Iterator[bool]:
             yield True
 
 
+def now() -> str:
+    return dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _since(text: object) -> str:
+    return f"in migration since {str(text)[:16].replace('T', ' ')}" if text else "in migration"
+
+
 @dataclass
 class Record:
-    """An unfinished migration, or where the project went. While it is there the agent does not start."""
+    """The status "in migration" of a project, or where it went. While it is there the agent does not start."""
     what: str
     target: str
     ran: bool = False  # the agent ran before: start it at the end
     moved: bool = False  # the project is not here any more: this folder is what was left behind
     done: dict[str, str] = field(default_factory=dict)  # how far it got, in the migration's own words
+    since: str = ""  # when the owner said yes
 
     @classmethod
     def load(cls, root: Path) -> Record | None:
@@ -54,41 +65,67 @@ class Record:
             raise RuntimeError(f"cannot read {root / RECORD}: {e}") from None
 
     def save(self, root: Path) -> None:
-        os.replace(self._written(root), root / RECORD)
-
-    def create(self, root: Path) -> None:
-        """Like `save`, but only when there is none: of two that begin at once, one fails (FileExistsError)."""
-        tmp = self._written(root)
-        try:
-            os.link(tmp, root / RECORD)
-        finally:
-            tmp.unlink()
-
-    def _written(self, root: Path) -> Path:
-        tmp = (root / RECORD).with_name(f".{RECORD.name}.{os.getpid()}.tmp")
+        path = root / RECORD
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(asdict(self), indent=2) + "\n")
-        return tmp
+        os.replace(tmp, path)
 
     def remove(self, root: Path) -> None:
         (root / RECORD).unlink(missing_ok=True)
 
-    def text(self) -> str:
+    @property
+    def unfinished(self) -> bool:
+        """Still "in migration": not the note a finished move leaves in the old folder."""
+        return not self.moved or self.what == "location" and "finished" not in self.done
+
+    def resume(self) -> str:
+        """What the owner does to go on with it."""
+        if "arriving" in self.done or "elsewhere" in self.done:  # nothing to type here would go on with it
+            give = " (`--give-up` there ends it)" if "arriving" not in self.done and not self.moved else ""
+            return f"run it again on the machine where it was typed{give}"
         to = f" --to {shlex.quote(self.done['to'])}" if "to" in self.done else ""
-        again = f"`cl9 migrate {self.what} {self.target}{to}`"
-        if "arriving" in self.done:  # the copy at the target of a move
-            return "arriving here by `cl9 migrate location`, which has not finished: run it again on the machine where it was typed"
-        away = "elsewhere" in self.done  # typed on another machine: nothing to type here would go on with it
-        elsewhere = "run it again on the machine where it was typed"
+        give = ", `cl9 migrate location --give-up` gives it up" if self.what == "location" and not self.moved else ""
+        return f"`cl9 migrate {self.what} {shlex.quote(self.target)}{to}` goes on with it{give}"
+
+    def text(self) -> str:
         if not self.moved:
-            if self.what != "location":
-                return f"unfinished: {again} goes on with it"
-            if away:
-                return f"unfinished move to another place: {elsewhere} (`--give-up` there ends it)"
-            return f"unfinished: {again} goes on with it, `cl9 migrate location --give-up` gives it up"
+            return f"unfinished, {_since(self.since)}: {self.resume()}"
+        away = "elsewhere" in self.done
         there = f"{self.target} on the machine where the move was typed" if away and not self.target.startswith("ssh://") else self.target
-        rest = "" if self.what != "location" or "finished" in self.done else \
-            f"; the move is not finished: {elsewhere}" if away else f"; {again} finishes the move"
+        rest = f"; the move is not finished: {self.resume()}" if self.unfinished else ""
         return f"this project has moved to {there}; what is here was left behind{rest}"
+
+
+def in_migration(root: Path) -> str:
+    """The line that warns of an unfinished migration of the project in this folder; empty when there is none."""
+    try:
+        record = Record.load(root)
+    except RuntimeError as e:
+        return str(e)
+    return f"{_since(record.since)}: {record.resume()}" if record and record.unfinished else ""
+
+
+# ---- moves begun on this machine ------------------------------------------------------------------
+# `cl9 migrate location` notes them where it is typed: the folders may be elsewhere, and between the two registry entries only
+# this says where the source is.
+
+def moves_file() -> Path:
+    return env.home() / "state" / "moving.json"
+
+
+def moves() -> dict[str, dict[str, str]]:
+    """uuid -> name, source, target, move, ran, since. A broken file is an empty one."""
+    try:
+        data = json.loads(moves_file().read_text())
+        return {u: {k: str(row[k]) for k in ("name", "source", "target", "move", "ran", "since")} for u, row in data.items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def moving_lines() -> dict[str, str]:
+    """uuid -> the line that warns of a move begun here, with the command that resumes it from anywhere."""
+    return {u: f"{_since(row['since'])}: `cl9 -p {shlex.quote(row['name'])} migrate location {shlex.quote(row['target'])}` goes on with it"
+            for u, row in moves().items()}
 
 
 def hindrance(root: Path) -> str:

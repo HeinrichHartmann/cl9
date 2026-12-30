@@ -18,7 +18,7 @@ from typing import IO
 
 REBUILT = ("node_modules", ".venv", "__pycache__")  # can be built again
 MOVING = ".cl9-moving"  # our unfinished copy, beside the folder it is to become
-PROCESS_STATE = (".cl9/master.pid", ".cl9/migration.json", ".cl9/migration.lock")
+PROCESS_STATE = (".cl9/master.pid", ".cl9/migration.json")
 TREE, NOTES = "tree", "notes"  # the two folders of a stream: the project, and what its agent noted for itself
 
 Item = tuple[str, str, str]  # name in the stream, kind (f, d, l), path here

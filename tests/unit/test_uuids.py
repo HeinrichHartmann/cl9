@@ -102,7 +102,7 @@ def test_herdr_finds_an_open_terminal_by_the_label(tmp_path, monkeypatch):
 
     monkeypatch.setattr(herdr, "capture", capture)
     screen = Project(tmp_path, Manifest("Math", "research", uuid=MATH)).screen
-    assert screen._open() == ["cl9-7", "old-name-b0a1"]
+    assert screen.terminals() == ["cl9-7", "old-name-b0a1"]
     assert seen == [["/x/hc", "ls", "--json", "--label", f"cl9.project={MATH}"]]
 
 
