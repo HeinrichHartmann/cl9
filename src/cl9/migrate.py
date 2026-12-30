@@ -9,13 +9,17 @@ import time
 import click
 
 from . import env, msgs, privileges, sending
+from .migrate_isolation import ToOperator, ToUser
 from .migrate_tasks import MoveTasks
 from .migration import HANDOVER, Migration, Options, Record
 from .parts import PartError
 from .project import Project
 
 # WHAT -> TARGET -> migration. An empty target stands for any, such as a path.
-KNOWN: dict[str, dict[str, type[Migration]]] = {"tasks": {"github": MoveTasks}}
+KNOWN: dict[str, dict[str, type[Migration]]] = {
+    "isolation": {"unix-user": ToUser, "none": ToOperator},
+    "tasks": {"github": MoveTasks},
+}
 
 ASK = (f"This project is about to change: `cl9 migrate {{what}} {{target}}`. You will be ended, and a new conversation goes on in your place. Write what it needs to know "
        f"into {HANDOVER}: what is in work, what was decided, what is open, and the next steps. No secrets. Start nothing new. Reply when the file is written.")
@@ -72,8 +76,11 @@ def run(project: Project, what: str, target: str, options: Options, handover: bo
     if migration.new_conversation:
         there.state.session = ""
         there.state.save(there.path)
-    there.fix()
-    record.remove(there.path)
+    record.remove(there.path)  # it is done; `fix` would leave an unfinished one alone
+    try:
+        there.fix()
+    except (OSError, RuntimeError) as e:
+        raise PartError(f"the migration is done, but what follows failed: {e}: `cl9 doctor --fix`" + (", then `cl9 agent start`" if record.ran else "")) from None
     if record.ran:
         there.agent.start()
         click.echo(f"{there.spec.name}: started")

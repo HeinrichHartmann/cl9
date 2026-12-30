@@ -31,7 +31,7 @@ start, and a project that has moved away is not registered again.
 - `doctor --fix --yes` refuses with the command when `moves()`.
 
 ## Tasks
-- `Tasks` gets `take(tasks, done, note)`: create these tasks with their comments, labels, state, priority and dependencies. `done` maps old to new ids; `note(old, new)` is
+- `Tasks` gets `list(everything)`: all there ever were, or PartError; `check_take(tasks)`: what would become of them; and `take(tasks, done, note, public)`: create these tasks with their comments, labels, state, priority and dependencies. `done` maps old to new ids; `note(old, new)` is
   called after each one and saves it. Providers that cannot say so with PartError.
 - Each new issue names its old id in a last line. Before creating, those lines are looked for, so that a crash between creating and noting makes no duplicate.
 - Public repository: the plan says how many tickets everybody could read, and `--public` is needed as well as the yes.

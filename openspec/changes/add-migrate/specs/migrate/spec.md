@@ -2,7 +2,7 @@
 
 ### Requirement: One command for changes that carry data
 `cl9 migrate WHAT TARGET` SHALL carry out the migrations cl9 knows, and refuse others with a list of those. `doctor` SHALL NOT carry out any of them, with no option; when the
-manifest asks for one, it SHALL name the command.
+manifest asks for an isolation that is not set up, it SHALL name the command.
 
 #### Scenario: Unknown pair
 - **WHEN** `cl9 migrate tasks linear` runs

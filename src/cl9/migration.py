@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -46,8 +47,9 @@ class Record:
         (root / RECORD).unlink(missing_ok=True)
 
     def text(self) -> str:
+        to = f" --to {shlex.quote(self.done['to'])}" if "to" in self.done else ""
         return f"this project has moved to {self.target}; what is here was left behind" if self.moved else \
-            f"unfinished: `cl9 migrate {self.what} {self.target}` goes on with it"
+            f"unfinished: `cl9 migrate {self.what} {self.target}{to}` goes on with it"
 
 
 def hindrance(root: Path) -> str:
