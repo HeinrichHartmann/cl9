@@ -203,6 +203,8 @@ class _Move:
             click.echo("not agreed to, nothing changed" + ("" if sys.stdin.isatty() else ": confirm on a terminal"))
             return False
         _note(facts["uuid"], {"name": facts["name"], "source": str(self.place), "target": self.target})
+        if handover and self.place.at:  # what that machine says while it waits arrives only with its answer
+            click.echo(f"asking the agent there to write {HANDOVER}, and waiting for it")
         ran = self.source.call("hold", path=self.place.path, uuid=facts["uuid"], target=self.target, handover=handover, force=force,
                                elsewhere=self.to is None and self.place.at is not None)["ran"]
         if rename:
