@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from ..parts import (
@@ -16,6 +16,7 @@ from ..parts import (
     Screen,
     ScreenError,
     Secrets,
+    Takeover,
     Task,
     TaskRow,
     Tasks,
@@ -41,7 +42,13 @@ class NoTasks(Tasks):
     def create(self, title: str, text: str, sender: str = "", public: bool = False) -> str:
         raise PartError("This project has no task provider.")
 
-    def list(self) -> list[TaskRow]:
+    def list(self, everything: bool = False) -> list[TaskRow]:
+        raise PartError("This project has no task provider.")
+
+    def check_take(self, tasks: Sequence[tuple[Task, Sequence[Comment]]]) -> Takeover:
+        raise PartError("This project has no task provider.")
+
+    def take(self, tasks: Sequence[tuple[Task, Sequence[Comment]]], done: Mapping[str, str], note: Callable[[str, str], None], public: bool = False) -> None:
         raise PartError("This project has no task provider.")
 
 

@@ -6,9 +6,11 @@ from __future__ import annotations
 import datetime as dt
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 
-from ..parts import Comment, Difference, PartError, Task
+from .. import env
+from ..parts import Comment, Difference, PartError, Takeover, Task
+from .github_drafts import Draft, drafts, old_id
 from .items import signed
 from .listed import Listed
 from .repo import GhError, call, foreign_top, origin, slug
@@ -25,10 +27,12 @@ SETUP = REPO % ("hasIssuesEnabled " + " ".join(f'l{n}: label(name: "{x}") {{ nam
 LATEST = REPO % "issues(first: 1, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { number updatedAt } }"
 ISSUES = """query($owner: String!, $name: String!, $endCursor: String%s) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $endCursor, orderBy: {field: UPDATED_AT, direction: DESC}, %s) { pageInfo { hasNextPage endCursor }
-    nodes { number title body state createdAt updatedAt closedAt comments { totalCount } parent { number } issueType { name }
+    nodes { number databaseId viewerDidAuthor title body state createdAt updatedAt closedAt comments { totalCount } parent { number } issueType { name }
       labels(first: 50) { nodes { name } } blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } } } } } }"""
 OPEN = ISSUES % ("", "states: [OPEN]")
 CLOSED = ISSUES % (", $since: DateTime!", "states: [CLOSED], filterBy: {since: $since}")  # changed since then, so not closed before
+EVERY = ISSUES % ("", "states: [OPEN, CLOSED]")  # of any age
+REFUSED = ("rate limit", "too quickly")  # how GitHub says that it is too much for now
 
 
 def _task(i: dict, repo: str) -> Task:
@@ -44,6 +48,10 @@ def _task(i: dict, repo: str) -> Task:
                 created=i["createdAt"], closed=i.get("closedAt") or "", depends_on=depends_on,
                 more={"issue_type": kind.lower(), "ready": status == "open", "comment_count": i["comments"]["totalCount"],
                       "dependencies": [{"depends_on_id": b} for b in depends_on]})
+
+
+def _plain(text: str) -> str:
+    return text.replace("\r\n", "\n").strip()
 
 
 class GitHubIssues(Listed):
@@ -99,6 +107,79 @@ class GitHubIssues(Listed):
         issue = self._json("api", "-X", "POST", f"repos/{repo}/issues", "--input", "-", input=json.dumps({"title": title, "body": signed(text, sender)}))
         return issue["html_url"]
 
+    def check_take(self, tasks: Sequence[tuple[Task, Sequence[Comment]]]) -> Takeover:
+        repo, public = self._takes()
+        made, changed = drafts(tasks, public)
+        return Takeover(f"github.com/{repo}", public, {old: (d.title, len(d.comments)) for old, d in made.items()}, changed)
+
+    def take(self, tasks: Sequence[tuple[Task, Sequence[Comment]]], done: Mapping[str, str], note: Callable[[str, str], None], public: bool = False) -> None:
+        """Each issue ends with its old id, and that line is looked for first: a run that stopped before the id was noted makes no second one.
+        Only our own issues are believed, since in a public repository anyone can write such a line."""
+        repo, everybody = self._takes()
+        if everybody and not public:
+            raise PartError(f"{repo} is public, so everybody could read these issues; nothing created. With the owner's go: --public")
+        made = drafts(tasks, everybody)[0]
+        there = {str(i["number"]): i for i in self._issues()}
+        marked: dict[str, str] = {}
+        for number in sorted(there, key=int):
+            if there[number]["viewerDidAuthor"] and (old := old_id(there[number]["body"])):
+                marked.setdefault(old, number)
+        new: dict[str, str] = {}
+        try:
+            self._add_labels(repo, {x for d in made.values() for x in d.labels})
+            for old, draft in made.items():
+                number = marked.get(old) or done.get(old, "")
+                if number not in there:
+                    issue = self._write("POST", f"repos/{repo}/issues", title=draft.title, body=draft.body, labels=draft.labels)
+                    number = str(issue["number"])
+                    there[number] = {"databaseId": issue["id"], "state": "OPEN", "comments": {"totalCount": 0}, "blockedBy": {"nodes": []}}
+                new[old] = number
+                if done.get(old) != number:
+                    note(old, number)
+                self._complete(repo, number, there[number], draft)
+            for old, draft in made.items():  # now that all of them have a number
+                waits = {str(b["number"]) for b in there[new[old]]["blockedBy"]["nodes"]
+                         if b["repository"]["nameWithOwner"].casefold() == repo.casefold()}
+                for blocker in draft.blockers:
+                    if new[blocker] not in waits:
+                        self._write("POST", f"repos/{repo}/issues/{new[old]}/dependencies/blocked_by", issue_id=there[new[blocker]]["databaseId"])
+        except GhError as e:
+            later = " GitHub limits how much may be created: wait, up to an hour." if any(x in str(e).casefold() for x in REFUSED) else ""
+            raise PartError(f"stopped with {len(new)} of {len(made)} issues there ({e}).{later} The same command goes on") from None
+
+    def _takes(self) -> tuple[str, bool]:
+        """The repository that would get the issues, and whether everybody can read it."""
+        repo = self._repo()
+        found = self._json("api", f"repos/{repo}")
+        if not found.get("has_issues", True):
+            raise PartError(f"issues are switched off: gh repo edit {repo} --enable-issues")
+        return repo, found["visibility"] == "public"
+
+    def _add_labels(self, repo: str, wanted: set[str]) -> None:
+        pages = self._json("api", f"repos/{repo}/labels?per_page=100", "--paginate", "--slurp")
+        have = {x["name"].casefold() for page in pages for x in page}  # GitHub does not tell case apart
+        for name in sorted(wanted):
+            if name.casefold() not in have:
+                self._write("POST", f"repos/{repo}/labels", name=name, color=LABELS.get(name, "ededed"))
+
+    def _complete(self, repo: str, number: str, issue: dict, draft: Draft) -> None:
+        """The comments it lacks, in order, and whether it is closed."""
+        have = []
+        if draft.comments and issue["comments"]["totalCount"]:
+            pages = self._json("api", f"repos/{repo}/issues/{number}/comments?per_page=100", "--paginate", "--slurp")
+            have = [_plain(c.get("body") or "") for page in pages for c in page]
+        for text in draft.comments:
+            if _plain(text) in have:
+                have.remove(_plain(text))
+            else:
+                self._write("POST", f"repos/{repo}/issues/{number}/comments", body=text)
+        if (issue["state"] == "CLOSED") != draft.closed:
+            self._write("PATCH", f"repos/{repo}/issues/{number}", state="closed" if draft.closed else "open")
+
+    def _write(self, method: str, path: str, **data: object) -> dict:
+        time.sleep(env.gh_pace())
+        return self._json("api", "-X", method, path, "--input", "-", input=json.dumps(data))
+
     def _repo(self) -> str:
         """owner/name. An enclosing repository is not the project's own."""
         root = self.project.path
@@ -125,6 +206,14 @@ class GitHubIssues(Listed):
         pages = [*self._query(OPEN, paginate=True), *self._query(CLOSED, paginate=True, since=since)]
         issues = [i for page in pages for i in page["issues"]["nodes"]]
         return [_task(i, repo) for i in issues if i["state"] == "OPEN" or i["closedAt"] >= since]
+
+    def _all(self) -> list[Task]:
+        repo = self._repo()
+        return [_task(i, repo) for i in self._issues()]
+
+    def _issues(self) -> list[dict]:
+        """Every issue there ever was, as GraphQL gives it."""
+        return [i for page in self._query(EVERY, paginate=True) for i in page["issues"]["nodes"]]
 
     def _query(self, query: str, paginate: bool = False, **variables: str) -> list[dict]:
         """The repository in each page of the answer."""

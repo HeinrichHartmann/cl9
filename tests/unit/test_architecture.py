@@ -22,7 +22,7 @@ PARTS = {
     "Environment": ({"vars", "argv", "supply", "run", "has", "ready"}, {"Direnv", "Mise"}),
     "Secrets": ({"names", "argv", "ready", "unlock", "lock"}, {"NoSecrets", "Gopass"}),
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
-    "Tasks": ({"list", "get", "comments", "create"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
+    "Tasks": ({"list", "get", "comments", "create", "check_take", "take"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
     "Screen": ({"run", "send", "close"}, {"Herdr", "Tmux", "NoScreen"}),
     "Agent": ({"status", "start", "stop", "outdated", "here", "command"}, {"ClaudeCode", "OpenCode", "UnknownAgent"}),

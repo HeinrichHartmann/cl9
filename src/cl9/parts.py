@@ -279,10 +279,19 @@ class Comment:
     id: str = ""
 
 
+@dataclass(frozen=True)
+class Takeover:
+    """What it would mean to take tasks over from elsewhere."""
+    place: str  # where they would be, for the user
+    public: bool  # everybody could read them there
+    there: dict[str, tuple[str, int]]  # old id -> the title and the number of comments it will have
+    changed: Sequence[str]  # what will not be there as it was, as lines to show
+
+
 class Tasks(Part):
     @abstractmethod
-    def list(self) -> list[TaskRow]:
-        """The open tasks and those closed lately."""
+    def list(self, everything: bool = False) -> list[TaskRow]:
+        """The open tasks and those closed lately. `everything`: all there ever were, asked now; PartError when the tool cannot promise that."""
 
     @abstractmethod
     def get(self, id: str) -> Task: ...
@@ -295,6 +304,15 @@ class Tasks(Part):
     def create(self, title: str, text: str, sender: str = "", public: bool = False) -> str:
         """Add a task and return where it is: its URL or id. `sender`: the project that leaves it here, named in the task
         unless everybody could read that. PartError without `public` when everybody could read the task."""
+
+    @abstractmethod
+    def check_take(self, tasks: Sequence[tuple[Task, Sequence[Comment]]]) -> Takeover:
+        """What `take` would do with these tasks and their comments. Changes nothing. PartError when they cannot be taken over."""
+
+    @abstractmethod
+    def take(self, tasks: Sequence[tuple[Task, Sequence[Comment]]], done: Mapping[str, str], note: Callable[[str, str], None], public: bool = False) -> None:
+        """Create these tasks here (ADR 0027). `done`: old id -> the id here, from earlier runs; `note(old, new)` saves each new pair at once.
+        What an earlier run left unfinished is completed, nothing is made twice. PartError when it cannot go on, and without `public` as for `create`."""
 
 
 @dataclass(frozen=True)
