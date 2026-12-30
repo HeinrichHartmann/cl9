@@ -13,7 +13,7 @@
 
 ## 4. Location (branch `feat/migrate-location`; needs 2 and `add-registry`)
 - [x] 4.1 Both ends; pack, unpack, verify
-- [ ] 4.2 Local path; to, from and between other machines (done); a user of its own (open: refused with a message)
+- [x] 4.2 Local path; to, from and between other machines (done); a user of its own (open: refused with a message)
 - [x] 4.3 Tests with two CL9_HOMEs and a fake `ssh`
 
 ## 5. Roll out
