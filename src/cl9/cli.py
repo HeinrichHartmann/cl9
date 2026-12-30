@@ -22,6 +22,8 @@ from . import (
     index,
     listen,
     lists,
+    migrate,
+    migration,
     msgs,
     privileges,
     projects,
@@ -196,6 +198,8 @@ def _start(project: Project) -> None:
         raise click.ClickException("needs `cl9 doctor --fix`")
     if m.labels.get("status") != "active":
         raise click.ClickException("the project is not active: `cl9 activate`")
+    if why := migration.hindrance(project.path):
+        raise click.ClickException(why)
     try:
         project.agent.start()
     except PartError as e:
@@ -330,6 +334,26 @@ def task_create(project: Project, title: str, text: str, file: TextIO | None, to
 
 command(group(BOTH, "wiki", "This project's knowledge, in wiki/."), "list", changes=False)(_json(lists.pages))
 command(group(BOTH, "presentation", "This project's presentations, in slides/."), "list", changes=False)(_json(lists.presentations))
+
+
+@main.command("migrate")
+@click.argument("what")
+@click.argument("target")
+@click.option("--to", type=click.Path(file_okay=False, path_type=Path), help="The folder to move to, where TARGET does not say it")
+@click.option("--public", is_flag=True, help="Also when everybody will be able to read what is carried over")
+@click.option("--no-handover", is_flag=True, help="Do not ask the agent to write down what is in work")
+@click.option("--force", is_flag=True, help="Also when the agent is working or waits for an answer")
+def migrate_(what: str, target: str, to: Path | None, public: bool, no_handover: bool, force: bool) -> None:
+    """Change where or how this project lives, and carry its data along: `isolation unix-user`, `tasks github`. Shows what it will do and asks. After a
+    failure the same command goes on."""
+    project = here()
+    if project.spec.standard < STANDARD:
+        raise click.ClickException("needs `cl9 doctor --fix`")
+    try:
+        done = migrate.run(project, what, target, migration.Options(to.resolve() if to else None, public), not no_handover, force)
+    except (OSError, RuntimeError) as e:
+        raise click.ClickException(str(e)) from None
+    sys.exit(0 if done else 1)
 
 
 # ---- not about one project ----------------------------------------------------------------------

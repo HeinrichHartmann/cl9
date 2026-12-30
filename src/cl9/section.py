@@ -46,7 +46,8 @@ Everything under `.cl9/` is local to this machine and never committed.
 - Other projects: do not change them; ask the owner. To leave a task for one: `cl9 task create TITLE -d TEXT --to PROJECT`.
 {parts}
 - Scratch: `.cl9/local/` (disposable).
-- Getting up to speed: read `git log`, open tasks and the wiki.
+- Getting up to speed: read `git log`, open tasks and the wiki. If `.cl9/handover.md` exists, read it before anything else: it is from the conversation before
+  yours. Move what still matters to where it belongs, then delete it.
 """
 
 
