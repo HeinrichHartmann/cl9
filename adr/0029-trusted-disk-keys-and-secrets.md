@@ -65,3 +65,32 @@ cl9 relies on the disk and does not encrypt on it once more. After a reboot the 
 - **Python's standard library**: has no key pairs. Writing the cryptography ourselves is out of the question.
 - **`ssh-keygen`**: makes key pairs, but cannot encrypt for a reader.
 - **Encryption by cl9 in user space** (FUSE, one folder for each project): slower, and one more program between every agent and its files, for what the kernel does already.
+
+## Appendix: recommended setup of the disk
+**cl9 assumes an encrypted disk.** After a start, somebody has to give a password before any project can be used. Between projects on a running machine, Unix users and the sandbox keep them apart.
+
+- **macOS**: FileVault, unlocked by the login. It has to be turned on; `cl9 doctor` checks it.
+- **A Linux computer with a screen**: LUKS for the whole disk, chosen in the installer.
+- **A Linux server that is reached by SSH only, with one partition**: the system stays as it is and boots without a password. All of `/home` lies in one encrypted file (LUKS). Root logs in with an SSH
+  key, which is in `/root` and so readable before the unlock, and opens it.
+
+Once, as root, with all agents stopped and a backup made. *Not tried as a whole yet.*
+```sh
+fallocate -l 30G /var/lib/home.luks && chmod 600 /var/lib/home.luks   # real space, not sparse: a full disk would damage it
+cryptsetup luksFormat /var/lib/home.luks                              # asks for the passphrase; keep it in the password manager
+cryptsetup open /var/lib/home.luks home && mkfs.ext4 /dev/mapper/home
+mount /dev/mapper/home /mnt && rsync -aHAX --numeric-ids /home/ /mnt/ # then compare; delete the old files only after a restart was tried
+```
+After every start, from the owner's computer: `ssh -t root@SERVER unlock`. `/usr/local/sbin/unlock`:
+```sh
+#!/bin/sh
+set -eu
+mountpoint -q /home && { echo "already unlocked"; exit 0; }
+[ -e /dev/mapper/home ] || cryptsetup open /var/lib/home.luks home
+mount /dev/mapper/home /home
+# services of the users, such as cl9d, could not start without their home
+for u in $(ls /var/lib/systemd/linger 2>/dev/null); do systemctl restart "user@$(id -u "$u")"; done
+echo unlocked
+```
+- **Swap** must not be on the disk in the clear: compressed memory (zram), or a partition encrypted with a random key at every start.
+- What was on the disk unencrypted before may still be readable there after it was deleted, also in snapshots at the hoster. For very sensitive data: start with a new server.
