@@ -16,3 +16,9 @@ class OpenCode(ClaudeCode):
         """OpenCode takes no id for a new conversation, so a fresh one stays unrecorded."""
         self.project.environment.ready()
         self._launch(self.command())
+
+    def _came_up(self) -> None:
+        """It has no hook, so there is nothing to wait for."""
+
+    def here(self) -> str:
+        return ""

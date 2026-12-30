@@ -6,7 +6,7 @@ from test_start import make, wait_for
 
 
 def start(sandbox, p, **env):
-    sandbox.cl9("start", cwd=p, env=env)
+    sandbox.cl9("agent", "start", cwd=p, env=env)
     return wait_for(lambda: pid_record(p).get("session"))
 
 
@@ -54,7 +54,7 @@ def test_guard_on_working_master(sandbox, tmux):
 def test_not_running_and_unknown_ids(sandbox, tmux):
     p = make(sandbox, "p")
     r = sandbox.cl9("send", "x", cwd=p, check=False)
-    assert r.returncode == 1 and "master not running; `cl9 start`" in r.stderr
+    assert r.returncode == 1 and "the agent is not running: `cl9 agent start`" in r.stderr
     assert sandbox.cl9("msg", "reply", "nope", cwd=p, check=False, input="x").returncode == 1
     assert sandbox.cl9("msg", "reply", "../x", cwd=p, check=False, input="x").returncode == 1
     assert not (p / ".cl9/msgs").exists()
@@ -77,11 +77,11 @@ def test_master_started_by_hand_is_found(sandbox, tmux):
     """A master cl9 did not start (any pane, here a private-tmux one) is found by start and send."""
     p = make(sandbox, "p")
     f = p / ".cl9/project.toml"
-    f.write_text(f.read_text().replace('session = ""', 'session = "H1"'))
+    f.with_name("state.json").write_text('{\n  "agent": {\n    "session": "H1"\n  }\n}\n')
     pane = tmux.start("by-hand", f"cd {p} && exec {sandbox.env['CL9_CLAUDE']} --resume H1")
     rec = wait_for(lambda: pid_record(p))
     assert rec["session"] == "H1" and rec["terminal"] == f"tmux:{pane}"
-    r = sandbox.cl9("start", cwd=p)
+    r = sandbox.cl9("agent", "start", cwd=p)
     assert "already running" in r.stdout and f"tmux:{pane}" in r.stdout
     assert [x["id"] for x in tmux.panes()] == [pane]  # nothing was started
     msg = sandbox.cl9("send", "Brief me", cwd=p).stdout.strip()
@@ -99,7 +99,7 @@ def test_duplicate_keeps_first_stale_is_taken_over_other_session_ignored(sandbox
 
     p = make(sandbox, "p")
     f = p / ".cl9/project.toml"
-    f.write_text(f.read_text().replace('session = ""', 'session = "D1"'))
+    f.with_name("state.json").write_text('{\n  "agent": {\n    "session": "D1"\n  }\n}\n')
     procs = []
     try:
         other = fake("T1", p)  # another session in the project: writes nothing
@@ -137,7 +137,7 @@ def test_ended_or_reused_pid_is_not_running(sandbox, tmux):
     import subprocess
     p = make(sandbox, "p")
     f = p / ".cl9/project.toml"
-    f.write_text(f.read_text().replace('session = ""', 'session = "E1"'))
+    f.with_name("state.json").write_text('{\n  "agent": {\n    "session": "E1"\n  }\n}\n')
     proc = subprocess.Popen([sandbox.env["CL9_CLAUDE"], "--resume", "E1"], cwd=p, env=sandbox.env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
@@ -146,16 +146,16 @@ def test_ended_or_reused_pid_is_not_running(sandbox, tmux):
         assert rec["terminal"] == "-"
         r = sandbox.cl9("send", "x", cwd=p, check=False)
         assert r.returncode == 1 and "master not in a screen manager" in r.stderr
-        assert "already running" in sandbox.cl9("start", cwd=p).stdout
+        assert "already running" in sandbox.cl9("agent", "start", cwd=p).stdout
         pidf = p / ".cl9/master.pid"
         good = pidf.read_text()
         pidf.write_text(good.replace("state=started", "state=ended"))
         r = sandbox.cl9("send", "x", cwd=p, check=False)
-        assert r.returncode == 1 and "master not running" in r.stderr
+        assert r.returncode == 1 and "the agent is not running" in r.stderr
         pidf.write_text(good.replace(rec["started"], "Thu Jan  1 00:00:00 2000"))  # same program, other process
         r = sandbox.cl9("send", "x", cwd=p, check=False)
-        assert r.returncode == 1 and "master not running" in r.stderr
-        assert "started in tmux" in sandbox.cl9("start", cwd=p).stdout  # start may launch
+        assert r.returncode == 1 and "the agent is not running" in r.stderr
+        assert "started in tmux" in sandbox.cl9("agent", "start", cwd=p).stdout  # start may launch
         wait_for(lambda: len(tmux.panes()) == 1)
     finally:
         proc.terminate()

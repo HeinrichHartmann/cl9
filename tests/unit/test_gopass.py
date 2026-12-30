@@ -6,7 +6,7 @@ import pytest
 from click.testing import CliRunner
 
 from cl9.cli import main
-from cl9.manifest import Main, Manifest
+from cl9.manifest import AgentSpec, Manifest
 from cl9.parts import Credential, PartError
 from cl9.project import Project
 from cl9.providers import git, supplied
@@ -37,7 +37,7 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(git, "origin", lambda root: "git@github.com:me/demo.git")
     root = tmp_path / "demo"
     (root / ".cl9").mkdir(parents=True)
-    Manifest(name="demo", type="project", uuid="u", main=Main(profile="claude"), secrets="gopass", tasks_provider="none").save(root)
+    Manifest(name="demo", type="project", uuid="u", agent=AgentSpec(), secrets="gopass", tasks_provider="none").save(root)
     monkeypatch.chdir(root)
     return Project.load(root)
 

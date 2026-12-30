@@ -208,7 +208,7 @@ def master_state(root: Path) -> str | None:
     except ManifestError:
         return None
     rec = p.agent.status()
-    return rec.state if rec else "stopped" if p.spec.main.session else None
+    return rec.state if rec else "stopped" if p.state.session else None
 
 
 def index_projects() -> Projects:

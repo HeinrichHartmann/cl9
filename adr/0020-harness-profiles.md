@@ -1,7 +1,7 @@
 # ADR 0020: Harness profiles
 
 **Date**: 2026-12-27
-**Status**: Accepted; built 2026-12-27. A sandbox is no longer a profile but the project's isolation (ADR 0021)
+**Status**: Replaced by ADR 0024: `[agent]` with `provider` and `args`; there are no profiles any more
 **Changes**: ADR 0015 (its field `args` becomes part of a profile), 0001 (`harness` and `sandbox` in the manifest)
 **Related**: ADR 0006 (status hook), 0016 (providers)
 

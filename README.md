@@ -22,7 +22,7 @@ v1 (the session manager) lives on the `v1` branch.
 ## Commands
 
 ```bash
-cl9 init [PATH] -t <type> [--parent P] [--profile claude|claude-yolo|opencode|NAME] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
+cl9 init [PATH] -t <type> [--parent P] [--agent claude|opencode] [--agent-args ARGS] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates, registers, repairs
 cl9 list [--all] [--json]                                      # all projects: id, name, what the agent is doing, folder
@@ -31,7 +31,7 @@ cl9 task create TITLE [-d TEXT | -f FILE] [--to PROJECT] [--public]
                                                                # add a task here, or leave one for another project (GitHub issues, beads); --public: where everybody can read it
 cl9 info [--json]                                              # this project: id, name, type, labels, standard, path, master state
 cl9 activate | deactivate                                      # set label status=active|inactive in this project
-cl9 start                                                      # start the master session in the screen manager (active projects only; never sends input)
+cl9 agent start|stop|restart|pin|reset                         # the project's agent, see below
 cl9 send [--force] "<text>"                                    # type text + a reply instruction into the master session (refused while it is working/blocked); prints the msg id
 cl9 msg ls|show <id> [--json]                                  # messages sent to this project and their replies; `msg reply <id> [-f FILE] [--status done|partial|declined]` writes one
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
@@ -48,17 +48,21 @@ cl9 cron list [--json]                                         # each scheduled 
 Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index.toml`). Skills install under
 `$CL9_SKILL_HOME` (default `HOME`).
 
-### Harness profiles
+### The agent
 
-How a project's agent runs ([`adr/0020-harness-profiles.md`](adr/0020-harness-profiles.md)): `profile` under `[master]` in
-`.cl9/project.toml`. cl9 has `claude` (the default everywhere), `claude-yolo` (no approval prompts; for a host that is itself
-the sandbox) and `opencode`. More can be defined in `$CL9_HOME/harness.toml`, or in a project's own manifest, in the same format:
+A project's agent is a conversation; a process is brought up to work on it and ended again ([`adr/0024-agents.md`](adr/0024-agents.md)).
 
 ```toml
-[profiles.claude-sonnet]
-harness = "claude"                 # claude | opencode
-args = ["--model", "sonnet"]       # used on the first start and on every resume
-wrap = ["caffeinate", "-i"]        # optional: put in front of the harness
+[agent]
+provider = "claude"                          # claude | opencode
+args = ["--model", "sonnet"]                 # its own flags, used at every start
+```
+
+```bash
+cl9 agent start                # resumes the project's conversation, or begins one; fails when it does not come up
+cl9 agent stop | restart       # not while it is working (--force); restart --outdated: only if its flags have changed
+cl9 agent pin                  # inside a session you started yourself, or after /clear: make it the project's agent
+cl9 agent reset                # forget the conversation; the next start begins a new one
 ```
 
 ### Isolation
@@ -74,7 +78,7 @@ wrap = ["caffeinate", "-i"]        # optional: put in front of the harness
 
 **nono** ([nono.sh](https://nono.sh)) prevents accidents, not sabotage. It needs `nono` and `nono pull nolabs-ai/claude`. Then
 `cl9 doctor --fix` writes `.cl9/nono.json`, a plain nono file that is yours to edit; after a change,
-`cl9 doctor --fix --yes` shows it and asks, and the next `cl9 start` uses it.
+`cl9 doctor --fix --yes` shows it and asks, and the next `cl9 agent start` uses it.
 `preset` only chooses the file to start from; for another one, delete `.cl9/nono.json` and run `cl9 doctor --fix` again.
 
 **A Unix user of its own.** With `provider = "unix-user"` under `[isolation]` in `.cl9/project.toml`, a project runs as a Linux user of its own in
@@ -83,7 +87,7 @@ wrap = ["caffeinate", "-i"]        # optional: put in front of the harness
 ```bash
 cl9 doctor --fix --yes          # shows the commands that need root, asks, moves the project, sets it up
 sudo "$(command -v cl9)" doctor --fix --yes     # the same without asking
-cd /home/cl9-NAME/FOLDER && cl9 activate && cl9 start
+cd /home/cl9-NAME/FOLDER && cl9 activate && cl9 agent start
 ```
 
 Always do this from the same account of yours, a normal user with `sudo`, not root. cl9 gives that account access to the
@@ -91,7 +95,7 @@ project and offers a sudo rule that lets it act as the project users, and only a
 
 It also fills the new home ([`adr/0022-tools-and-home-of-a-project-user.md`](adr/0022-tools-and-home-of-a-project-user.md)): answers to
 Claude's first questions, the name for commits, the key named in `core.sshCommand`, cl9's skill. The tools come from mise at the first
-`cl9 start`, which takes a moment. `CLAUDE_CODE_OAUTH_TOKEN` is passed on when the terminal has it; otherwise log in to Claude once as that
+`cl9 agent start`, which takes a moment. `CLAUDE_CODE_OAUTH_TOKEN` is passed on when the terminal has it; otherwise log in to Claude once as that
 user. For GitHub, see Secrets.
 End the project's session before the move; its conversation does not move along.
 
@@ -102,7 +106,7 @@ With `provider = "gopass"` under `[secrets]`, a project has an encrypted store o
 ```bash
 cl9 secret unlock [--all]                       # makes the store the first time; again after every reboot
 cl9 doctor                                      # says which secrets are missing and where to get them
-cl9 run -- gopass insert -f github/token        # stores one; the next `cl9 start` sets GH_TOKEN for the agent
+cl9 run -- gopass insert -f github/token        # stores one; the next `cl9 agent start` sets GH_TOKEN for the agent
 ```
 
 ### Scheduled prompts

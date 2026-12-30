@@ -1,7 +1,7 @@
 #!/bin/sh
 # cl9 master status hook (ADR 0006). Claude runs it with the hook JSON on stdin. Only the master session
-# ([master] session in .cl9/project.toml) is tracked: its events write <project>/.cl9/master.pid
-# (key=value lines session, pid, terminal, state, since). Any other session: nothing.
+# (session in .cl9/state.json; before standard 4 in project.toml) is tracked: its events write <project>/.cl9/master.pid
+# (key=value lines session, pid, terminal, state, since). Any other session is only told so, at its start.
 # POSIX sh, no jq. Always exits 0: it must never block the harness.
 input=$(cat)
 # session_id extraction stops at the first quote; ids with a slash or leading dot are rejected below.
@@ -21,8 +21,13 @@ case "$ev" in
 esac
 case "$sid" in ""|*/*|.*) exit 0 ;; esac
 dir="$(dirname "$0")/.."
-master=$(sed -n '/^\[master\]/,/^\[/s/^[[:space:]]*session[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$dir/project.toml" 2>/dev/null | head -n 1)
-[ -n "$master" ] && [ "$master" = "$sid" ] || exit 0
+if [ -f "$dir/state.json" ]; then master=$(sed -n 's/^ *"session": "\([^"]*\)".*/\1/p' "$dir/state.json" | head -n 1)
+else master=$(sed -n '/^\[master\]/,/^\[/s/^[[:space:]]*session[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$dir/project.toml" 2>/dev/null | head -n 1); fi
+if [ "$master" != "$sid" ]; then
+  # another conversation, e.g. started by hand or after /clear: tell it once, at its start. What a hook prints then, the agent reads.
+  [ "$ev" = SessionStart ] && echo "cl9 manages this project, and this conversation is not its agent: messages and \`cl9 agent start\` go to ${master:-nobody yet}. To make this one the project's agent, run \`cl9 agent pin\` here. Do that only when the owner wants it."
+  exit 0
+fi
 file="$dir/master.pid"
 terminal=-
 if [ -n "$TMUX_PANE" ]; then terminal="tmux:$TMUX_PANE"

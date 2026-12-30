@@ -1,7 +1,7 @@
 # ADR 0015: State reconciliation
 
 **Date**: 2026-12-26
-**Status**: Accepted; not built
+**Status**: Accepted; the commands for the agent and the state file are built differently, see ADR 0024. The rest is not built
 **Structure**: 0016 (`Project` and providers). **Changes**: 0005 §2 (active/inactive label, `activate`/`deactivate`), 0006 (where the hook reads the session),
 0014 (where the Todoist project id lives). **Builds on**: 0004 (migrations), 0008 (backups, no clean-tree check).
 

@@ -24,8 +24,8 @@ PARTS = {
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
     "Tasks": ({"list", "get", "comments", "create"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
-    "Screen": ({"run", "send"}, {"Herdr", "Tmux", "NoScreen"}),
-    "Agent": ({"status", "start", "command"}, {"ClaudeCode", "OpenCode"}),
+    "Screen": ({"run", "send", "close"}, {"Herdr", "Tmux", "NoScreen"}),
+    "Agent": ({"status", "start", "stop", "outdated", "here", "command"}, {"ClaudeCode", "OpenCode", "UnknownAgent"}),
 }
 COMMON = {"diff", "fix", "help"}  # every provider has these three
 OPTIONAL = {"needs", "home", "credentials"}  # with a default in Part: most parts have nothing to say to them

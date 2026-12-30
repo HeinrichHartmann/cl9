@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from cl9 import index, ui
+from cl9.state import State
 from cl9.ui import live
 
 
@@ -63,8 +64,7 @@ def test_listing_follows_the_index_and_the_master(fleet):
     hub = live.Hub(live.index_projects)
     assert [p["master"] for p in hub.listing()] == [None, None]
     alpha = tmp_path / "alpha" / ".cl9"
-    with (alpha / "project.toml").open("a") as f:
-        f.write('[master]\nsession = "s-1"\n')
+    State("s-1").save(tmp_path / "alpha")
     assert hub.listing()[0]["master"] == "stopped"
     (alpha / "master.pid").write_text(f"session=s-1\npid={os.getpid()}\nstarted=\nterminal=-\nstate=idle\nsince=x\n")
     assert hub.listing()[0]["master"] == "idle"

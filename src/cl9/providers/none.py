@@ -7,10 +7,12 @@ from pathlib import Path
 
 from ..parts import (
     AGREED,
+    Agent,
     Comment,
     Difference,
     Isolation,
     PartError,
+    Running,
     Screen,
     ScreenError,
     Secrets,
@@ -129,5 +131,37 @@ class NoScreen(Screen):
     def run(self, command: Sequence[str]) -> None:
         raise ScreenError("no screen manager configured")
 
+    def close(self, terminal: str) -> None:
+        raise ScreenError("no screen manager configured")
+
     def send(self, terminal: str, text: str) -> None:
         raise ScreenError("no screen manager configured")
+
+
+class UnknownAgent(Agent):
+    """The manifest asks for an agent this cl9 does not have."""
+
+    def diff(self) -> list[Difference]:
+        return []
+
+    def fix(self) -> None: ...
+
+    def help(self) -> str:
+        return ""
+
+    def status(self) -> Running | None:
+        return None
+
+    def start(self) -> None:
+        self.command()
+
+    def stop(self) -> None: ...
+
+    def outdated(self) -> bool:
+        return False
+
+    def here(self) -> str:
+        return ""
+
+    def command(self) -> list[str]:
+        raise PartError(f"unknown agent provider {self.project.spec.agent.provider!r}")

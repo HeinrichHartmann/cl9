@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 import sys
 import uuid
@@ -23,7 +24,6 @@ from . import (
     lists,
     msgs,
     privileges,
-    profiles,
     projects,
     schedule,
     sending,
@@ -32,6 +32,7 @@ from . import (
 from .broadcast import broadcast, command, group, here
 from .doctor import COLORS
 from .manifest import (
+    AGENT_PROVIDERS,
     DECLARED,
     MANIFEST,
     SCREEN_MANAGERS,
@@ -40,8 +41,9 @@ from .manifest import (
     TASK_PROVIDERS,
     TASKS_WITH,
     TYPES,
-    Main,
+    AgentSpec,
     Manifest,
+    find_root,
 )
 from .parts import PartError
 from .project import Project
@@ -81,25 +83,24 @@ def doctor_(project: Project, verbose: bool, strict: bool, fix: bool, yes: bool,
 def info(project: Project, as_json: bool) -> None:
     """Show this project: id, name, type, labels, standard, path; --json adds the screen config and launch argv."""
     m, rec = project.spec, project.agent.status()
-    sid = m.main.session
+    sid = project.state.session
     state = rec.state if rec else "stopped" if sid else None
     try:
-        profile = profiles.of(m)
         launch = project.agent.command()
     except PartError:  # `doctor` says what is wrong
-        profile, launch = None, None
+        launch = None
     if as_json:
         click.echo(json.dumps({"id": m.id, "name": m.name, "type": m.type, "labels": m.selector_labels(),
                                "standard": m.standard, "path": str(project.path),
                                "screen": {"manager": m.screen_manager, "space": m.screen_space,
                                           "editor": m.screen_editor, "wrap": m.screen_wrap,
                                           "launch": launch},
-                               "profile": {"name": profile.name, "from": profile.source} if profile else None,
+                               "agent": {"provider": m.agent.provider, "args": m.agent.args},
                                "master": {"session": sid or None, "state": state, "since": rec.since if rec else None,
                                           "pid": rec.pid if rec else None, "terminal": rec.terminal if rec else None}}))
         return
     labels = ",".join(f"{k}={v}" for k, v in m.labels.items()) or "-"
-    click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  profile {profile.name if profile else '?'}  master {state or '-'}  {project.path}")
+    click.echo(f"{m.id:<4} {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  agent {shlex.join([m.agent.provider, *m.agent.args])}  master {state or '-'}  {project.path}")
 
 
 def _set_status(project: Project, value: str) -> None:
@@ -122,16 +123,79 @@ def deactivate(project: Project) -> None:
     _set_status(project, "inactive")
 
 
-@command(BOTH, "start", changes=True)
-def start(project: Project) -> None:
-    """Start this project's master session in its screen manager, if active and not running. Never sends input."""
-    m = project.spec
-    if m.labels.get("status") != "active":
-        click.echo(f"{m.name}: not active, nothing started")
+AGENT = group(BOTH, "agent", "Start and end this project's agent. Nothing here changes the project: that is `doctor`'s.")
+
+
+@command(AGENT, "start", changes=True)
+def agent_start(project: Project) -> None:
+    """Start the agent in the environment and isolation the project declares, with its conversation. Fails when any of it is not
+    there, or the agent does not come up. Never sends input."""
+    if rec := project.agent.status():
+        click.echo(f"{project.spec.name}: already running in {rec.terminal}")
+        return
+    _start(project)
+
+
+@command(AGENT, "stop", changes=True)
+@click.option("--force", is_flag=True, help="Also when it is working or waits for an answer")
+def agent_stop(project: Project, force: bool) -> None:
+    """End the agent. Its conversation is kept, and the next start goes on with it."""
+    if project.agent.status() is None:
+        click.echo(f"{project.spec.name}: not running")
+        return
+    _stop(project, force)
+    click.echo(f"{project.spec.name}: stopped")
+
+
+@command(AGENT, "restart", changes=True)
+@click.option("--force", is_flag=True, help="Also when it is working or waits for an answer")
+@click.option("--outdated", is_flag=True, help="Only when it runs with other flags than the project declares")
+def agent_restart(project: Project, force: bool, outdated: bool) -> None:
+    """End the agent and start it again with its conversation. Does nothing when it is not running."""
+    if project.agent.status() is None:
+        click.echo(f"{project.spec.name}: not running")
+        return
+    if outdated and not project.agent.outdated():
+        click.echo(f"{project.spec.name}: up to date")
+        return
+    _stop(project, force)
+    _start(project)
+
+
+@command(AGENT, "pin", changes=True)
+def agent_pin(project: Project) -> None:
+    """Run inside a session: make this conversation the project's agent. `cl9 agent start` resumes it from now on, and messages go to it."""
+    session = project.agent.here()
+    if not session:
+        raise click.ClickException("not called from an agent's session: run it inside the one to pin, e.g. `! cl9 agent pin`")
+    if find_root(Path.cwd()) != project.path.resolve():  # e.g. under broadcast
+        raise click.ClickException("this session is in another folder: a conversation belongs to the project it runs in")
+    if session == project.state.session:
+        click.echo(f"{project.spec.name}: this session is its agent already")
         return
     if rec := project.agent.status():
-        click.echo(f"{m.name}: already running in {rec.terminal}")
-        return
+        raise click.ClickException(f"another session is the agent and runs in {rec.terminal}: `cl9 agent stop` first")
+    old, project.state.session = project.state.session, session
+    project.state.save(project.path)
+    click.echo(f"{project.spec.name}: this session is its agent now" + (f"; before it was {old}, which stays as it is" if old else ""))
+
+
+@command(AGENT, "reset", changes=True)
+def agent_reset(project: Project) -> None:
+    """Forget the conversation: the next start begins a new one. The old one is not deleted."""
+    if project.agent.status() is not None:
+        raise click.ClickException("the agent is running: `cl9 agent stop` first")
+    old, project.state.session = project.state.session, ""
+    project.state.save(project.path)
+    click.echo(f"{project.spec.name}: " + (f"forgot {old}; the next start begins a new conversation" if old else "there was none"))
+
+
+def _start(project: Project) -> None:
+    m = project.spec
+    if m.standard < STANDARD:
+        raise click.ClickException("needs `cl9 doctor --fix`")
+    if m.labels.get("status") != "active":
+        raise click.ClickException("the project is not active: `cl9 activate`")
     try:
         project.agent.start()
     except PartError as e:
@@ -139,6 +203,16 @@ def start(project: Project) -> None:
     click.echo(f"{m.name}: started in {m.screen_manager}")
     for d in project.isolation.diff():  # only told here: to change it is `doctor`'s
         click.echo(f"  {d.severity} isolation: {d.text}")
+
+
+def _stop(project: Project, force: bool) -> None:
+    rec = project.agent.status()
+    if rec and rec.state in sending.BUSY and not force:
+        raise click.ClickException(f"the agent is {rec.state}; wait, or use --force")
+    try:
+        project.agent.stop()
+    except PartError as e:
+        raise click.ClickException(str(e)) from None
 
 
 @command(BOTH, "send", changes=True, once=lambda: {"msg_id": msgs.new_id()})
@@ -154,7 +228,7 @@ def send(project: Project, text: str, force: bool, msg_id: str) -> None:
     except sending.AlreadySent:
         raise click.ClickException(f"message {msg_id} was already sent; nothing sent") from None
     except sending.NotRunning:
-        raise click.ClickException("master not running; `cl9 start`") from None
+        raise click.ClickException("the agent is not running: `cl9 agent start`") from None
     except sending.NoTerminal:
         raise click.ClickException("master not in a screen manager") from None
     except sending.Busy as e:
@@ -273,8 +347,8 @@ def list_(removed: bool, as_json: bool) -> None:
 @click.option("-n", "--name", help="Project name (default: folder name)")
 @click.option("-t", "--type", "ptype", type=click.Choice(TYPES), required=True, help="Project type")
 @click.option("--parent", default="", help="Advisory parent project")
-@click.option("--profile", default="claude", show_default=True, help="Harness profile: how to run the agent. cl9 has claude, "
-              "claude-yolo (no approval prompts) and opencode; ~/.cl9/harness.toml can define more")
+@click.option("--agent", type=click.Choice(AGENT_PROVIDERS), default="claude", show_default=True)
+@click.option("--agent-args", default="", help="Its own flags, e.g. '--model sonnet --dangerously-skip-permissions'")
 @click.option("--session", default="", help="Id of an existing conversation to resume")
 @click.option("--tasks", type=click.Choice(TASK_PROVIDERS), help="Default: github with --storage github, else beads. "
               "todoist, linear: a project of the same name there, created with `td` or `linear`")
@@ -283,7 +357,7 @@ def list_(removed: bool, as_json: bool) -> None:
 @click.option("--screen-manager", type=click.Choice(SCREEN_MANAGERS), default="herdr", show_default=True)
 @click.option("--editor", default="", help="Command line for the editor pane (empty = no editor pane)")
 @click.option("--dry-run", is_flag=True, help="Show what is missing, write nothing")
-def init(path: Path, name: str | None, ptype: str, parent: str, profile: str, session: str,
+def init(path: Path, name: str | None, ptype: str, parent: str, agent: str, agent_args: str, session: str,
          tasks: str | None, storage: str, screen_manager: str, editor: str, dry_run: bool) -> None:
     """Make PATH a cl9 project: create what is missing and register it. Refuses on a cl9 project."""
     if not path.is_dir():
@@ -293,13 +367,10 @@ def init(path: Path, name: str | None, ptype: str, parent: str, profile: str, se
         raise click.ClickException(f"{root} is already a cl9 project; use `cl9 doctor --fix`")
     spec = Manifest(
         name=name or path.name, type=ptype, parent=parent, uuid=str(uuid.uuid4()),
-        main=Main(profile=profile, session=session),
+        agent=AgentSpec(agent, shlex.split(agent_args)),
         screen_manager=screen_manager, screen_editor=editor, tasks_provider=tasks or TASKS_WITH.get(storage, "beads"), storage=storage, **DECLARED.get(storage, {}))
-    try:
-        profiles.of(spec)
-    except profiles.ProfileError as e:
-        raise click.ClickException(str(e)) from None
     project = Project(root, spec)
+    project.state.session = session
     click.echo(str(root))
     if not dry_run and not doctor.fixed(project):
         sys.exit(1)

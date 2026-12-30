@@ -1,7 +1,7 @@
 """`cl9 start` on the harness's private tmux server (CL9_TMUX) with the fake Claude; herdr hits the failing stub."""
 
 import json
-import re
+import subprocess
 import time
 
 
@@ -29,18 +29,18 @@ def test_reboot_restore_via_broadcast(sandbox, tmux):
     make(sandbox, "a")
     make(sandbox, "b", status="inactive")
     make(sandbox, "c")
-    r = sandbox.cl9("broadcast", "--yes", "start")
-    assert "not active" in r.stdout
+    r = sandbox.cl9("broadcast", "-l", "status=active", "--yes", "agent", "start")
+    assert "3 projects" not in r.stdout
     assert sessions(tmux) == ["cl9-1", "cl9-3"]
     wait_for(lambda: all((sandbox.projects / n / ".cl9/master.pid").exists() for n in "ac"))
-    r = sandbox.cl9("broadcast", "--yes", "start")
+    r = sandbox.cl9("broadcast", "-l", "status=active", "--yes", "agent", "start")
     assert r.stdout.count("already running") == 2
     assert sessions(tmux) == ["cl9-1", "cl9-3"]
     pids = [read_pid_file(sandbox.projects / n)["pid"] for n in "ac"]
     tmux.kill()  # reboot
     assert sessions(tmux) == []
     wait_for(lambda: not any(sandbox.run(["ps", "-p", pid], check=False).returncode == 0 for pid in pids))  # they take a moment to die
-    sandbox.cl9("broadcast", "--yes", "start")
+    sandbox.cl9("broadcast", "-l", "status=active", "--yes", "agent", "start")
     assert sessions(tmux) == ["cl9-1", "cl9-3"]
 
 
@@ -48,7 +48,7 @@ def test_running_check_is_exact_not_prefix(sandbox, tmux):
     """cl9-1 is not running just because cl9-10 is (tmux targets match by prefix without `=`)."""
     p = make(sandbox, "p")
     tmux.start("cl9-10", "sleep 60")
-    assert "started in tmux" in sandbox.cl9("start", cwd=p).stdout
+    assert "started in tmux" in sandbox.cl9("agent", "start", cwd=p).stdout
     assert sessions(tmux) == ["cl9-1", "cl9-10"]
 
 
@@ -61,17 +61,18 @@ def test_fresh_start_records_the_session_once(sandbox, tmux):
     p = make(sandbox, "p")
     before = (p / ".cl9/project.toml").read_bytes()
     (p / ".cl9/master.pid").write_text("session=gone\npid=999999\nstarted=x\nterminal=-\nstate=idle\nsince=x\n")  # leftover
-    assert b'session = ""' in before
+    assert json.loads((p / ".cl9/state.json").read_text()) == {"agent": {"session": ""}}
     tmux.start("cl9-1", "sleep 60")  # the session name is taken: the launch fails
-    r = sandbox.cl9("start", cwd=p, check=False)
+    r = sandbox.cl9("agent", "start", cwd=p, check=False)
     assert r.returncode == 1 and "cl9-1 is still open" in r.stderr
     assert not (p / ".cl9/master.pid").exists()  # the stale record was dropped before the launch
     assert (p / ".cl9/project.toml").read_bytes() == before  # a failed launch leaves the manifest untouched
     tmux.run("kill-session", "-t", "cl9-1")
-    sandbox.cl9("start", cwd=p, env={"HC_TERMINAL_ID": "outer-terminal"})  # launched from a Herdr terminal
+    sandbox.cl9("agent", "start", cwd=p, env={"HC_TERMINAL_ID": "outer-terminal"})  # launched from a Herdr terminal
     toml = (p / ".cl9/project.toml").read_text()
-    sid = re.search(r'^session = "([0-9a-f-]{36})"', toml, re.MULTILINE).group(1)
-    assert "resume = " not in toml and 'profile = "claude"' in toml
+    assert toml == before.decode()  # a start writes no configuration
+    sid = json.loads((p / ".cl9/state.json").read_text())["agent"]["session"]
+    assert 'provider = "claude"' in toml
     rec = wait_for(lambda: read_pid_file(p))
     assert rec["session"] == sid and rec["terminal"].startswith("tmux:%")
     assert json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["master"]["session"] == sid
@@ -80,39 +81,62 @@ def test_fresh_start_records_the_session_once(sandbox, tmux):
     (p / ".cl9/sessions/S.status").write_text("idle Stop 2026-12-24T10:00:00Z 1\n")
     sandbox.cl9("doctor", "--fix", cwd=p, check=False)
     assert not (p / ".cl9/sessions").exists()
-    r = sandbox.cl9("start", cwd=p)  # running: nothing starts, the terminal is named
+    r = sandbox.cl9("agent", "start", cwd=p)  # running: nothing starts, the terminal is named
     assert "already running" in r.stdout and rec["terminal"] in r.stdout
     assert (p / ".cl9/project.toml").read_text() == toml and len(tmux.panes()) == 1
 
 
-def test_the_profile_counts_on_the_first_start_and_on_resume(sandbox, tmux):
+def running(p):
+    sid = json.loads((p / ".cl9/state.json").read_text())["agent"]["session"]
+    out = subprocess.run(["ps", "-Aww", "-o", "args="], capture_output=True, text=True, check=True).stdout.splitlines()
+    return [ln for ln in out if sid and sid in ln and "fake-claude" in ln and not ln.startswith("tmux")]
+
+
+def test_stop_and_restart_keep_the_conversation_and_the_flags(sandbox, tmux):
     p = make(sandbox, "p")
     f = p / ".cl9/project.toml"
-    args = lambda: [ln for ln in sandbox.run(["ps", "-Aww", "-o", "args="]).stdout.splitlines()
-                    if (m := re.search(r'^session = "(.+)"', f.read_text(), re.MULTILINE)) and m.group(1) in ln and "fake-claude" in ln]
-    f.write_text(f.read_text().replace('profile = "claude"', 'profile = "gone"'))
-    before = f.read_bytes()
-    r = sandbox.cl9("start", cwd=p, check=False)
-    assert r.returncode == 1 and "unknown harness profile 'gone'" in r.stderr
-    assert f.read_bytes() == before and not sessions(tmux)
-    assert json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["profile"] is None
-    f.write_text(f.read_text().replace('profile = "gone"', 'profile = "claude-yolo"'))
-    sandbox.cl9("start", cwd=p)
-    line = wait_for(args)[0]
-    assert "--session-id" in line and line.endswith("--dangerously-skip-permissions")
-    wait_for(lambda: read_pid_file(p))
-    tmux.kill()
-    wait_for(lambda: not args())
-    info = json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)
-    assert info["profile"] == {"name": "claude-yolo", "from": "cl9"} and "--dangerously-skip-permissions" in info["screen"]["launch"]
-    sandbox.cl9("start", cwd=p)
-    line = wait_for(args)[0]
-    assert "--resume" in line and line.endswith("--dangerously-skip-permissions")
+    f.write_text(f.read_text().replace("args = []", 'args = ["--model", "sonnet"]'))
+    sandbox.cl9("agent", "start", cwd=p)
+    line = running(p)[0]
+    assert "--session-id" in line and line.endswith("--model sonnet")
+    sid = read_pid_file(p)["session"]
+    assert "up to date" in sandbox.cl9("agent", "restart", "--outdated", cwd=p).stdout
+    assert "outdated" not in sandbox.cl9("list").stdout
+    f.write_text(f.read_text().replace('["--model", "sonnet"]', '["--dangerously-skip-permissions"]'))
+    assert "started, outdated" in sandbox.cl9("list").stdout
+    old = read_pid_file(p)["pid"]
+    sandbox.cl9("agent", "restart", "--outdated", cwd=p)
+    line = running(p)[0]
+    assert f"--resume {sid}" in line and line.endswith("--dangerously-skip-permissions") and read_pid_file(p)["pid"] != old
+    assert "stopped" in sandbox.cl9("agent", "stop", cwd=p).stdout and not running(p) and not tmux.panes()
+    assert "not running" in sandbox.cl9("agent", "stop", cwd=p).stdout and "not running" in sandbox.cl9("agent", "restart", cwd=p).stdout
+
+
+def test_a_working_agent_is_left_alone(sandbox, tmux):
+    p = make(sandbox, "p")
+    sandbox.cl9("agent", "start", cwd=p, env={"FAKE_CLAUDE_DELAY": "30"})
+    sandbox.cl9("send", "work", cwd=p)
+    wait_for(lambda: read_pid_file(p).get("state") == "working")
+    for what in ("stop", "restart"):
+        r = sandbox.cl9("agent", what, cwd=p, check=False)
+        assert r.returncode == 1 and "the agent is working" in r.stderr and running(p)
+    sandbox.cl9("agent", "stop", "--force", cwd=p)
+    assert not running(p)
+
+
+def test_an_agent_that_does_not_come_up_is_a_failure(sandbox, tmux):
+    p = make(sandbox, "p")
+    r = sandbox.cl9("agent", "start", cwd=p, check=False, env={"CL9_CLAUDE": "/usr/bin/false", "CL9_AGENT_WAIT": "1"})
+    assert r.returncode == 1 and "did not report within 1 s" in r.stderr
+    n = make(sandbox, "n", status="")
+    r = sandbox.cl9("agent", "start", cwd=n, check=False)
+    assert r.returncode == 1 and "not active" in r.stderr
 
 
 def test_trust_prompt_left_alone(sandbox, tmux):
     p = make(sandbox, "p")
-    sandbox.cl9("start", cwd=p, env={"FAKE_CLAUDE_TRUST": "1"})
+    r = sandbox.cl9("agent", "start", cwd=p, check=False, env={"FAKE_CLAUDE_TRUST": "1", "CL9_AGENT_WAIT": "1"})
+    assert r.returncode == 1 and "came up and asks something" in r.stderr
     pane = wait_for(lambda: (tmux.panes() or [{}])[0].get("id"))
     tmux.wait_for_text(pane, "do you trust the files")
     time.sleep(0.3)
@@ -122,12 +146,12 @@ def test_trust_prompt_left_alone(sandbox, tmux):
 
 def test_no_manager_fails_and_herdr_hits_the_stub(sandbox, tmux):
     n = make(sandbox, "n", manager="none")
-    r = sandbox.cl9("start", cwd=n, check=False)
+    r = sandbox.cl9("agent", "start", cwd=n, check=False)
     assert r.returncode == 1 and "no screen manager configured" in r.stderr
     b = make(sandbox, "b", manager="bogus")
-    r = sandbox.cl9("start", cwd=b, check=False)
+    r = sandbox.cl9("agent", "start", cwd=b, check=False)
     assert r.returncode == 1 and "no screen manager configured" in r.stderr
     h = make(sandbox, "h", manager="herdr")
-    r = sandbox.cl9("start", cwd=h, check=False)
+    r = sandbox.cl9("agent", "start", cwd=h, check=False)
     assert r.returncode == 1 and "fake-hc" in r.stderr
     assert sessions(tmux) == []

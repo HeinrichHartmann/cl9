@@ -204,6 +204,10 @@ class Screen(Part):
     def send(self, terminal: str, text: str) -> None:
         """Type text into this terminal and submit it."""
 
+    @abstractmethod
+    def close(self, terminal: str) -> None:
+        """End what runs in this terminal."""
+
 
 @dataclass(frozen=True)
 class Running:
@@ -224,7 +228,20 @@ class Agent(Part):
 
     @abstractmethod
     def start(self) -> None:
-        """Start it on `project.screen` with its recorded conversation, or a fresh one."""
+        """Start it on `project.screen` with its recorded conversation, or a fresh one, in the environment and isolation the project
+        declares. PartError when any of it is not there, or the agent did not come up."""
+
+    @abstractmethod
+    def stop(self) -> None:
+        """End it; the conversation is kept. PartError when it is still there afterwards."""
+
+    @abstractmethod
+    def outdated(self) -> bool:
+        """It runs with other flags than the project declares."""
+
+    @abstractmethod
+    def here(self) -> str:
+        """The conversation cl9 was called from; empty when it was not called by such an agent."""
 
     @abstractmethod
     def command(self) -> list[str]:

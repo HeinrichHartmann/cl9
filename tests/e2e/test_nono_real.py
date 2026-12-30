@@ -32,12 +32,12 @@ def test_agent_in_nono(sandbox, tmux, projects, preset):
     f = p / ".cl9/project.toml"
     f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', f'[isolation]\nprovider = "nono"\npreset = "{preset}"').replace('manager = "herdr"', 'manager = "tmux"')
                  + '\n[labels]\nstatus = "active"\n')
-    assert "agreed" in sandbox.cl9("start", cwd=p, check=False, env=env).stderr
+    assert "agreed" in sandbox.cl9("agent", "start", cwd=p, check=False, env=env).stderr
     sandbox.cl9("doctor", p, "--fix", check=False)
     r = sandbox.cl9("doctor", p, check=False)
     if preset == "global-read" and sys.platform != "darwin":  # nono cannot do it there, and says so itself
         assert "Refusing to grant '/'" in r.stdout
-        r = sandbox.cl9("start", cwd=p, check=False, env=env)
+        r = sandbox.cl9("agent", "start", cwd=p, check=False, env=env)
         assert r.returncode == 1 and "Refusing to grant '/'" in r.stderr
         return
     assert "isolation" not in r.stdout, r.stdout
@@ -48,7 +48,7 @@ def test_agent_in_nono(sandbox, tmux, projects, preset):
     assert not inside("touch ~/.cl9-nono-test-file") and not (Path.home() / ".cl9-nono-test-file").exists()
     assert inside(f"ls {other}") is (preset == "global-read")
 
-    sandbox.cl9("start", cwd=p, env=env)
+    sandbox.cl9("agent", "start", cwd=p, env=env)
     master = lambda: json.loads(sandbox.cl9("info", "--json", cwd=p, env=env).stdout)["master"]
     end = time.time() + 20
     while master()["state"] != "started":

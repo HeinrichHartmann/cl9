@@ -6,7 +6,7 @@ import datetime as dt
 import shutil
 from pathlib import Path
 
-from . import env, index, profiles, projects
+from . import env, index, projects
 
 
 def check() -> tuple[list[tuple[index.Entry, str]], list[str]]:
@@ -23,7 +23,7 @@ def check() -> tuple[list[tuple[index.Entry, str]], list[str]]:
         else:
             names.setdefault(m.name, []).append(e.id)
     warns = [f"name {n!r} is shared by projects {', '.join(map(str, ids))}" for n, ids in names.items() if len(ids) > 1]
-    return errors, warns + profiles.host_problems()
+    return errors, warns
 
 
 def tombstone(idx: index.Index, ids: list[int]) -> Path:

@@ -10,10 +10,11 @@ from click.testing import CliRunner
 
 from cl9 import broadcast, env, index, projects, section
 from cl9.cli import main
-from cl9.manifest import STANDARD, Main, Manifest, find_root
-from cl9.parts import ScreenError
+from cl9.manifest import STANDARD, AgentSpec, Manifest, find_root
+from cl9.parts import PartError, ScreenError
 from cl9.project import Project
 from cl9.providers import beads, claude, direnv, herdr, process, tmux
+from cl9.state import State
 
 
 def sev(root, part):
@@ -92,77 +93,88 @@ def test_init_keeps_existing_and_refuses_twice(repo):
     assert len(index.load().projects) == 1
 
 
-def test_init_declares_a_profile(repo, isolated):
-    r = CliRunner().invoke(main, ["init", str(repo), "-t", "research", "--profile", "nope"])
-    assert r.exit_code == 1 and "unknown harness profile 'nope'" in r.output and "claude-yolo" in r.output
-    assert not (repo / ".cl9").exists()
-    init(repo, session="abc", profile="claude-yolo")
+def test_init_declares_the_agent(repo, isolated):
+    init(repo, session="abc", agent_args="--model sonnet --dangerously-skip-permissions")
     text = (repo / ".cl9/project.toml").read_text()
-    assert 'profile = "claude-yolo"' in text and "harness = " not in text and "resume = " not in text
-    assert Project.load(repo).agent.command()[1:] == ["--resume", "abc", "--dangerously-skip-permissions"]
+    assert 'provider = "claude"' in text and 'args = ["--model", "sonnet", "--dangerously-skip-permissions"]' in text and "[master]" not in text
+    assert Project.load(repo).agent.command()[1:] == ["--resume", "abc", "--model", "sonnet", "--dangerously-skip-permissions"]
 
 
-def test_init_takes_plain_claude_unasked(repo):
+def test_an_agent_without_flags_asks_as_usual(repo):
     init(repo)
-    assert Manifest.load(repo).main.profile == "claude"
+    assert Manifest.load(repo).agent == AgentSpec()
 
 
-def test_profiles_of_host_and_project(tmp_path, monkeypatch):
+def test_an_unknown_agent_never_starts(tmp_path):
+    m = Manifest(name="d", type="research", agent=AgentSpec("gone"))
+    assert any("agent.provider" in p for p in m.problems())
+    with pytest.raises(PartError, match="unknown agent provider 'gone'"):
+        Project(tmp_path, m).agent.start()
+
+
+V3 = """standard = 3
+uuid = "u"
+id = 1
+name = "d"
+type = "research"
+
+[master]
+harness = "claude"          # claude | opencode
+session = "S"
+resume = {resume}
+{profile}sandbox = ""
+
+[screen]
+manager = "tmux"
+
+[storage]
+provider = "git"
+
+{more}[labels]
+team = "x"
+"""
+
+
+@pytest.mark.parametrize(("resume", "profile", "more", "provider", "args"), [
+    ('["claude", "--resume", "S"]', "", "", "claude", []),
+    ('["claude", "--resume", "S", "--model", "Sonnet"]', "", "", "claude", ["--model", "Sonnet"]),
+    ('["claude", "--resume", "S", "--model", "Sonnet"]', 'profile = "claude-yolo"\n', "", "claude", ["--dangerously-skip-permissions"]),
+    ("[]", 'profile = "opencode"\n', "", "opencode", []),
+    ("[]", 'profile = "own"\n', '[profiles."own"]\n"harness" = "claude"\n"args" = ["--model", "Sonnet", "--x"]\n\n', "claude", ["--model", "Sonnet", "--x"])])
+def test_migration_4_every_agent_starts_as_it_did(tmp_path, monkeypatch, resume, profile, more, provider, args):
+    from cl9.migrations import m0004
     monkeypatch.setenv("CL9_HOME", str(tmp_path / "h"))
-    monkeypatch.setenv("CL9_CLAUDE", "/x/claude")
-    (tmp_path / "h").mkdir()
-    host = tmp_path / "h/harness.toml"
-    host.write_text('[profiles.boxed]\nharness = "claude"\nargs = ["--model", "sonnet"]\nwrap = ["nono", "run", "--"]\n'
-                    '[profiles.other]\nharness = "claude"\n')
-    m = Manifest(name="d", type="research", main=Main(profile="boxed", session="S"), screen_wrap=["caffeinate"])
-    command = lambda: Project(tmp_path, m).agent.command()
-    assert command() == ["caffeinate", "nono", "run", "--", "/x/claude", "--resume", "S", "--model", "sonnet"]
-    m.main.session = ""
-    assert command() == ["caffeinate", "nono", "run", "--", "/x/claude", "--model", "sonnet"]
-    # the project's own definition wins as a whole, and survives a save
-    m.profiles = {"boxed": {"harness": "claude", "args": ['a "b"']}}
-    (tmp_path / "p/.cl9").mkdir(parents=True)
-    m.save(tmp_path / "p")
-    m = Manifest.load(tmp_path / "p")
-    assert m.profiles == {"boxed": {"harness": "claude", "args": ['a "b"']}} and command() == ["caffeinate", "/x/claude", 'a "b"']
-    m.main.profile, m.main.session = "opencode", "S"
-    assert command() == ["caffeinate", "opencode", "--session", "S"]
+    (tmp_path / ".cl9").mkdir()
+    f = tmp_path / ".cl9/project.toml"
+    f.write_text(V3.format(resume=resume, profile=profile, more=more))
+    assert State.load(tmp_path).session == "S"  # to be looked at and written to before
+    m0004.run(tmp_path)
+    m = Manifest.load(tmp_path)
+    assert (m.standard, m.agent, m.labels, m.screen_manager) == (4, AgentSpec(provider, args), {"team": "x"}, "tmux")
+    assert State.load(tmp_path).session == "S" and "session" not in f.read_text() and "master" not in f.read_text() and "profiles" not in f.read_text() and not m.problems()
 
 
-def test_wrong_profiles_are_errors_and_never_a_fallback(tmp_path, monkeypatch):
-    from cl9 import global_doctor, profiles
+def test_migration_4_again_changes_nothing_but_the_number(tmp_path, monkeypatch):
+    from cl9.migrations import m0004
     monkeypatch.setenv("CL9_HOME", str(tmp_path / "h"))
-    (tmp_path / "h").mkdir()
-    host = tmp_path / "h/harness.toml"
-    host.write_text('[profiles.claude]\nharness = "claude"\nargs = ["--dangerously-skip-permissions"]\n[profiles.bad]\nharness = "vim"\n')
-    m = Manifest(name="d", type="research", main=Main(profile="claude", session="S"))
-    assert Project(tmp_path, m).agent.command()[1:] == ["--resume", "S"]  # a host cannot change what `claude` means
-    assert not profiles.problems(m)
-    found = "\n".join(global_doctor.check()[1])
-    assert "'claude' (host) is one of cl9's own" in found and "'bad' (host): `harness` must be one of" in found
-    m.profiles = {"claude-yolo": {"harness": "claude"}, "x": {"harness": "claude", "arg": []}, "y": {"harness": "claude", "args": "--model"}}
-    found = "\n".join(profiles.problems(m))
-    assert "'claude-yolo' (project) is one of cl9's own" in found and "unknown key: arg" in found and "`args` must be an array" in found
-    m.profiles = {}
-    for name, why in (("bad", "must be one of"), ("gone", "unknown harness profile 'gone'")):
-        m.main.profile = name
-        assert why in "\n".join(profiles.problems(m))
-        with pytest.raises(profiles.ProfileError, match=why):
-            Project(tmp_path, m).agent.command()
-    host.write_text('default = "claude-yolo"\n')
-    assert "unknown key: default" in "\n".join(profiles.problems(m)) and profiles.host_problems()
+    m = Manifest(name="d", type="research", agent=AgentSpec(args=["--x"]))
+    (tmp_path / ".cl9").mkdir()
+    m.save(tmp_path)
+    State("S").save(tmp_path)
+    before = (tmp_path / ".cl9/project.toml").read_text()
+    m0004.run(tmp_path)
+    assert (tmp_path / ".cl9/project.toml").read_text() == before and State.load(tmp_path).session == "S"
 
 
-def test_a_manifest_without_profile_stays_as_it_was(tmp_path, monkeypatch):
-    monkeypatch.setenv("CL9_CLAUDE", "/x/claude")
-    by_hand = ["claude", "--resume", "S", "--dangerously-skip-permissions"]
-    m = Manifest(name="d", type="research", main=Main(session="S", resume=by_hand))
-    assert Project(tmp_path, m).agent.command() == ["/x/claude", *by_hand[1:]]
-    assert 'resume = ["claude", "--resume", "S", "--dangerously-skip-permissions"]' in m.to_toml()
-    m.main.resume = []
-    assert Project(tmp_path, m).agent.command() == ["/x/claude", "--resume", "S"]
-    m.main.resume, m.main.profile = by_hand, "claude"
-    assert Project(tmp_path, m).agent.command() == ["/x/claude", "--resume", "S"]
+def test_migration_4_says_what_it_cannot_convert(tmp_path, monkeypatch):
+    from cl9.migrations import m0004
+    monkeypatch.setenv("CL9_HOME", str(tmp_path / "h"))
+    (tmp_path / ".cl9").mkdir()
+    f = tmp_path / ".cl9/project.toml"
+    f.write_text(before := V3.format(resume="[]", profile='profile = "gone"\n', more=""))
+    with pytest.raises(RuntimeError, match="unknown harness profile 'gone'"):
+        m0004.run(tmp_path)
+    assert f.read_text() == before
 
 
 def test_init_makes_an_existing_claude_md_the_brief(repo):
@@ -517,11 +529,12 @@ def test_migrations_from_standard_1(tmp_path):
     assert (old / ".cl9/project.toml").read_text() == STANDARD1
     fix(old)
     m = Manifest.load(old)
-    assert (m.standard, m.id, m.parent_uuid) == (3, 2, Manifest.load(boss).uuid) and m.uuid
+    assert (m.standard, m.id, m.parent_uuid) == (4, 2, Manifest.load(boss).uuid) and m.uuid
     assert index.load().by_uuid(m.uuid).path == str(old.resolve())
     text = (old / ".cl9/project.toml").read_text()
     assert text.replace(f'uuid = "{m.uuid}"\nid = 2\n', "").replace(f'\nparent_uuid = "{m.parent_uuid}"', "") \
-        == STANDARD1.replace("standard = 1", "standard = 3") + '\n[storage]\nprovider = "none"\n'
+        == STANDARD1.replace("standard = 1", "standard = 4").replace(
+            '[master]\nharness = "claude"\nsession = ""\nresume = []\nsandbox = ""\n', '[agent]\nprovider = "claude"\nargs = []\n') + '\n[storage]\nprovider = "none"\n'
     assert (old / "wiki/x.md").read_text() == "mine\n"
     before = (old / ".cl9/project.toml").read_text(), index.file().read_text()
     fix(old)  # second run: no migration, no second registration
@@ -572,11 +585,10 @@ def test_migration_keeps_existing_uuid_without_duplicate_keys(tmp_path, isolated
 
 
 def test_resume_command_uses_cl9_claude(tmp_path, monkeypatch):
+    State("abc").save(tmp_path)
     m = Manifest(name="p", type="project")
-    m.main.session, m.main.resume = "abc", ["claude", "--resume", "abc"]
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake-claude")
     assert Project(tmp_path, m).agent.command() == ["/x/fake-claude", "--resume", "abc"]
-    assert 'resume = ["claude"' in m.to_toml()
 
 
 def test_init_runs_cl9_bd(repo, monkeypatch):
@@ -663,7 +675,7 @@ def test_which_commands_ask_and_which_have_json(tmp_path, isolated):
     """Tried on a project of an older standard, so that nothing happens but the question."""
     old = make(tmp_path, "old")
     f = old / ".cl9/project.toml"
-    f.write_text(f.read_text().replace("standard = 3", "standard = 2"))
+    f.write_text(f.read_text().replace(f"standard = {STANDARD}", "standard = 2"))
     asks, has_json = set(), set()
     for path, c in commands(main.commands["broadcast"]):
         assert c.help, path
@@ -672,7 +684,7 @@ def test_which_commands_ask_and_which_have_json(tmp_path, isolated):
             asks.add(" ".join(path))
         if "has no --json" not in CliRunner().invoke(main, ["broadcast", "--json", "--yes", *args]).output:
             has_json.add(" ".join(path))
-    assert asks == {"run", "send", "start", "activate", "deactivate", "msg reply", "task create"}
+    assert asks == {"run", "send", "agent start", "agent stop", "agent restart", "agent pin", "agent reset", "activate", "deactivate", "msg reply", "task create"}
     assert has_json == {"info", "doctor", "lint", "msg ls", "msg show", "task list", "wiki list", "presentation list"}
     assert "changing command: confirm" in CliRunner().invoke(main, ["broadcast", "doctor", "--fix"]).output
     assert "standard = 2" in f.read_text()
@@ -771,14 +783,15 @@ def test_wrong_wrap_type_is_reported_and_never_splatted(repo):
 def test_launch_argv_scenarios(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_CLAUDE", "/x/claude")
     monkeypatch.setattr(direnv.shutil, "which", lambda name, path=None: "/bin/direnv")
-    m = Manifest(name="d", type="research", main=Main(session="abc", resume=["claude", "--resume", "abc", "--model", "S"]),
+    m = Manifest(name="d", type="research", agent=AgentSpec(args=["--model", "S"]),
                  screen_wrap=["caffeinate", "-i"])
+    State("abc").save(tmp_path)
     p = Project(tmp_path, m)
     assert p.agent.command() == ["caffeinate", "-i", "/x/claude", "--resume", "abc", "--model", "S"]
     (tmp_path / ".envrc").write_text("")
     assert p.agent.command() == ["caffeinate", "-i", "direnv", "exec", str(tmp_path),
                                        "/x/claude", "--resume", "abc", "--model", "S"]
-    m.main.session, m.screen_wrap = "", []
+    p.state.session, m.agent.args, m.screen_wrap = "", [], []
     assert p.agent.command() == ["direnv", "exec", str(tmp_path), "/x/claude"]
     monkeypatch.setattr(direnv.shutil, "which", lambda name, path=None: None)
     assert p.agent.command() == ["/x/claude"]
@@ -945,7 +958,8 @@ def test_hook_own_pid_updates_after_ended(repo):
 def test_hook_manifest_line_match_tolerates_whitespace(repo):
     init(repo)
     f = repo / ".cl9/project.toml"
-    f.write_text(f.read_text().replace('session = ""', '  session\t=\t"s1"  # who'))
+    f.write_text(V3.format(resume="[]", profile="", more="").replace('session = "S"', '  session\t=\t"s1"  # who'))
+    (repo / ".cl9/state.json").unlink()  # not migrated yet
     hook(repo, "Stop")
     assert read_pid(repo)["session"] == "s1"
 
@@ -1036,7 +1050,7 @@ def test_info_master_state(repo, monkeypatch):
     d = json.loads(CliRunner().invoke(main, ["info", "--json"]).output)
     assert d["master"] == {"session": None, "state": None, "since": None, "pid": None, "terminal": None}
     assert "master -" in CliRunner().invoke(main, ["info"]).output
-    (repo / ".cl9/project.toml").write_text((repo / ".cl9/project.toml").read_text().replace('session = ""', 'session = "s1"'))
+    State("s1").save(repo)
     assert "master stopped" in CliRunner().invoke(main, ["info"]).output
     sleeper = subprocess.Popen(["sleep", "30"])
     try:
@@ -1060,7 +1074,7 @@ def test_status_command_refuses_unsafe_root(tmp_path):
 
 def start_manifest(manager):
     return Manifest(name="p", type="research", uuid="U-1", id=7, screen_manager=manager,
-                    main=Main(session="S", resume=["claude", "--resume", "S"]))
+                    agent=AgentSpec())
 
 
 def test_screen_adapter_selection(tmp_path):
@@ -1073,6 +1087,7 @@ def test_screen_adapter_selection(tmp_path):
 
 
 def test_tmux_argv(tmp_path, monkeypatch):
+    State("S").save(tmp_path)
     p = Project(tmp_path, start_manifest("tmux"))
     monkeypatch.setenv("CL9_TMUX", "sock")
     monkeypatch.setenv("CL9_CLAUDE", "/x/fake")
@@ -1092,6 +1107,7 @@ def test_tmux_argv(tmp_path, monkeypatch):
 
 
 def test_herdr_argv(tmp_path, monkeypatch):
+    State("S").save(tmp_path)
     m = start_manifest("herdr")
     p = Project(tmp_path, m)
     launch = p.agent.command
@@ -1164,7 +1180,7 @@ def test_send_guard_clause_and_files(repo, monkeypatch):
 
     try:
         assert run("send", "\n\n").exit_code != 0 and fake.sent == []
-        assert "master not running; `cl9 start`" in run("send", "x").output
+        assert "the agent is not running: `cl9 agent start`" in run("send", "x").output
         record("idle", terminal="-")
         assert "master not in a screen manager" in run("send", "x").output
         record("working")
@@ -1234,3 +1250,38 @@ def test_nested_git_dir_file_and_odd_names(repo):
     (repo / "a.txt").write_text("x\n")
     (repo / "b.txt").write_text("x\n")
     assert Project.load(repo).storage.changes() == ["a.txt", "b.txt"]
+
+
+def test_pin_and_reset(repo, monkeypatch):
+    init(repo, session="old")
+    monkeypatch.chdir(repo)
+    run = lambda *a: CliRunner().invoke(main, ["agent", *a])
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    assert run("pin").exit_code == 1 and "not called from an agent's session" in run("pin").output
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "new")
+    monkeypatch.chdir(repo.parent)
+    CliRunner().invoke(main, ["broadcast", "--yes", "agent", "pin"])
+    assert State.load(repo).session == "old"  # not from another folder
+    monkeypatch.chdir(repo)
+    before = (repo / ".cl9/project.toml").read_bytes()
+    r = run("pin")
+    assert r.exit_code == 0 and "before it was old" in r.output and State.load(repo).session == "new"
+    assert "already" in run("pin").output and (repo / ".cl9/project.toml").read_bytes() == before
+    write_rec(repo, os.getpid(), claude.started_of(os.getpid()), session="new")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "third")
+    for what in ("pin", "reset"):  # not under a running agent
+        assert run(what).exit_code == 1 and "cl9 agent stop" in run(what).output
+    pid_file(repo).unlink()
+    assert run("reset").exit_code == 0 and State.load(repo) == State("")
+
+
+def test_hook_tells_another_conversation_how_to_become_the_agent(repo):
+    init(repo, session="s1")
+    say = lambda ev, sid, **more: subprocess.run(["sh", str(repo / ".cl9/hooks/status.sh")], text=True, check=True, capture_output=True, env=hook_env(),
+                                                 input=json.dumps({"session_id": sid, "hook_event_name": ev, **more})).stdout
+    text = say("SessionStart", "other", source="clear")
+    assert "cl9 agent pin" in text and "go to s1" in text and not pid_file(repo).exists()
+    assert say("UserPromptSubmit", "other") == say("Stop", "other") == say("SessionStart", "other", source="compact") == ""  # once, not at every turn
+    assert say("SessionStart", "s1") == "" and pid_file(repo).exists()
+    State("").save(repo)
+    assert "nobody yet" in say("SessionStart", "other")

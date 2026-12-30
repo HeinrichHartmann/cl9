@@ -15,7 +15,7 @@ import datetime as dt
 import shutil
 from pathlib import Path
 
-from . import migrations, profiles, projects, section, textfile
+from . import migrations, projects, section, textfile
 from .manifest import LOCAL_DIR, MANIFEST, STANDARD, Manifest
 from .parts import (
     Agent,
@@ -41,7 +41,14 @@ from .providers.gopass import Gopass
 from .providers.herdr import Herdr
 from .providers.linear import Linear
 from .providers.mise import Mise
-from .providers.none import NoIsolation, NoScreen, NoSecrets, NoTasks, UnknownIsolation
+from .providers.none import (
+    NoIsolation,
+    NoScreen,
+    NoSecrets,
+    NoTasks,
+    UnknownAgent,
+    UnknownIsolation,
+)
 from .providers.nono import Nono
 from .providers.opencode import OpenCode
 from .providers.slides import SlidesFolder
@@ -49,9 +56,10 @@ from .providers.tmux import Tmux
 from .providers.todoist import Todoist
 from .providers.unix_user import UnixUser
 from .providers.wiki import WikiFolder
+from .state import STATE, State
 
-# As the spec names them. Any other name is a difference (`Manifest.problems`, `profiles.problems`), and until it is corrected
-# cl9 does the least: nothing. An agent without a usable profile does not start.
+# As the spec names them. Any other name is a difference (`Manifest.problems`), and until it is corrected
+# cl9 does the least: nothing. An unknown agent does not start.
 ENVIRONMENTS: dict[str, type[Environment]] = {"direnv": Direnv, "mise": Mise}
 ENVIRONMENT_WITH = {"unix-user": "mise"}  # when the spec names none, by isolation: a new user has no tools; else direnv
 ISOLATION: dict[str, type[Isolation]] = {"none": NoIsolation, "nono": Nono, "unix-user": UnixUser}
@@ -66,6 +74,7 @@ IGNORED = (".cl9/", ".claude/settings.local.json")  # all cl9 state, and the mac
 class Project:
     def __init__(self, path: Path, spec: Manifest):
         self.path = path
+        self.state = State.load(path)
         self._use(spec)
 
     def _use(self, spec: Manifest) -> None:
@@ -78,16 +87,10 @@ class Project:
         self.tasks: Tasks = TASKS.get(str(spec.tasks_provider), NoTasks)(self)
         self.presentations: Presentations = SlidesFolder(self)
         self.screen: Screen = SCREENS.get(str(spec.screen_manager), NoScreen)(self)
-        self.agent: Agent = AGENTS[self._harness()](self)
+        self.agent: Agent = AGENTS.get(spec.agent.provider, UnknownAgent)(self)
         # by name, in the order they are compared and fixed: nothing is written before the isolation agrees, the others need the repository, the agent its screen
         self.parts: dict[str, Part] = {"isolation": self.isolation, "storage": self.storage, "environment": self.environment, "secrets": self.secrets, "wiki": self.wiki, "tasks": self.tasks,
                                        "presentations": self.presentations, "screen": self.screen, "agent": self.agent}
-
-    def _harness(self) -> str:
-        try:
-            return profiles.of(self.spec).harness
-        except profiles.ProfileError:
-            return next(iter(AGENTS))
 
     @classmethod
     def load(cls, path: Path) -> Project:
@@ -98,6 +101,8 @@ class Project:
         self._backup()
         (self.path / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
         self.spec.save(self.path)
+        if self.state.session or not (self.path / STATE).exists():
+            self.state.save(self.path)
 
     def _backup(self) -> None:
         """The manifest is out of git's reach, so it is copied before it is rewritten; the first one of a second is kept."""
@@ -133,6 +138,7 @@ class Project:
             print(f"  migrate: {'; '.join(migrations.pending(self.spec.standard))}")
             self._backup()
             migrations.run(self.path, self.spec.standard)
+            self.state = State.load(self.path)
             self._use(Manifest.load(self.path))
         self.isolation.fix()
         projects.fix(self)
@@ -147,15 +153,15 @@ class Project:
 
     def _diff(self) -> list[Difference]:
         m = self.spec
-        out = [Difference("error", f"{p}: edit {MANIFEST}") for p in [*m.problems(), *profiles.problems(m)]]
+        out = [Difference("error", f"{p}: edit {MANIFEST}") for p in m.problems()]
         if not (self.path / MANIFEST).exists():
             out.append(Difference("error", f"{MANIFEST} missing"))
         if m.standard < STANDARD:
             out.append(Difference("warn", f"standard {m.standard} < {STANDARD}: migrations pending: {'; '.join(migrations.pending(m.standard))}"))
         elif m.standard > STANDARD:
             out.append(Difference("error", f"standard {m.standard} is newer than this cl9 ({STANDARD}): upgrade cl9"))
-        if not m.main.session:
-            out.append(Difference("info", f"no master session recorded: `cl9 start` records one, or set [master] session in {MANIFEST}"))
+        if not self.state.session:
+            out.append(Difference("info", "no conversation yet: `cl9 agent start` records one, or `cl9 agent pin` inside a running one"))
         out += projects.diff(self)
         if not (self.path / LOCAL_DIR).is_dir():
             out.append(Difference("info", f"{LOCAL_DIR}/ missing"))

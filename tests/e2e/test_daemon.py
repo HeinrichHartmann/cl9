@@ -201,8 +201,8 @@ def test_two_addresses_and_one_that_is_not_there(sandbox, daemons):
 def test_a_hanging_screen_manager_holds_up_only_its_project(sandbox, tmux, daemons):
     a = make(sandbox, "a", manager="herdr")
     f = a / ".cl9/project.toml"
-    f.write_text(f.read_text().replace('session = ""', 'session = "H1"')
-                 + 'routine = "daily"\n')
+    f.write_text(f.read_text() + 'routine = "daily"\n')
+    (a / ".cl9/state.json").write_text('{\n  "agent": {\n    "session": "H1"\n  }\n}\n')
     (a / ".cl9/master.pid").write_text(f"session=H1\npid={os.getpid()}\nterminal=herdr:t1\nstate=idle\nsince=x\n")
     b = labelled(sandbox, "b")
     msg = due_now(sandbox, "morning")

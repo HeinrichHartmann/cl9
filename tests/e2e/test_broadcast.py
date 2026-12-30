@@ -52,7 +52,7 @@ def test_nothing_runs_on_bad_requests(sandbox):
 def test_doctor_keeps_going_and_skips_old_standard(sandbox):
     boss, kid, _ = portfolio(sandbox)
     m = boss / ".cl9/project.toml"
-    m.write_text(m.read_text().replace("standard = 3", "standard = 1"))
+    m.write_text(m.read_text().replace("standard = 4", "standard = 1"))
     assert "1 boss| skipped: needs `cl9 doctor --fix`" in sandbox.cl9("broadcast", "info", check=False).stdout
     r = sandbox.cl9("broadcast", "doctor", check=False)
     assert "1 boss| result:" in r.stdout  # doctor is never skipped
@@ -63,11 +63,11 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
         sandbox.git(p, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".cl9")  # never committed
         sandbox.git(p, "commit", "-q", "--allow-empty", "-m", "before doctor --fix")
     sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix")
-    assert "standard = 3" in m.read_text()
+    assert "standard = 4" in m.read_text()
     kid_manifest = kid / ".cl9/project.toml"
     kid_manifest.unlink()
     ls = json.loads(sandbox.cl9("list", "--json").stdout)
-    assert len(ls) == 3 and ls[1] == {"id": 2, "project": "(manifest missing)", "agent": None, "path": str(kid.resolve())}
+    assert len(ls) == 3 and ls[1] == {"id": 2, "project": "(manifest missing)", "agent": None, "outdated": False, "path": str(kid.resolve())}
     r = sandbox.cl9("broadcast", "info", check=False)
     assert "2 (manifest missing)| skipped: manifest missing" in r.stdout
 

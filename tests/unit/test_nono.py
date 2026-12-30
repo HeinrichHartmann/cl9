@@ -5,10 +5,11 @@ import json
 import pytest
 
 from cl9 import cli
-from cl9.manifest import Main, Manifest
+from cl9.manifest import AgentSpec, Manifest
 from cl9.parts import PartError
 from cl9.project import Project
 from cl9.providers import nono
+from cl9.state import State
 
 
 @pytest.fixture
@@ -23,8 +24,9 @@ def make(tmp_path, monkeypatch):
     (root / ".cl9").mkdir(parents=True)
 
     def project(provider, preset=""):
-        Manifest(name="p", type="research", uuid="u", main=Main(profile="claude-yolo", session="S"), isolation=provider, isolation_preset=preset, screen_manager="none",
+        Manifest(name="p", type="research", uuid="u", agent=AgentSpec(args=["--dangerously-skip-permissions"]), isolation=provider, isolation_preset=preset, screen_manager="none",
                  labels={"status": "active"}).save(root)
+        State("S").save(root)
         return Project.load(root)
     return project
 
@@ -61,7 +63,8 @@ def test_only_doctor_asks_and_start_only_starts(make, monkeypatch):
     monkeypatch.setattr(cli.doctor.sys, "stdin", type("T", (), {"isatty": lambda s: True})())
     launched = []
     monkeypatch.setattr(type(p.screen), "run", lambda self, command: launched.append(command))
-    cli.start(p)
+    monkeypatch.setattr(type(p.agent), "_came_up", lambda self: None)
+    cli.agent_start(p)
     assert launched and not asked and agreed.read_text() == before  # the rules from before
     assert cli.doctor.agreed(p) is p and asked and "$HOME/more" in agreed.read_text()
 
@@ -73,7 +76,7 @@ def test_start_moves_nothing(make, monkeypatch):
     monkeypatch.setattr(cli.doctor.click, "confirm", lambda q: pytest.fail("asked"))
     monkeypatch.setattr(cli.doctor.sys, "stdin", type("T", (), {"isatty": lambda s: True})())
     with pytest.raises(cli.click.ClickException, match="not isolated yet, nothing started: `cl9 doctor --fix --yes`"):
-        cli.start(p)
+        cli.agent_start(p)
 
 def test_switching_off_is_a_change_too(make):
     make("nono").isolation.fix()
@@ -140,13 +143,13 @@ def test_cl9_does_not_load_the_environment_of_an_isolated_project(make, monkeypa
 
 
 @pytest.mark.parametrize("isolation", ["none", "nono", "unix-user"])
-@pytest.mark.parametrize(("main", "yolo"), [
-    (Main(profile="claude"), False), (Main(profile="claude-yolo"), True),
-    (Main(session="S", resume=["claude", "--resume", "S", "--model", "Sonnet"]), False)])
-def test_isolation_does_not_touch_the_profile(make, monkeypatch, isolation, main, yolo):
+@pytest.mark.parametrize(("agent", "yolo"), [
+    (AgentSpec(), False), (AgentSpec(args=["--dangerously-skip-permissions"]), True),
+    (AgentSpec(args=["--model", "Sonnet"]), False)])
+def test_isolation_does_not_touch_the_profile(make, monkeypatch, isolation, agent, yolo):
     """#63: whether an agent asks is the owner's choice, with every isolation."""
     p = make(isolation)
-    p.spec.main, p.spec.storage, p.spec.tasks_provider = Main(**vars(main)), "none", "none"
+    p.spec.agent, p.spec.storage, p.spec.tasks_provider = AgentSpec(**vars(agent)), "none", "none"
     p.save()
     monkeypatch.setattr("cl9.providers.unix_user.UnixUser.diff", lambda self: [])
     for _ in range(2):  # and doctor is done after once
@@ -154,6 +157,6 @@ def test_isolation_does_not_touch_the_profile(make, monkeypatch, isolation, main
         assert not [d.text for d in p.diff("project") if "profile" in d.text or "approval" in d.text]
         p.fix()
     p = Project.load(p.path)
-    assert p.spec.main == main
+    assert p.spec.agent == agent
     monkeypatch.setattr(type(p.isolation), "argv", lambda self, command: [*command])
     assert ("--dangerously-skip-permissions" in p.agent.command()) is yolo

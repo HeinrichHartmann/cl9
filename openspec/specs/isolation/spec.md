@@ -12,12 +12,12 @@ unknown, cl9 SHALL NOT start the agent. A project whose folder belongs to a cl9 
 whatever its manifest says.
 
 #### Scenario: Not set up yet
-- **WHEN** a project declares `unix-user` and `cl9 start` runs before it was set up
+- **WHEN** a project declares `unix-user` and `cl9 agent start` runs before it was set up
 - **THEN** it exits 1, names `cl9 doctor --fix --yes`, and nothing runs
 
 #### Scenario: Agent edits the manifest
 - **WHEN** an isolated project's manifest is changed to `provider = "none"`
-- **THEN** `cl9 start` refuses
+- **THEN** `cl9 agent start` refuses
 
 ### Requirement: Setup needs approval
 `cl9 doctor --fix --yes` SHALL print every command that needs root and run none before the user has agreed on a terminal; when
@@ -46,10 +46,10 @@ SHALL refuse an account or a folder that is not this project's, a running agent,
 
 ### Requirement: Project code runs as the project's user
 The agent, `cl9 run` and every program cl9 starts in the project's folder SHALL run as the project's user, without the operator's
-variables. `cl9 start`, `info` and `send` by the operator SHALL work as without isolation.
+variables. `cl9 agent start`, `info` and `send` by the operator SHALL work as without isolation.
 
 #### Scenario: Agent
-- **WHEN** the operator runs `cl9 start` and `cl9 send` in an isolated project
+- **WHEN** the operator runs `cl9 agent start` and `cl9 send` in an isolated project
 - **THEN** the agent's process belongs to the project's user, its state is recognised, and the text arrives
 
 ### Requirement: The operator may act as the project users
@@ -72,7 +72,7 @@ agreed to, or a dry run of nono refuses them on this system, nothing SHALL start
 
 #### Scenario: Not possible on this system
 - **WHEN** a project with the preset `global-read` is started on Linux
-- **THEN** `cl9 start` exits 1 with nono's own message
+- **THEN** `cl9 agent start` exits 1 with nono's own message
 
 #### Scenario: Neighbour
 - **WHEN** a command run with `cl9 run` in a `nono` project tries to change or delete files of another project
@@ -88,33 +88,33 @@ changed since the owner last agreed and ask on a terminal; until agreed to, the 
 `none` SHALL need the same agreement.
 
 #### Scenario: Agent asks for more
-- **WHEN** a line was added to `.cl9/nono.json` and `cl9 start` runs
+- **WHEN** a line was added to `.cl9/nono.json` and `cl9 agent start` runs
 - **THEN** nono gets the rules from before, and it says that `cl9 doctor --fix --yes` shows the change
 
 ### Requirement: start changes nothing
-`cl9 start` SHALL NOT change the isolation, move a project, or ask about either. When the isolation is not in place it SHALL refuse and
+`cl9 agent start` SHALL NOT change the isolation, move a project, or ask about either. When the isolation is not in place it SHALL refuse and
 name `cl9 doctor --fix --yes`.
 
 #### Scenario: Not set up, on a terminal
-- **WHEN** a project declares `unix-user`, was not set up, and `cl9 start` runs on a terminal
+- **WHEN** a project declares `unix-user`, was not set up, and `cl9 agent start` runs on a terminal
 - **THEN** it exits 1 without a question, and no file was moved
 
 ### Requirement: A project's own user can work
 Setup of a Unix user SHALL also show and, after approval, put into its home what the project's parts report as missing there, keeping
-what exists. `cl9 start` and `cl9 run` SHALL install the declared tools as that user, and SHALL fail, naming them, when a program a part needs
+what exists. `cl9 agent start` and `cl9 run` SHALL install the declared tools as that user, and SHALL fail, naming them, when a program a part needs
 is not in the environment. A login for GitHub SHALL NOT be copied.
 
 #### Scenario: First start
-- **WHEN** a project was set up with `cl9 doctor --fix --yes` on a host with git and mise and `cl9 start` runs
+- **WHEN** a project was set up with `cl9 doctor --fix --yes` on a host with git and mise and `cl9 agent start` runs
 - **THEN** Claude starts as the project's user without asking anything, and `bd` and `cl9` are on its PATH
 
 #### Scenario: Tool missing
 - **WHEN** a needed program cannot be provided
-- **THEN** `cl9 start` exits 1 with its name, and no session is recorded
+- **THEN** `cl9 agent start` exits 1 with its name, and no session is recorded
 
 ### Requirement: Isolation and approval prompts are independent
-No isolation SHALL change the harness profile or its flags, and `doctor` SHALL NOT report or change a profile because of the isolation.
+No isolation SHALL change the agent's flags, and `doctor` SHALL NOT report or change them because of the isolation.
 
 #### Scenario: Every combination
-- **WHEN** a project has any isolation and either the profile `claude` or `claude-yolo`, and `cl9 doctor --fix` runs
-- **THEN** the profile and the flags are as before
+- **WHEN** a project has any isolation, with or without `--dangerously-skip-permissions` among its flags, and `cl9 doctor --fix` runs
+- **THEN** the flags are as before

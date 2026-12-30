@@ -70,7 +70,9 @@ class Direnv(Supplied):
         return found(program, self.vars())
 
     def ready(self) -> None:
-        """direnv loads the environment when the command starts."""
+        """direnv loads the environment when the command starts. Without direnv it would start in another one than the project's."""
+        if (self.project.path / ".envrc").exists() and shutil.which("direnv") is None:
+            raise PartError("the project has an .envrc, but direnv is not installed")
         self.project.secrets.ready()
 
     def _used(self) -> bool:

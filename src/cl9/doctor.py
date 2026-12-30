@@ -10,7 +10,7 @@ from dataclasses import asdict
 
 import click
 
-from . import privileges, profiles, skills
+from . import privileges, skills
 from .parts import Difference
 from .project import Project
 
@@ -63,11 +63,10 @@ def agreed(project: Project) -> Project | None:
         return project
     os.chdir(path)  # the old folder may be gone
     new = Project.load(path)
-    if old := new.spec.main.session:
+    if old := new.state.session:
         click.echo(f"  the conversation {old} stays where it was; a new one begins with the next start")
-        profiles.keep_flags(new.spec)
-        new.spec.main.session, new.spec.main.resume = "", []
-        new.save()
+        new.state.session = ""
+        new.state.save(path)
     click.echo(f"the project is now in {path}")
     return new
 

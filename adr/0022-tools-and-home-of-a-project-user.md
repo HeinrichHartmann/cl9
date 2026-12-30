@@ -26,7 +26,7 @@ are not changed. Tools the host installed for all users are used, the others are
 | | |
 |---|---|
 | `cl9 doctor --fix --yes` | creates the user, moves the project, fills the home. Shows every step and asks. Installs no tools |
-| `cl9 start`, `cl9 run` | install what is declared and missing, check that each needed program is there, then start. Else they fail |
+| `cl9 agent start`, `cl9 run` | install what is declared and missing, check that each needed program is there, then start. Else they fail |
 
 Files that exist are merged or left alone, never replaced. cl9 answers Claude's question whether to trust the folder only here: for the
 project's own folder, and after the owner has seen it in the list.

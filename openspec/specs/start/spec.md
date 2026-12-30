@@ -2,27 +2,9 @@
 
 ## Purpose
 
-Starting master sessions in the screen manager: `cl9 start` (active projects only), tmux and herdr adapters, and tracking the master session id after a fresh start (ADR 0005 §3, ADR 0006).
+The terminal managers the agent is started in: tmux and herdr. What starting means: `agent` (ADR 0024).
 
 ## Requirements
-
-### Requirement: start only acts on active projects
-`cl9 start` SHALL exit 0 without starting anything, printing the reason, when the project's
-`status` label is not `active`, and when the running check reports the master running (printing its
-terminal). Otherwise it SHALL start the agent's command line (`screen-config`) through the adapter of
-`[screen] manager` and print what it started. It is a changing command under `broadcast`.
-
-#### Scenario: Inactive project
-- **WHEN** `cl9 start` runs in a project without `status=active`
-- **THEN** nothing is started and it says the project is not active
-
-#### Scenario: Master started by hand
-- **WHEN** the master session runs in a pane cl9 did not create and holds `master.pid`
-- **THEN** `cl9 start` starts nothing and names that pane
-
-#### Scenario: Reboot restore
-- **WHEN** `cl9 broadcast --yes start` runs over three projects, two active, none running
-- **THEN** exactly the two active projects get a running master session, and a second run starts nothing
 
 ### Requirement: Screen-manager adapters
 Each adapter SHALL be a `Screen` (ADR 0016): `run(command)` starts a command line in a terminal of the project, and
@@ -31,7 +13,7 @@ Each adapter SHALL be a `Screen` (ADR 0016): `run(command)` starts a command lin
 
 #### Scenario: No manager
 - **WHEN** `[screen] manager = "none"` and the project is active
-- **THEN** `cl9 start` fails with "no screen manager configured"
+- **THEN** `cl9 agent start` fails with "no screen manager configured"
 
 ### Requirement: tmux adapter
 The tmux adapter SHALL use the server named by `$CL9_TMUX` (`tmux -L`), or the default server when
@@ -40,7 +22,7 @@ from `master.pid`, through a paste buffer named after the sending process. A pan
 over an inherited `HC_TERMINAL_ID` in the hook, so a tmux server started from a Herdr terminal needs no cleanup.
 
 #### Scenario: tmux server started from a Herdr terminal
-- **WHEN** `cl9 start` runs with `HC_TERMINAL_ID=t1` set and starts the tmux server
+- **WHEN** `cl9 agent start` runs with `HC_TERMINAL_ID=t1` set and starts the tmux server
 - **THEN** the master's `master.pid` has `terminal=tmux:<pane>`
 
 #### Scenario: Sends to two panes at once
@@ -48,7 +30,7 @@ over an inherited `HC_TERMINAL_ID` in the hook, so a tmux server started from a 
 - **THEN** each pane receives its own text
 
 #### Scenario: tmux start
-- **WHEN** `CL9_TMUX` names a private server and `cl9 start` runs in an active tmux project
+- **WHEN** `CL9_TMUX` names a private server and `cl9 agent start` runs in an active tmux project
 - **THEN** session `cl9-<id>` exists there running the fake Claude in the project root
 
 ### Requirement: herdr adapter
@@ -70,7 +52,7 @@ The e2e sandbox SHALL always set `CL9_TMUX` to the harness's private socket and 
 that fails loudly.
 
 #### Scenario: herdr project in e2e
-- **WHEN** an active herdr project runs `cl9 start` in the sandbox
+- **WHEN** an active herdr project runs `cl9 agent start` in the sandbox
 - **THEN** it fails via the stub and no real `hc` runs
 
 ### Requirement: start never answers prompts
@@ -79,21 +61,3 @@ that fails loudly.
 #### Scenario: Trust prompt
 - **WHEN** the fake Claude starts with `FAKE_CLAUDE_TRUST=1` via the tmux adapter
 - **THEN** `capture-pane` still shows the trust question and there is no `idle` status file
-
-### Requirement: Fresh start chooses the session id
-When the manifest has no `[master] session` and the harness is `claude`, `start` SHALL generate a
-uuid, record it as `[master] session`, and launch `claude --session-id <uuid>` with the `args` and `wrap` of the
-project's profile. When the launch fails, `start` SHALL restore the manifest. It makes no
-other manifest write. Every launch, fresh or resumed, SHALL first delete a leftover `.cl9/master.pid`.
-
-#### Scenario: Launch fails
-- **WHEN** a fresh start fails in the screen manager
-- **THEN** the manifest is byte-identical to before and the next `start` is again a fresh start
-
-#### Scenario: Yolo from the first start
-- **WHEN** a project with profile `claude-yolo` is started fresh, ends, and is started again
-- **THEN** both command lines have `--dangerously-skip-permissions`
-
-#### Scenario: Fresh session recorded
-- **WHEN** an active project with no `[master] session` is started and the fake Claude starts
-- **THEN** the manifest has the generated session, and after the fake's first event `master.pid` names it

@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-29
 **Status**: Accepted; `unix-user` built 2026-12-29, `nono` too; the inbox not built
-**Changes**: ADR 0016 (a new part `Isolation`), 0020 (a sandbox is no harness profile)
+**Changes**: ADR 0016 (a new part `Isolation`), 0020 (a sandbox is no harness profile; 0020 is replaced by 0024)
 **Related**: issues #48 (secrets), #49 (gopass), #50 (Unix users), #51 (nono)
 
 ## Context
@@ -30,7 +30,7 @@ A provider answers five questions, and nobody asks which provider it is:
 | `trusts_env()` | may cl9 load the project's `.envrc` for the programs it runs itself? Only without isolation |
 
 **Only `cl9 doctor` changes anything.** A project that is not isolated as its manifest says differs from its target like any other: `doctor`
-reports it, `doctor --fix --yes` shows what is pending and asks, in the same way for every provider. `cl9 start` starts a process and
+reports it, `doctor --fix --yes` shows what is pending and asks, in the same way for every provider. `cl9 agent start` starts a process and
 nothing else: with the isolation there is, or not at all.
 
 ### 2. `unix-user`: the project gets an account and lives in its home (Linux)
@@ -119,9 +119,8 @@ Other credential helpers are switched off inside: the one for the macOS keychain
   inside a folder that is open, so there is no `global-read`.
 
 ### 7. Isolation says nothing about approval prompts
-Isolation limits what an agent can do; whether it asks before doing it is the harness's own setting, chosen with the profile (ADR 0020). The two are
-independent: every isolation goes with every profile, `doctor` reports and changes neither because of the other, and changing the isolation leaves the
-profile as it is. An owner who wants an isolated agent without prompts names `claude-yolo`. (2.0.0a9 coupled them for a day, by mistake: #63.)
+Isolation limits what an agent can do; whether it asks before doing it is one of the agent's own flags (`args`, ADR 0024). The two are
+independent: `doctor` reports and changes neither because of the other. (2.0.0a9 coupled them for a day, by mistake: #63.)
 
 ## Considered and rejected
 - **Rules for nono outside the project, protected from the agent**: against sabotage, which is not the aim, and the project would no

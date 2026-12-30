@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -12,7 +11,7 @@ MANIFEST = Path(".cl9") / "project.toml"
 LOCAL_DIR = Path(".cl9") / "local"
 
 TYPES = ("development", "project", "domain", "operations", "research", "publishing")
-HARNESSES = ("claude", "opencode")
+AGENT_PROVIDERS = ("claude", "opencode")
 SCREEN_MANAGERS = ("herdr", "tmux", "none")
 TASK_PROVIDERS = ("github", "beads", "todoist", "linear", "none")
 ENVIRONMENT_PROVIDERS = ("direnv", "mise")
@@ -22,7 +21,7 @@ STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
 DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
 TASKS_WITH = {"github": "github"}  # the task provider `init` takes unasked, by storage provider; else beads
-STANDARD = 3  # bump only together with a migration (ADR 0004)
+STANDARD = 4  # bump only together with a migration (ADR 0004)
 
 
 class ManifestError(Exception):
@@ -30,12 +29,9 @@ class ManifestError(Exception):
 
 
 @dataclass
-class Main:
-    profile: str = ""  # how to run the agent (ADR 0020); empty in manifests from before: then `harness` is the name
-    harness: str = "claude"
-    session: str = ""
-    resume: list[str] = field(default_factory=list)  # edited by hand before there were profiles; unused once `profile` is set
-    sandbox: str = ""
+class AgentSpec:
+    provider: str = "claude"
+    args: list[str] = field(default_factory=list)  # the agent's own flags, passed on unchanged at every start
 
 
 @dataclass
@@ -46,7 +42,7 @@ class Manifest:
     uuid: str = ""
     id: int = 0
     parent_uuid: str = ""
-    main: Main = field(default_factory=Main)
+    agent: AgentSpec = field(default_factory=AgentSpec)
     screen_manager: str = "herdr"
     screen_space: str = ""
     screen_editor: str = ""
@@ -64,7 +60,6 @@ class Manifest:
     pages: bool | None = None  # GitHub Pages; None: not declared, left as it is
     standard: int = STANDARD
     labels: dict = field(default_factory=dict)
-    profiles: dict = field(default_factory=dict)  # harness profiles only this project has, as written; read by `cl9.profiles`
 
     @classmethod
     def load(cls, root: Path) -> Manifest:
@@ -84,7 +79,10 @@ class Manifest:
 
     @classmethod
     def _from(cls, data: dict) -> Manifest:
-        main = data.get("master", {})
+        agent = data.get("agent") or {"provider": data.get("master", {}).get("harness", "claude")}  # of an older standard; migration 4 converts the rest
+        args = agent.get("args", [])
+        if not isinstance(args, list) or not all(isinstance(x, str) for x in args):
+            raise ValueError("`agent.args` must be an array of strings")
         screen = data.get("screen", {})
         wrap = screen.get("wrap", [])
         wrap_ok = isinstance(wrap, list) and all(isinstance(x, str) for x in wrap)
@@ -95,13 +93,7 @@ class Manifest:
             uuid=data.get("uuid", ""),
             id=int(data.get("id", 0)),
             parent_uuid=data.get("parent_uuid", ""),
-            main=Main(
-                profile=str(main.get("profile", "")),
-                harness=str(main.get("harness", "claude")),
-                session=main.get("session", ""),
-                resume=list(main.get("resume", [])),
-                sandbox=main.get("sandbox", ""),
-            ),
+            agent=AgentSpec(str(agent.get("provider", "claude")), args),
             screen_manager=screen.get("manager", "herdr"),
             screen_space=screen.get("space", ""),
             screen_editor=screen.get("editor", ""),
@@ -119,7 +111,6 @@ class Manifest:
             pages=data.get("storage", {}).get("pages"),
             standard=int(data.get("standard", 0)),
             labels=dict(data.get("labels", {})),
-            profiles={k: dict(v) for k, v in data.get("profiles", {}).items()},
         )
 
     def selector_labels(self) -> dict:
@@ -132,6 +123,8 @@ class Manifest:
             out.append("`name` is missing")
         if self.type not in TYPES:
             out.append(f"`type` must be one of {', '.join(TYPES)} (got {self.type!r})")
+        if self.agent.provider not in AGENT_PROVIDERS:
+            out.append(f"`agent.provider` must be one of {', '.join(AGENT_PROVIDERS)}")
         if self.screen_manager not in SCREEN_MANAGERS:
             out.append(f"`screen.manager` must be one of {', '.join(SCREEN_MANAGERS)}")
         if not isinstance(self.screen_editor, str):
@@ -163,9 +156,6 @@ class Manifest:
     def to_toml(self) -> str:
         q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
         arr = lambda xs: "[" + ", ".join(q(x) for x in xs) + "]"
-        old = "" if self.main.profile else (
-            f"harness = {q(self.main.harness)}          # the harness profile, until `profile` names one\n"
-            f"resume = {arr(self.main.resume)}\n")
         return (
             f"# cl9 project manifest (see `cl9 doctor`)\n"
             f"standard = {self.standard}\n"
@@ -175,12 +165,9 @@ class Manifest:
             f"type = {q(self.type)}            # {' | '.join(TYPES)}\n"
             f"parent = {q(self.parent)}             # advisory: who this project reports to\n"
             f"parent_uuid = {q(self.parent_uuid)}\n"
-            f"\n[master]\n"
-            + (f"profile = {q(self.main.profile)}          # harness profile: claude | claude-yolo | opencode, or one defined in"
-               " [profiles.NAME] here or in ~/.cl9/harness.toml\n" if self.main.profile else "")
-            + f"session = {q(self.main.session)}\n"
-            + old
-            + (f"sandbox = {q(self.main.sandbox)}\n" if self.main.sandbox else "") +
+            f"\n[agent]\n"
+            f"provider = {q(self.agent.provider)}          # {' | '.join(AGENT_PROVIDERS)}\n"
+            f"args = {arr(self.agent.args)}  # its own flags, e.g. [\"--model\", \"sonnet\"]\n"
             f"\n[screen]\n"
             f"manager = {q(self.screen_manager)}         # {' | '.join(SCREEN_MANAGERS)}\n"
             f"space = {q(self.screen_space)}\n"
@@ -200,8 +187,6 @@ class Manifest:
             + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user with --yes\n"
             + (f"preset = {q(self.isolation_preset)}      # nono: project (default) | global-read; for the first .cl9/nono.json only\n" if self.isolation_preset else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
-            + "".join(f"\n[profiles.{q(k)}]\n" + "".join(f"{q(x)} = {_toml(y)}\n" for x, y in v.items())
-                      for k, v in self.profiles.items())
         )
 
 
@@ -212,12 +197,3 @@ def find_root(start: Path) -> Path | None:
         if (d / MANIFEST).is_file():
             return d
     return None
-
-
-def _toml(v: object) -> str:
-    """A value as it was read, so that saving never loses what the owner wrote, right or wrong."""
-    if isinstance(v, dict):
-        return "{" + ", ".join(f"{json.dumps(k)} = {_toml(x)}" for k, x in v.items()) + "}"
-    if isinstance(v, list):
-        return "[" + ", ".join(map(_toml, v)) + "]"
-    return json.dumps(v, ensure_ascii=False) if isinstance(v, (str, bool)) else str(v)

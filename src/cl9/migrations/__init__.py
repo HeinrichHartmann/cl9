@@ -9,9 +9,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..manifest import STANDARD
-from . import m0002, m0003
+from . import m0002, m0003, m0004
 
-MIGRATIONS = {2: m0002, 3: m0003}
+MIGRATIONS = {2: m0002, 3: m0003, 4: m0004}
 
 
 def pending(standard: int) -> list[str]:

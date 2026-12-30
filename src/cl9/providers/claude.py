@@ -7,13 +7,21 @@ import json
 import os
 import re
 import shutil
+import time
 import uuid
 from importlib import resources
 from pathlib import Path
 
-from .. import env, profiles, skills
-from ..manifest import MANIFEST
-from ..parts import Agent, Difference, Home, Missing, PartError, Running
+from .. import env, skills
+from ..parts import (
+    Agent,
+    Difference,
+    Home,
+    Missing,
+    PartError,
+    Running,
+    ScreenError,
+)
 from .process import Timeout, capture
 
 SCRIPT = Path(".cl9/hooks/status.sh")
@@ -117,6 +125,13 @@ def started_of(pid: int) -> str:
     return r.stdout.strip()
 
 
+def args_of(pid: int) -> str:
+    try:
+        return capture(["ps", "-ww", "-o", "args=", "-p", str(pid)], timeout=10).stdout.strip()
+    except (OSError, Timeout):
+        return ""
+
+
 def same_process(pid: int, started: str) -> bool:
     """The pid is alive and is the process started at `started`. Without evidence (ps prints nothing,
     or nothing was recorded) a live pid counts as the same process."""
@@ -168,7 +183,7 @@ class ClaudeCode(Agent):
         return ""
 
     def needs(self) -> list[str]:
-        return [profiles.of(self.project.spec).harness, "cl9"]
+        return [self.project.spec.agent.provider, "cl9"]
 
     def home(self, home: Home) -> list[Missing]:
         """Claude's questions for a new user, cl9's skill, and what the agent wrote down for itself about the project."""
@@ -178,9 +193,9 @@ class ClaudeCode(Agent):
             state["hasCompletedOnboarding"] = folder["hasTrustDialogAccepted"] = True
             out.append(home.write(".claude.json", json.dumps(state, indent=2) + "\n", f"no first-run questions, and trust in {home.project}"))
         settings = json.loads(home.read(".claude/settings.json") or "{}")
-        if YOLO in profiles.of(self.project.spec).args and not settings.get(YOLO_KNOWN):
+        if YOLO in self.project.spec.agent.args and not settings.get(YOLO_KNOWN):
             settings[YOLO_KNOWN] = True
-            out.append(home.write(".claude/settings.json", json.dumps(settings, indent=2) + "\n", f"no question about {YOLO}, which the profile has"))
+            out.append(home.write(".claude/settings.json", json.dumps(settings, indent=2) + "\n", f"no question about {YOLO}, which is among its flags"))
         if home.read(SKILL) != skills.rendered():
             out.append(home.write(SKILL, skills.rendered(), "cl9's skill"))
             out.append(Missing("link ~/.claude/skills/cl9 to it", ("sh", "-c", 'mkdir -p ~/.claude/skills && ln -sfn ../../.agents/skills/cl9 ~/.claude/skills/cl9')))
@@ -192,46 +207,79 @@ class ClaudeCode(Agent):
     def status(self) -> Running | None:
         """The hook's record, when its session is the spec's, its state is not `ended` and its pid is still the recorded process."""
         rec, started = read_master_pid(self.project.path) or (None, "")
-        session = self.project.spec.main.session
+        session = self.project.state.session
         if rec and session and rec.session == session and rec.state != "ended" and same_process(rec.pid, started):
             return rec
         return None
 
     def command(self) -> list[str]:
-        main = self.project.spec.main
-        if main.session and main.resume and not main.profile:  # from before there were profiles: as it was edited by hand
-            return self._line(env.claude_cmd(main.resume))
-        return self._line(self._harness(self._resume(main.session) if main.session else []))
+        session = self.project.state.session
+        return self._line(self._resume(session) if session else [])
 
     def _resume(self, session: str) -> list[str]:
         return ["--resume", session]
 
-    def _harness(self, conversation: list[str]) -> list[str]:
-        """The profile's command line for this conversation (CL9_CLAUDE applied); ProfileError without a usable profile."""
-        profile = profiles.of(self.project.spec)
-        return [*profile.wrap, *env.claude_cmd([profile.harness, *conversation, *profile.args])]
-
-    def _line(self, harness: list[str]) -> list[str]:
-        """As the project's user, if it has one: the screen's wrap, then the project environment, then the harness."""
-        return self.project.isolation.argv([*self.project.spec.screen_wrap, *self.project.environment.supply(harness)])
+    def _line(self, conversation: list[str]) -> list[str]:
+        """Isolated, then the screen's wrap, then the project's environment, then the agent with its flags (CL9_CLAUDE applied)."""
+        spec = self.project.spec
+        agent = env.claude_cmd([spec.agent.provider, *conversation, *spec.agent.args])
+        return self.project.isolation.argv([*spec.screen_wrap, *self.project.environment.supply(agent)])
 
     def start(self) -> None:
-        """A fresh conversation gets its id here, recorded before the launch: the hook knows the agent by it."""
-        p, main = self.project, self.project.spec.main
+        """A new conversation gets its id here, and it is written down before the launch: the hook knows the agent by it."""
+        p = self.project
         self.command()  # refuses without the isolation asked for: before anything is installed
         p.environment.ready()
-        if main.session:
+        if p.state.session:
             return self._launch(self.command())
-        mf, sid = p.path / MANIFEST, str(uuid.uuid4())
-        command, original = self._line(self._harness(["--session-id", sid])), mf.read_bytes()
-        main.session, main.resume = sid, []
-        p.save()
+        sid = str(uuid.uuid4())
+        command = self._line(["--session-id", sid])
+        p.state.session = sid
+        p.state.save(p.path)
         try:
             self._launch(command)
-        except Exception:  # the launch failed: forget the id, the next start is a fresh start again
-            mf.write_bytes(original)
+        except ScreenError:  # nothing was launched, so there is no such conversation
+            p.state.session = ""
+            p.state.save(p.path)
             raise
+
+    def here(self) -> str:
+        return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
 
     def _launch(self, command: list[str]) -> None:
         (self.project.path / MASTER_PID).unlink(missing_ok=True)  # nobody runs: a leftover record must not outlive this launch
         self.project.screen.run(command)
+        self._came_up()
+
+    def _came_up(self) -> None:
+        """Its first event says so. A question it asks before that, such as whether to trust the folder, only its owner can answer."""
+        end = time.monotonic() + env.agent_wait()
+        while (rec := self.status()) is None:
+            if time.monotonic() > end:
+                raise PartError(f"the agent was launched, but did not report within {env.agent_wait():g} s: look at its terminal; it may have ended, or ask something")
+            time.sleep(0.2)
+        if rec.state == "blocked":
+            raise PartError(f"the agent came up and asks something: look at its terminal, {rec.terminal}")
+
+    def stop(self) -> None:
+        rec = self.status()
+        if rec is None:
+            return
+        where = self.project.screen_at(rec.terminal)
+        if where is None:
+            raise PartError(f"it runs outside of a screen manager (process {rec.pid}): end it there")
+        screen, terminal = where
+        screen.close(terminal)
+        end = time.monotonic() + env.agent_wait()
+        while self.status() is not None:
+            if time.monotonic() > end:
+                raise PartError(f"still running after {env.agent_wait():g} s (process {rec.pid})")
+            time.sleep(0.2)
+
+    def outdated(self) -> bool:
+        """Seen on its command line: the flags after the conversation. A pinned one was started for another, so nothing is known."""
+        rec = self.status()
+        if rec is None:
+            return False
+        _, there, flags = args_of(rec.pid).partition(rec.session)
+        return bool(there) and flags.strip() != " ".join(self.project.spec.agent.args)

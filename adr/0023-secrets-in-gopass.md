@@ -31,11 +31,11 @@ Corrected on 2026-12-30 (#60, #62): the first version let the part say how its t
 - `cl9 secret unlock [--all]` asks for the passphrase, or reads it from stdin, so it can be sent over SSH from another machine. The first time it makes
   the store. `--all` uses one passphrase for every project of the host: one action after a reboot.
 - gopass's own agent keeps the key in memory. cl9 stores no passphrase.
-- `cl9 start` refuses while the store is locked: an agent without its credentials would only fail later. A missing entry does not stop it.
+- `cl9 agent start` refuses while the store is locked: an agent without its credentials would only fail later. A missing entry does not stop it.
 - An entry can be added while the store is locked.
 
 ### 3. How a secret reaches the agent
-`cl9 start` and `cl9 run` read it as the project's user and set the variable for the command they start. It is on no command line, in no file and in no
+`cl9 agent start` and `cl9 run` read it as the project's user and set the variable for the command they start. It is on no command line, in no file and in no
 output of cl9. A new or changed secret arrives at the next start; an agent can also read it with `gopass show -o`.
 
 ### 4. Rights of the GitHub token

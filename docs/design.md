@@ -133,7 +133,7 @@ own installers, not per project. `doctor` checks the cl9 skill is present and cu
 
 | Command | Does |
 |---|---|
-| `cl9 init PATH -t TYPE [--parent] [--session] [--profile NAME]` | manifest, `.cl9/AGENTS.md` + pointer, wiki skeleton, `.cl9/local`, beads tracker |
+| `cl9 init PATH -t TYPE [--parent] [--session] [--agent NAME] [--agent-args ARGS]` | manifest, `.cl9/AGENTS.md` + pointer, wiki skeleton, `.cl9/local`, beads tracker |
 | `cl9 doctor [PATH] [--fix]` (`lint`) | what differs from the standard and the manifest; `--fix` repairs it and prints what is left (ADR 0016) |
 | `cl9 skill install / status` | global skill |
 | `cl9 info [--json]` | this project: id, name, type, labels, standard, path |

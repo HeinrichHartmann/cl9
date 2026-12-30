@@ -41,9 +41,12 @@ def _home(path: str) -> str:
 def everything(removed: bool, as_json: bool) -> None:
     out = []
     for e, m in projects.registered(removed):
-        rec = Project(Path(e.path), m).agent.status() if m else None
+        agent = Project(Path(e.path), m).agent if m else None
+        rec = agent.status() if agent else None
+        outdated = bool(rec and agent and agent.outdated())
         out.append({"id": e.id, "project": m.name if m else "-" if e.removed else "(manifest missing)",
-                    "agent": "removed" if e.removed else rec.state if rec else None, "path": e.path if as_json else _home(e.path)})
+                    "agent": "removed" if e.removed else (rec.state if as_json or not outdated else f"{rec.state}, outdated") if rec else None,
+                    **({"outdated": outdated} if as_json else {}), "path": e.path if as_json else _home(e.path)})
     show(out, ("id", "project", "agent", "path"), as_json, "no projects yet: `cl9 init`")
 
 

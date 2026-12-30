@@ -15,12 +15,13 @@ from click.testing import CliRunner
 
 from cl9 import audit, daemon, index, schedule
 from cl9.cli import main
-from cl9.manifest import Main, Manifest
+from cl9.manifest import AgentSpec, Manifest
 from cl9.parts import ScreenError
 from cl9.project import Project
 from cl9.providers import claude, process, terminals
 from cl9.providers.claude import ClaudeCode
 from cl9.providers.tmux import Tmux
+from cl9.state import State
 
 BERLIN = ZoneInfo("Europe/Berlin")
 SEND = Tmux.send
@@ -42,7 +43,8 @@ class Fleet:
             (path / ".cl9").mkdir(parents=True)
             labels = {} if name == "gamma" else {"routine": "daily"}
             Manifest(name=name, type="research", id=idx.next_id, uuid=f"u-{name}", labels=labels, tasks_provider="none",
-                     storage="none", screen_manager="tmux", main=Main(harness="claude", session=f"S-{name}")).save(path)
+                     storage="none", screen_manager="tmux", agent=AgentSpec()).save(path)
+            State(f"S-{name}").save(path)
             idx.register(f"u-{name}", path)
         idx.save()
 

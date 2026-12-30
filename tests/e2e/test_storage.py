@@ -65,11 +65,11 @@ def test_migration_records_what_is_there_and_changes_nothing_on_github(sandbox):
     sandbox.run([sandbox.env["CL9_GH"], "repo", "create", "pub", "--public", "--source", pub, "--remote", "origin", "--push"])
     for p in (local, pub):
         m = p / ".cl9/project.toml"
-        m.write_text(m.read_text().split("\n[storage]")[0].replace("standard = 3", "standard = 2"))
+        m.write_text(m.read_text().split("\n[storage]")[0].replace("standard = 4", "standard = 2"))
     before = len(calls(sandbox))
     sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix", check=False)
     found = [tomllib.loads((p / ".cl9/project.toml").read_text()) for p in (local, pub)]
-    assert [(d["standard"], d["storage"]) for d in found] == [(3, {"provider": "git"}), (3, {"provider": "github"})]
+    assert [(d["standard"], d["storage"]) for d in found] == [(4, {"provider": "git"}), (4, {"provider": "github"})]
     assert set(calls(sandbox)[before:]) == {"api repos/me/pub"}  # read only
     assert gh(sandbox, "pub")["visibility"] == "public"
 

@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from cl9 import profiles
-from cl9.manifest import Main, Manifest
+from cl9.manifest import AgentSpec, Manifest
 from cl9.parts import Home, PartError
 from cl9.project import Project
 from cl9.providers import claude, git, mise, process
@@ -26,7 +25,7 @@ def project(tmp_path, monkeypatch):
         (operator / name).write_text(text)
     monkeypatch.setattr(git, "git", lambda *a: "ssh -i ~/.ssh/deploy-demo -o IdentitiesOnly=yes")
     monkeypatch.setattr(git, "git_global", {"user.name": 'A "B"', "user.email": "a@b.invalid", "init.defaultBranch": ""}.get)
-    return Project(root, Manifest(name="demo", type="project", uuid="u", main=Main(profile="claude-yolo"), isolation="unix-user", tasks_provider="beads"))
+    return Project(root, Manifest(name="demo", type="project", uuid="u", agent=AgentSpec(args=["--dangerously-skip-permissions"]), isolation="unix-user", tasks_provider="beads"))
 
 
 def fill(project, files):
@@ -57,19 +56,10 @@ def test_everything_is_there_after_once_and_what_was_there_is_kept(project):
 
 
 def test_no_yolo_no_answer_for_it(project):
-    project.spec.main.profile = "claude"
+    project.spec.agent.args = []
     files = {}
     fill(project, files)
     assert ".claude/settings.json" not in files
-
-
-@pytest.mark.parametrize(("args", "profile"), [(["--dangerously-skip-permissions"], "claude-yolo"), (["--model", "opus"], "own"), ([], "")])
-def test_flags_in_resume_become_a_profile(args, profile):
-    m = Manifest(name="d", type="project", main=Main(session="S", resume=["claude", "--resume", "S", *args]))
-    profiles.keep_flags(m)
-    assert m.main.profile == profile
-    if profile:
-        assert list(profiles.of(m).args) == args
 
 
 def test_start_needs_a_ready_environment(project, monkeypatch):
@@ -84,7 +74,7 @@ def test_start_needs_a_ready_environment(project, monkeypatch):
     monkeypatch.setattr(claude.ClaudeCode, "_launch", lambda *a: pytest.fail("launched"))
     with pytest.raises(PartError, match="not in the project's environment: claude"):
         project.agent.start()
-    assert ran[0] == ["mise", "install", "--yes"] and not project.spec.main.session
+    assert ran[0] == ["mise", "install", "--yes"] and not project.state.session
 
 
 def test_the_version_is_the_same_in_both_places():

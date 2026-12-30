@@ -74,6 +74,11 @@ def mise() -> str:
     return os.environ.get("CL9_MISE") or "mise"
 
 
+def agent_wait() -> float:
+    """Seconds an agent has to come up or to end (CL9_AGENT_WAIT, default 45)."""
+    return float(os.environ.get("CL9_AGENT_WAIT") or 45)
+
+
 def launchctl() -> str:
     """The launchd control program (CL9_LAUNCHCTL, default launchctl)."""
     return os.environ.get("CL9_LAUNCHCTL") or "launchctl"

@@ -1,7 +1,7 @@
 # ADR 0006: Session status via a local shell hook
 
 **Date**: 2026-12-24
-**Status**: Accepted; built (hook, master.pid), 2026-12-24
+**Status**: Accepted; built (hook, master.pid), 2026-12-24. How it is used today: ADR 0024 section 5
 **Design**: docs/design.md §10 (federation), ADR 0005
 
 ## Context

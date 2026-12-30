@@ -7,16 +7,17 @@ from click.testing import CliRunner
 
 from cl9 import doctor, privileges
 from cl9.cli import main
-from cl9.manifest import Main, Manifest
+from cl9.manifest import AgentSpec, Manifest
 from cl9.parts import PartError
 from cl9.project import Project
 from cl9.providers import account, process, unix_user
+from cl9.state import State
 
 UUID = "11111111-1111-1111-1111-111111111111"
 
 
 def spec(**more):
-    return Manifest(name="My App", type="research", uuid=UUID, main=Main(profile="claude-yolo", session="S"), isolation="unix-user", **more)
+    return Manifest(name="My App", type="research", uuid=UUID, agent=AgentSpec(args=["--dangerously-skip-permissions"]), isolation="unix-user", **more)
 
 
 def entry(name="cl9-my-app", uid=4242, gecos=f"cl9 {UUID},room 1"):
@@ -35,6 +36,7 @@ def linux(monkeypatch, tmp_path):
     p = tmp_path / "My App"
     (p / ".cl9").mkdir(parents=True)
     spec().save(p)
+    State("S").save(p)
     return p
 
 

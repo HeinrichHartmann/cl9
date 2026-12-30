@@ -86,7 +86,7 @@ def test_from_a_folder_to_a_running_agent_of_its_own_user(sandbox, tmux, make):
     os.symlink("/etc/passwd", old / "link")
 
     # nothing without approval
-    r = sandbox.cl9("start", cwd=old, check=False)
+    r = sandbox.cl9("agent", "start", cwd=old, check=False)
     assert r.returncode == 1 and "not isolated yet" in r.stderr
     r = sandbox.cl9("doctor", old, "--fix", "--yes", check=False)
     assert r.returncode == 1 and "useradd" in r.stdout and old.exists()
@@ -130,7 +130,7 @@ def test_from_a_folder_to_a_running_agent_of_its_own_user(sandbox, tmux, make):
     assert r.returncode == 0 and new.is_dir() and not (new.parent / "project").exists(), r.stdout + r.stderr
 
     # the agent runs as that user, is recognised, and can be written to
-    sandbox.cl9("start", cwd=new)
+    sandbox.cl9("agent", "start", cwd=new)
     end = time.time() + 15
     info = lambda: json.loads(sandbox.cl9("info", "--json", cwd=new).stdout)["master"]
     while info()["state"] != "started":

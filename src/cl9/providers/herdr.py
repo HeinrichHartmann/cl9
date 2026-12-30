@@ -28,6 +28,11 @@ class Herdr(Terminals):
     def _send_argv(self, terminal: str, text: str) -> list[str]:
         return [env.hc(), "send", terminal, text]
 
+    def close(self, terminal: str) -> None:
+        ok, err = self._call([env.hc(), "kill", terminal], timeout=TIMEOUT)
+        if not ok:
+            raise ScreenError(f"hc kill failed: {err}")
+
     def send(self, terminal: str, text: str) -> None:
         """`hc send` pastes the text and presses enter itself."""
         ok, err = self._call(self._send_argv(terminal, text), timeout=TIMEOUT)
