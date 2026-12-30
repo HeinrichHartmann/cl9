@@ -64,7 +64,7 @@ secrets/OPENAI_API_KEY
 ## Considered and rejected
 - **gopass for each project** (ADR 0023): protects only the secrets, not the files next to them.
 - **A key pair for each project and one for the owner**, public keys found through the registry, `cl9 trust`: were only needed to get the password of a backup out of a project that is gone. Now the owner
-  gives the password to the machine and so has it already (ADR 0028).
+  puts the password in as a secret and so has it already (ADR 0028).
 - **Secrets encrypted on disk, with the key next to them**: protects nothing.
 - **One `.env` file**: usual for web projects, which often have one of their own already; the two would mix.
 - **SQLite, pickle**: protect no more than a file and cannot be read or edited by hand. Reading a pickle can run code.
