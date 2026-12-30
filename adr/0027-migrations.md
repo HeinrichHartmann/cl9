@@ -100,7 +100,7 @@ A move with a working source is the easy case. If the machine is lost, only what
 | Settings: the manifest, the master's brief (#70) | the repository; today all of `.cl9/` is ignored | to be committed |
 | uuid, conversation, ids of outside resources | `.cl9/state.json` | local; the uuid is also in the index, which needs a backup |
 | Tickets | the provider: GitHub is elsewhere already, beads is not | needs a backup |
-| Secrets | the project's store, in the backup too | a trusted machine opens it (0023 §2, 0028) |
+| Secrets | the project's store, in the backup too | the owner's key opens it (0023 §2, 0028) |
 | Logins | nowhere | made again |
 
 **The uuid does not go into the repository**: every clone would claim to be the same project. So it moves from the manifest to the state before the manifest is committed.
