@@ -28,7 +28,7 @@ cl9 migrate tasks     github
 ```
 - WHAT is the name of the part in the manifest; `location` is the one thing that is not in it, because the index has it.
 - Each migration is written for one pair. cl9 refuses the pairs it does not know, and says which there are.
-- **The owner decides.** It shows its plan and asks. Without a terminal it changes nothing.
+- **The owner decides.** It shows its plan and asks. Without a terminal it changes nothing. So there is no `cl9 broadcast migrate`: each plan needs a yes of its own.
 - A change that carries nothing along needs no migration: `isolation` from `none` to `nono` stays an edit of the manifest and `doctor --fix`.
 - **Whoever edits `[isolation]` in the manifest instead** gets a difference from `doctor`, with the command that does it. (For another task provider `doctor` cannot tell: old
   tickets stay after a migration too.) `doctor` does not do it, with no option. As today, an agent does not start
