@@ -12,6 +12,7 @@ from cl9.manifest import Manifest
 from cl9.parts import PartError
 from cl9.project import Project
 from cl9.providers import direnv, process
+from cl9.providers.envdir import Envdir
 
 
 @pytest.fixture
@@ -55,6 +56,8 @@ def test_a_plain_folder_never_starts_a_tool(tmp_path, plain, monkeypatch):
         def __getattr__(self, name):
             raise AssertionError(f"subprocess.{name} was used")
 
+    for verb in ("diff", "fix"):  # its folder of secrets is made and looked at by a shell, which is no tool of the project's
+        monkeypatch.setattr(Envdir, verb, lambda self, v=verb: [] if v == "diff" else None)
     monkeypatch.setattr(process, "subprocess", Nothing())
     monkeypatch.setattr(subprocess, "Popen", Nothing())
     cl9 = lambda *args: CliRunner().invoke(main, [*args])

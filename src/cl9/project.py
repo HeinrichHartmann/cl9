@@ -34,10 +34,10 @@ from .parts import (
 from .providers.beads import Beads
 from .providers.claude import ClaudeCode
 from .providers.direnv import Direnv
+from .providers.envdir import Envdir
 from .providers.git import Fs, Git
 from .providers.github import GitHub
 from .providers.github_issues import GitHubIssues
-from .providers.gopass import Gopass
 from .providers.herdr import Herdr
 from .providers.linear import Linear
 from .providers.mise import Mise
@@ -65,7 +65,7 @@ ENVIRONMENT_WITH = {"unix-user": "mise"}  # when the spec names none, by isolati
 ISOLATION: dict[str, type[Isolation]] = {"none": NoIsolation, "nono": Nono, "unix-user": UnixUser}
 STORAGE: dict[str, type[Storage]] = {"github": GitHub, "git": Git, "none": Fs}
 TASKS: dict[str, type[Tasks]] = {"github": GitHubIssues, "beads": Beads, "todoist": Todoist, "linear": Linear, "none": NoTasks}
-SECRETS: dict[str, type[Secrets]] = {"none": NoSecrets, "gopass": Gopass}
+SECRETS: dict[str, type[Secrets]] = {"envdir": Envdir, "none": NoSecrets}
 SCREENS: dict[str, type[Screen]] = {"herdr": Herdr, "tmux": Tmux, "none": NoScreen}
 AGENTS: dict[str, type[Agent]] = {"claude": ClaudeCode, "opencode": OpenCode}
 IGNORED = (".cl9/", ".claude/settings.local.json")  # all cl9 state, and the machine-local hook registration

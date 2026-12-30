@@ -64,7 +64,7 @@ class Direnv(Supplied):
         env = self.vars()
         if self._refused:
             raise PartError(f"direnv did not load .envrc, nothing ran: {self._refused}")
-        return attach(self.project.secrets.argv(command, self._variables()), self.project.path, env)
+        return attach(self.project.secrets.argv(command), self.project.path, env)
 
     def has(self, program: str) -> bool:
         return found(program, self.vars())
@@ -73,7 +73,6 @@ class Direnv(Supplied):
         """direnv loads the environment when the command starts. Without direnv it would start in another one than the project's."""
         if (self.project.path / ".envrc").exists() and shutil.which("direnv") is None:
             raise PartError("the project has an .envrc, but direnv is not installed")
-        self.project.secrets.ready()
 
     def _used(self) -> bool:
         return (self.project.path / ".envrc").exists() and shutil.which("direnv") is not None

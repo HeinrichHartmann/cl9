@@ -77,6 +77,7 @@ class ToUser(_Isolation):
             raise PartError("not all is set up yet, run the command again:\n" + "\n".join(f"  {ln}" for ln in left))
         (path / AGREED).unlink(missing_ok=True)
         self._register(path)
+        project.secrets.fix()  # the rights given for the move opened them, as far as the file's mode says
         return project
 
 
@@ -107,6 +108,7 @@ class ToOperator(_Isolation):
         project.save()
         (path / AGREED).unlink(missing_ok=True)
         self._register(path)
+        project.secrets.fix()
         return Project.load(path)
 
     def _folder(self) -> Path:

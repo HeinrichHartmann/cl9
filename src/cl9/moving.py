@@ -63,7 +63,6 @@ def facts(path: str, uuid: str, target: str, move: str) -> dict:
             "left": _some(found.left), "links": _some(found.links), "special": _some(found.special),
             "unnoted": _some([*notes.links, *notes.special]), "needs": project.needs(), "tools": project.tools(),
             "schedules": _schedules(spec.uuid), "notes": [[name, tree.digest(f)] for name, _, f in notes.items if os.access(f, os.R_OK)],
-            "secrets": project.secrets.names() is not None,
             "agent": rec.state if rec else "", "own": bool(rec and project.agent.here() == rec.session), "session": project.state.session,
             "ran": record.ran if record else rec is not None, "moved": moved,
             "finished": bool(record and "finished" in record.done)}

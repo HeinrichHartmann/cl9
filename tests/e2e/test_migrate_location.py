@@ -467,7 +467,7 @@ def test_the_agent_there_hands_over(here, server, away, tmux, monkeypatch, harm,
 # ---- a machine that is not to be trusted --------------------------------------------------------
 
 GOOD = {"name": "math", "uuid": "11111111-1111-1111-1111-111111111111", "spec": 'name = "math"\ntype = "project"\n', "problems": [], "size": 0,
-        "entries": 1, "tasks": 0, "left": [], "links": [], "special": [], "needs": [], "tools": {}, "schedules": [], "notes": [], "secrets": False,
+        "entries": 1, "tasks": 0, "left": [], "links": [], "special": [], "needs": [], "tools": {}, "schedules": [], "notes": [],
         "agent": "", "own": False, "session": "", "moved": False, "unnoted": [], "ran": False, "copy": "", "finished": False, "terminals": [], "blind": ""}
 
 
@@ -497,14 +497,15 @@ def test_another_project_than_the_registry_means(here, server, away):
 
 # ---- what the plan says, and what stops it ------------------------------------------------------
 
-def test_the_plan_names_a_schedule_and_secrets_travel_as_they_are(here, server):
+def test_the_plan_names_a_schedule_and_secrets_travel_with_the_folder(here, server):
     old = here.project("math")
-    (old / ".cl9/gopass").mkdir()
-    (old / ".cl9/gopass/token.age").write_text("encrypted-bytes")
+    here.cl9("secrets", "set", "TOKEN", cwd=old, input="value-of-it")
     (here.cl9_home / "cron.toml").write_text(f'[morning]\ncron = "0 7 * * *"\nto = "{uuid(old)}"\ntext = "hello"\n')
     r = move(old, "ssh://server/~/Projects/math")
-    assert r.exit_code == 0 and "morning" in r.output and "encrypted-bytes" not in r.output, r.output
-    assert (server.home / "Projects/math/.cl9/gopass/token.age").read_text() == "encrypted-bytes"
+    assert r.exit_code == 0 and "morning" in r.output and "value-of-it" not in r.output, r.output
+    moved = server.home / "Projects/math/secrets"
+    assert (moved / "TOKEN").read_text() == "value-of-it" and (moved / ".gitignore").read_text() == "*\n"
+    assert [moved.stat().st_mode & 0o777, (moved / "TOKEN").stat().st_mode & 0o777] == [0o700, 0o600]
 
 
 def test_worktrees_and_a_user_of_its_own_are_refused(here, server):

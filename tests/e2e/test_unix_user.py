@@ -168,11 +168,19 @@ def test_there_and_back(sandbox, make):
     (old / "private.txt").write_text("mine\n")
     (old / "private.txt").chmod(0o600)
     os.symlink("/etc/passwd", old / "link")
+    sandbox.cl9("secrets", "set", "BEFORE", cwd=old, input="from before")
     uuid = tomllib.loads((old / ".cl9/project.toml").read_text())["uuid"]
     r = by_sudo(sandbox, old)
     new, user = Path("/home/cl9-cl9test-back/cl9test-back"), "cl9-cl9test-back"
     assert r.returncode == 0 and new.is_dir(), r.stdout + r.stderr
     assert as_user(user, f"touch {new}/theirs && mkdir {new}/sub && touch {new}/sub/theirs").returncode == 0
+    # its secrets are its own, and the operator's cl9 reads and writes them as that user
+    sandbox.cl9("secrets", "set", "AFTER", cwd=new, input="two\nlines")
+    assert sandbox.cl9("secrets", "list", cwd=new).stdout.split() == ["AFTER", "BEFORE"]
+    assert sandbox.cl9("secrets", "get", "AFTER", cwd=new).stdout == "two\nlines"
+    assert sandbox.cl9("run", "--", "sh", "-c", 'printf "%s|%s" "$BEFORE" "$AFTER"', cwd=new).stdout == "from before|two\nlines"
+    assert as_user(user, f"stat -c '%U %a' {new}/secrets {new}/secrets/BEFORE {new}/secrets/AFTER").stdout.split("\n")[:3] == [
+        f"{user} 700", f"{user} 600", f"{user} 600"]
 
     back = sandbox.projects / "returned"
     way = ("migrate", "isolation", "none", "--to", str(back))
@@ -185,6 +193,7 @@ def test_there_and_back(sandbox, make):
     assert {p.owner() for p in (back, back / "private.txt", back / "theirs", back / "sub/theirs")} == {ME}
     assert {p.stat().st_gid for p in (back, back / "private.txt", back / "sub/theirs")} == {pwd.getpwnam(ME).pw_gid}
     assert (back / "private.txt").stat().st_mode & 0o777 == 0o600 and Path("/etc/passwd").owner() == "root"
+    assert [(back / "secrets" / n).stat().st_mode & 0o777 for n in ("", "BEFORE", "AFTER")] == [0o700, 0o600, 0o600]
     acl = subprocess.run(["getfacl", "-R", "-P", "-p", str(back)], check=True, capture_output=True, text=True).stdout
     assert user not in acl and "default:" not in acl, acl
     manifest = tomllib.loads((back / ".cl9/project.toml").read_text())

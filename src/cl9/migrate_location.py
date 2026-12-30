@@ -54,7 +54,7 @@ FILES = [("raw", "raw", int, int, "raw")]
 ANSWERS: dict[str, dict] = {
     "facts": {"name": str, "uuid": str, "spec": "text", "problems": [str], "size": int, "entries": int, "tasks": int, "left": [str],
               "links": [str], "special": [str], "needs": [str], "tools": "tools", "schedules": [str], "notes": [("raw", str)],
-              "secrets": bool, "agent": str, "own": bool, "session": str, "moved": bool, "unnoted": [str], "ran": bool,
+              "agent": str, "own": bool, "session": str, "moved": bool, "unnoted": [str], "ran": bool,
               "finished": bool, "terminals": [str], "blind": str},
     "look": {"path": "path", "state": str, "problems": [str], "same_disk": bool},
     "hold": {"refused": str}, "listing": {"files": FILES, "seen": str, "newest": int, "tasks": int}, "staged": {"files": FILES, "copy": str},
@@ -367,14 +367,12 @@ class _Move:
             tickets = f", {facts['tasks']} tickets" if facts["tasks"] > 0 else ""
             along = f"{facts['entries']} files and folders, {_size(facts['size'])}, with uncommitted work{tickets}"
             out += [f"comes along: {along}, what the agent noted for itself; uuid and name stay",
-                    "does not: logins, keys and passphrases, running processes, the conversation",
+                    "does not: logins and keys outside the folder, running processes, the conversation",
                     f"the source stays in {self.place.path} until you delete it; its agent does not start there any more"]
             for key, what in (("left", "can be built again"), ("links", "links that lead out of the folder"), ("special", "no files"),
                               ("unnoted", "links and the like among the agent's notes")):
                 if facts[key]:
                     out.append(f"left behind, {what}: {', '.join(facts[key])}")
-            if facts["secrets"]:
-                out.append("the encrypted secrets store comes along as it is: `cl9 secret unlock` there")
         if self.to:
             out.append(f"the registry here will name it at {self.target}")
         if not self.same_machine:

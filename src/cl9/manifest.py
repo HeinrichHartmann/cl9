@@ -16,7 +16,7 @@ SCREEN_MANAGERS = ("herdr", "tmux", "none")
 TASK_PROVIDERS = ("github", "beads", "todoist", "linear", "none")
 ENVIRONMENT_PROVIDERS = ("direnv", "mise")
 ISOLATION_PROVIDERS = ("none", "nono", "unix-user")
-SECRETS_PROVIDERS = ("none", "gopass")
+SECRETS_PROVIDERS = ("none", "envdir")
 STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
 DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
@@ -51,7 +51,7 @@ class Manifest:
     tasks_provider: str = "beads"
     tasks_project: str = ""  # id of the project at Todoist or Linear; empty until cl9 created it
     environment: str = ""  # empty: not declared, see `project.ENVIRONMENT_WITH`
-    secrets: str = "none"
+    secrets: str = "envdir"  # of a new project; a manifest that does not say is `none`
     isolation: str = "none"
     isolation_preset: str = ""  # the rules to start from, for a provider that has some; what counts afterwards is its file
     storage: str = "git"
@@ -191,7 +191,7 @@ class Manifest:
             + (f"visibility = {q(self.visibility)}      # {' | '.join(VISIBILITIES)}; applied by `cl9 doctor --fix`\n" if self.visibility else "")
             + (f"pages = {str(self.pages).lower()}              # GitHub Pages, public even for a private repo\n" if self.pages is not None else "")
             + (f"\n[environment]\nprovider = {q(self.environment)}      # {' | '.join(ENVIRONMENT_PROVIDERS)}\n" if self.environment else "")
-            + f"\n[secrets]\nprovider = {q(self.secrets)}      # {' | '.join(SECRETS_PROVIDERS)}\n"
+            + f"\n[secrets]\nprovider = {q(self.secrets)}      # {' | '.join(SECRETS_PROVIDERS)}; envdir: one file each in secrets/\n"
             + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user by `cl9 migrate`\n"
             + (f"preset = {q(self.isolation_preset)}      # nono: project (default) | global-read; for the first .cl9/nono.json only\n" if self.isolation_preset else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
