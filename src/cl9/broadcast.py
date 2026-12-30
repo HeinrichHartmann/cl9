@@ -18,18 +18,29 @@ from typing import TextIO
 import click
 
 from . import projects
-from .manifest import STANDARD, Manifest, ManifestError, find_root
+from .manifest import MANIFEST, STANDARD, Manifest, ManifestError, find_root
 from .project import Project
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
-class Broadcast(click.Group):
-    """A group that keeps the command's words, to say what it is going to run."""
+class Words(click.Group):
+    """A group that keeps the command's words as typed: to say what is going to run, or which command `-p` is for."""
 
     def resolve_command(self, ctx: click.Context, args: list[str]) -> tuple[str | None, click.Command | None, list[str]]:
         ctx.params["words"] = [*args]
         return super().resolve_command(ctx, args)
+
+
+class Broadcast(Words):
+    pass
+
+
+class OneProject(click.Command):
+    """A command about one project: what `cl9 -p PROJECT` can run."""
+
+
+CHOSEN = "cl9.project"  # in click's `meta`: uuid and folder of the project that `-p` chose on this machine
 
 
 @click.group(cls=Broadcast)
@@ -44,7 +55,10 @@ def broadcast(**_: object) -> None:
 
 
 def here(path: Path | None = None) -> Project:
-    """The project this folder is in."""
+    """The project that `-p` chose, else the one this folder, or `path`, is in."""
+    ctx = click.get_current_context(silent=True)
+    if path is None and ctx is not None and CHOSEN in ctx.meta:
+        return _chosen(*ctx.meta[CHOSEN])
     root = find_root(path or Path.cwd())
     if root is None:
         raise click.ClickException("not in a cl9 project (no .cl9/project.toml above here)")
@@ -52,6 +66,16 @@ def here(path: Path | None = None) -> Project:
         return Project.load(root)
     except ManifestError as e:
         raise click.ClickException(str(e)) from None
+
+
+def _chosen(uuid: str, path: Path) -> Project:
+    """The project registered at `path`, and no other: not one that has taken its place, nor one around it."""
+    if not (path / MANIFEST).is_file():
+        raise click.ClickException(f"{path} has no {MANIFEST}: the project has moved or is gone; nothing ran")
+    project = here(path)
+    if project.spec.uuid not in ("", uuid):
+        raise click.ClickException(f"{path} has another project by now; nothing ran")
+    return project
 
 
 @dataclass
@@ -86,7 +110,8 @@ def command(groups: tuple[click.Group, click.Group], *names: str, changes: bool 
         params, c = [*reversed(getattr(f, "__click_params__", []))], Command(names[0], f, changes, old_standard, once)
         for group, run in zip(groups, (c.here, c.everywhere), strict=True):
             for name in names:
-                group.add_command(click.Command(name, params=params, callback=run, help=f.__doc__, context_settings={**settings}))
+                kind = OneProject if group is groups[0] else click.Command
+                group.add_command(kind(name, params=params, callback=run, help=f.__doc__, context_settings={**settings}))
         return f
     return register
 

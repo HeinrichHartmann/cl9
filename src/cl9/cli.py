@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import shutil
 import sys
@@ -22,16 +23,18 @@ from . import (
     index,
     listen,
     lists,
+    location,
     migrate,
     migration,
     msgs,
     privileges,
     projects,
+    registry,
     schedule,
     sending,
     skills,
 )
-from .broadcast import broadcast, command, group, here
+from .broadcast import CHOSEN, OneProject, Words, broadcast, command, group, here
 from .doctor import COLORS
 from .manifest import (
     AGENT_PROVIDERS,
@@ -52,11 +55,70 @@ from .project import Project
 from .providers import launchd
 
 
-@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+@click.group(cls=Words, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, prog_name="cl9")
-def main() -> None:
+@click.option("-p", "--project", "which", metavar="PROJECT",
+              help="Run the command for this project, wherever it is: its name or the beginning of its uuid")
+@click.option("--local", is_flag=True, help="This machine only: no other one is asked")
+@click.pass_context
+def main(ctx: click.Context, which: str | None, local: bool, words: list[str]) -> None:
     """cl9: scaffold and lint projects to a common standard."""
     privileges.drop()
+    ctx.meta[LOCAL_ONLY], ctx.meta[WORDS] = local, words
+    if which is not None:
+        _for_project(ctx, which, local, words)
+
+
+LOCAL_ONLY, WORDS = "cl9.local", "cl9.words"  # in click's `meta`
+
+
+def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) -> None:
+    """`cl9 -p`: a project here is handed to the command that follows; for one elsewhere, the words go to the cl9 there."""
+    name, args = _one_project_command(ctx, words)
+    given = _given(ctx, name, args)
+    _refuse_elsewhere(given)
+    try:
+        found = registry.find(which, local)
+    except LookupError as e:
+        raise click.ClickException(str(e.args[0])) from None
+    if found.at is None:
+        ctx.meta[CHOSEN] = found.uuid, Path(found.path)
+        if projects.holds(found.path, found.uuid):
+            registry.saw({found.uuid: found.name})
+        return
+    if given.get("file", "-") != "-":
+        raise click.UsageError(f"-f names a file on this machine, which {found.at.label} cannot read: pipe it in instead, "
+                               "`-f - < FILE`")
+    if name is secret_unlock and sys.stdin.isatty() and not sys.stdout.isatty():
+        raise click.UsageError("the passphrase would show on the screen: do not pipe the output of `secret unlock`")
+    ctx.exit(registry.run(found, words))
+
+
+def _refuse_elsewhere(given: dict[str, object]) -> None:
+    """What the words of a command for one project may not say."""
+    if isinstance(given.get("path"), str):
+        raise click.UsageError("-p says which project: no PATH with it")
+    if given.get("everywhere"):
+        raise click.UsageError("-p says which project: no --all with it")
+
+
+def _one_project_command(ctx: click.Context, words: list[str]) -> tuple[click.Command, list[str]]:
+    """The command that `words` call, and its own words. UsageError unless it is about one project."""
+    cmd, n = main.get_command(ctx, words[0]), 1
+    while isinstance(cmd, click.Group) and n < len(words) and words[n] in cmd.commands:
+        cmd, n = cmd.commands[words[n]], n + 1
+    # a group without a command: click says what is missing, or shows its help
+    leaves = cmd.commands.values() if isinstance(cmd, click.Group) else [cmd]
+    if cmd is None or not all(isinstance(c, OneProject) for c in leaves):
+        raise click.UsageError(f"-p goes with the commands about one project, not with `cl9 {' '.join(words[:n])}`")
+    return cmd, words[n:]
+
+
+def _given(ctx: click.Context, cmd: click.Command, args: list[str]) -> dict[str, object]:
+    """What the words say, by parameter, as text: nothing is converted, so no file is opened and no path looked up."""
+    sub = cmd.context_class(cmd, info_name=cmd.name, parent=ctx, **cmd.context_settings)
+    opts, _, _ = cmd.make_parser(sub).parse_args(args=list(args))
+    return opts
 
 
 main.add_command(broadcast)
@@ -266,7 +328,7 @@ def msg_reply(project: Project, msg_id: str, file: Path | None, state: str) -> N
     if not msgs.sent_path(project.path, msg_id).exists():
         raise click.ClickException(f"no message {msg_id} was sent to this project")
     try:
-        body = file.read_text() if file else sys.stdin.read()
+        body = file.read_text() if file and str(file) != "-" else sys.stdin.read()
     except OSError as e:
         raise click.ClickException(str(e)) from None
     msgs.add_reply(project.path, project.spec.name, msg_id, state, body)
@@ -361,12 +423,12 @@ def migrate_(what: str, target: str, to: Path | None, public: bool, no_handover:
 @main.command("list")
 @_json
 def list_(as_json: bool) -> None:
-    """List all projects: what each agent is doing, and the folder."""
-    lists.everything(as_json)
+    """List all projects, also those on other machines: what each agent is doing, and the folder."""
+    lists.everything(as_json, click.get_current_context().meta[LOCAL_ONLY])
 
 
 @main.command()
-@click.argument("path", default=".", type=click.Path(file_okay=False, path_type=Path))
+@click.argument("where", metavar="[LOCATION]", default=".")
 @click.option("-n", "--name", help="Project name (default: folder name)")
 @click.option("-t", "--type", "ptype", type=click.Choice(TYPES), required=True, help="Project type")
 @click.option("--parent", default="", help="Advisory parent project")
@@ -380,10 +442,18 @@ def list_(as_json: bool) -> None:
 @click.option("--screen-manager", type=click.Choice(SCREEN_MANAGERS), default="herdr", show_default=True)
 @click.option("--editor", default="", help="Command line for the editor pane (empty = no editor pane)")
 @click.option("--dry-run", is_flag=True, help="Show what is missing, write nothing")
-def init(path: Path, name: str | None, ptype: str, parent: str, agent: str, agent_args: str, session: str,
+def init(where: str, name: str | None, ptype: str, parent: str, agent: str, agent_args: str, session: str,
          tasks: str | None, storage: str, screen_manager: str, editor: str, dry_run: bool) -> None:
-    """Make PATH a cl9 project: create what is missing and register it. Refuses on a cl9 project."""
-    if not path.is_dir():
+    """Make LOCATION a cl9 project: create what is missing and register it. Refuses on a cl9 project.
+
+    LOCATION is a folder, or `ssh://[user@]server/path` on another machine, whose own cl9 then makes it. The folder is made
+    when only it is missing."""
+    if (at := _location(where)) is not None:
+        _init_there(at, where, dry_run)
+        return
+    path = Path(os.path.expanduser(where))  # a location on this machine comes with its `~`
+    missing = not path.exists() and path.resolve().parent.is_dir()
+    if not (path.is_dir() or missing):
         raise click.UsageError(f"{path} is not a directory")
     root = path.resolve()
     if not dry_run and index.load().old:
@@ -397,11 +467,145 @@ def init(path: Path, name: str | None, ptype: str, parent: str, agent: str, agen
     project = Project(root, spec)
     project.state.session = session
     click.echo(str(root))
+    if missing:
+        if dry_run:
+            click.echo("dry run: the folder would be made; nothing written")
+            return
+        root.mkdir()
     if not dry_run and not doctor.fixed(project):
         sys.exit(1)
     doctor.show(doctor.look(project))
+    if not dry_run:
+        registry.saw({spec.uuid: spec.name})
     if dry_run:
         click.echo("dry run: nothing written")
+
+
+def _location(text: str) -> location.Location | None:
+    try:
+        return location.parse(text)
+    except ValueError as e:
+        raise click.UsageError(str(e)) from None
+
+
+def _init_there(at: location.Location, typed: str, dry_run: bool) -> None:
+    """`cl9 init` on another machine: its cl9 gets the words as typed, with the path there, and the project is added here."""
+    ctx = click.get_current_context()
+    if not at.path:
+        raise click.UsageError(f"{typed} is a machine: say which folder, such as {at}/~/name")
+    if ctx.meta[LOCAL_ONLY]:
+        raise click.UsageError("--local: the location is on another machine")
+    if not dry_run and index.load().old:
+        raise index.IndexOld
+    words = list(ctx.meta[WORDS])
+    words[words.index(typed)] = at.path
+    if code := registry.attach(at, words):
+        ctx.exit(code)
+    if not dry_run:
+        place = registry.made(at)
+        registry.apply([place])
+        click.echo(f"added {place}")
+
+
+@main.group("registry")
+def registry_() -> None:
+    """The registry: the projects this machine knows, here and on others (~/.cl9/index.toml)."""
+
+
+@registry_.command("import")
+@click.argument("locations", nargs=-1, required=True, metavar="LOCATION...")
+@click.option("--yes", is_flag=True, help="Add what is found without asking")
+def registry_import(locations: tuple[str, ...], yes: bool) -> None:
+    """Add the projects at each LOCATION: a project's folder, a pattern such as 'ssh://server/~/Projects/*', or
+    ssh://server for all projects of that machine. Also offers the new location of a known one. Changes nothing in the
+    projects, nor on the other machine."""
+    ctx = click.get_current_context()
+    if ctx.meta[LOCAL_ONLY] and any(_location(w) for w in locations):
+        raise click.UsageError("--local: a location is on another machine")
+    found = registry.plan_import(locations)
+    offered = [*found.new, *found.moved]
+    hs = registry.handles() + [(p.uuid, p.name) for p in found.new]
+    for p in offered:
+        click.echo(f"  {projects.shorten(p.uuid, hs)}  {p.name:<24} {p}{'  (new location)' if p in found.moved else ''}")
+    if found.passed:
+        click.echo(f"passed over {found.passed} folder(s) that are not projects")
+    for error in found.errors:
+        click.echo(f"Error: {error}", err=True)
+    if not offered:
+        if not found.errors:
+            click.echo("nothing new")
+    elif not yes and not sys.stdin.isatty():
+        click.echo("Error: confirm on a terminal or pass --yes; nothing added", err=True)
+        ctx.exit(1)
+    elif yes or click.confirm(f"add {len(found.new)}, change {len(found.moved)}?"):
+        registry.apply(offered)
+        click.echo(f"added {len(found.new)}, changed {len(found.moved)}")
+    else:
+        click.echo("nothing added")
+    ctx.exit(1 if found.errors else 0)
+
+
+@registry_.command("list")
+@click.option("--json", "as_json", is_flag=True, help="Print a JSON array")
+def registry_list(as_json: bool) -> None:
+    """What the registry holds, with when each was last reached. Asks nobody."""
+    local = click.get_current_context().meta[LOCAL_ONLY]
+    known, idx = registry.seen(), index.load()
+    rows = [(m.name if m else known.get(e.uuid, ("", ""))[1], e.uuid, e.path) for e, m in projects.registered()]
+    if not local:
+        rows += [(known.get(r.uuid, ("", ""))[1], r.uuid, r.location) for r in idx.remote]
+    rows.sort(key=lambda r: (r[0].casefold(), r[1]))
+    data = [{"name": name, "uuid": uuid, "location": at, "seen": known.get(uuid, ("", ""))[0] or None} for name, uuid, at in rows]
+    if as_json:
+        click.echo(json.dumps(data))
+        return
+    hs = [(d["uuid"], d["name"]) for d in data]
+    shown = [{**d, "uuid": projects.shorten(d["uuid"], hs), "location": lists.home(d["location"]),
+              "seen": lists.local_time(d["seen"]) if d["seen"] else None} for d in data]
+    lists.show(shown, ("name", "uuid", "location", "seen"), False, "no projects yet: `cl9 init`")
+
+
+@registry_.command("refresh")
+def registry_refresh() -> None:
+    """Go to every project: is its machine reached, is it at its location, can its folder be listed? Notes when it was
+    reached, names what failed, and changes nothing else."""
+    ctx = click.get_current_context()
+    failed = registry.refresh(ctx.meta[LOCAL_ONLY])
+    hs = registry.handles()
+    for which, name, at, why in failed:
+        click.echo(f"  {projects.shorten(which, hs)}  {name or '-':<24} {at}: {why}")
+    click.echo(f"{len(failed)} failed" if failed else "all reached")
+    ctx.exit(1 if failed else 0)
+
+
+@main.command("_look", hidden=True)
+@click.argument("paths", nargs=-1)
+@click.option("--json", "as_json", is_flag=True, help="The only form")
+def look_(paths: tuple[str, ...], as_json: bool) -> None:
+    """What is at these paths and patterns, without any at the folders of the registry. For another machine."""
+    click.echo(json.dumps(registry.look(paths)))
+
+
+@main.command("_at", hidden=True, context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False})
+@click.argument("path")
+@click.argument("uuid")
+@click.argument("words", nargs=-1, required=True, type=click.UNPROCESSED)
+@click.pass_context
+def at_(ctx: click.Context, path: str, uuid: str, words: tuple[str, ...]) -> None:
+    """Run `cl9 WORDS` for the project at PATH, if it is the one with UUID. For another machine; its registry is not asked."""
+    root = Path(os.path.expanduser(path))
+    if not projects.holds(str(root), uuid):
+        click.echo(f"cl9: no project {uuid} at {path} on this machine", err=True)
+        ctx.exit(registry.NOT_THERE)
+    assert ctx.parent is not None  # a command of `main`
+    top = ctx.parent
+    name, args = _one_project_command(top, list(words))
+    _refuse_elsewhere(_given(top, name, args))
+    top.meta[CHOSEN] = uuid, root.resolve()
+    _, cmd, rest = main.resolve_command(top, list(words))
+    assert cmd is not None
+    with cmd.make_context(words[0], rest, parent=top) as sub:
+        cmd.invoke(sub)
 
 
 @main.group()
@@ -435,7 +639,7 @@ def _stores(everywhere: bool) -> list[Project]:
     return [Project(Path(e.path), m) for e, m in projects.registered() if m is not None and m.secrets != Manifest("", "").secrets]
 
 
-@secret_.command("unlock")
+@secret_.command("unlock", cls=OneProject)
 @click.option("--all", "everywhere", is_flag=True, help="Every project on this machine that has a store, with the same passphrase")
 def secret_unlock(everywhere: bool) -> None:
     """Unlock until the next reboot. Asks for the passphrase, or reads it from stdin. Makes the store when there is none."""
@@ -446,7 +650,7 @@ def secret_unlock(everywhere: bool) -> None:
     _each(stores, lambda p: p.secrets.unlock(passphrase), "unlocked")
 
 
-@secret_.command("lock")
+@secret_.command("lock", cls=OneProject)
 @click.option("--all", "everywhere", is_flag=True, help="Every project on this machine that has a store")
 def secret_lock(everywhere: bool) -> None:
     """Lock it now. What an agent has already read stays with it."""
@@ -481,28 +685,35 @@ def global_doctor_cmd(fix: bool, yes: bool) -> None:
     old = global_doctor.unconverted()
     errors, warns = global_doctor.check()
     reg = projects.registered()
+    gone, unknown = ([], []) if click.get_current_context().meta[LOCAL_ONLY] else registry.gone()
+    warns += unknown
+    hs = registry.handles()
     if old:
         click.echo(f"  {click.style('error', fg='red')} this machine still has project numbers (before standard 5): "
                    "stop cl9d, then `cl9 global doctor --fix`")
     for e, msg in errors:
         click.echo(f"  {click.style('error', fg='red')} {projects.short(e.uuid, reg)}  {msg}")
+    for r, msg in gone:
+        click.echo(f"  {click.style('error', fg='red')} {projects.shorten(r.uuid, hs)}  {msg}")
     for msg in warns:
         click.echo(f"  {click.style('warn ', fg='yellow')} {msg}")
-    if fix and errors:
+    if fix and (errors or gone):
         click.echo("plan:")
         for e, _ in errors:
             click.echo(f"  remove  {projects.short(e.uuid, reg)}  {e.path}")
+        for r, _ in gone:
+            click.echo(f"  remove  {projects.shorten(r.uuid, hs)}  {r.location}")
         if not yes:
             click.echo("plan only: re-run with --fix --yes to apply")
             click.echo("result: error (plan not applied)")
             sys.exit(1)
         else:
-            click.echo(f"backup: {global_doctor.remove(index.load(), [e for e, _ in errors])}")
-            errors = []
+            click.echo(f"backup: {global_doctor.remove(index.load(), [e for e, _ in errors], [r for r, _ in gone])}")
+            errors, gone = [], []
     elif fix:
         click.echo("nothing to fix")
-    click.echo(f"result: {'error' if errors or old else 'warn' if warns else 'ok'}")
-    sys.exit(1 if errors or old else 0)
+    click.echo(f"result: {'error' if errors or gone or old else 'warn' if warns else 'ok'}")
+    sys.exit(1 if errors or gone or old else 0)
 
 
 def _ui_options(f):

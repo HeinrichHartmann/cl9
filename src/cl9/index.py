@@ -1,4 +1,5 @@
-"""The project index `$CL9_HOME/index.toml` (ADR 0005): which folders are projects.
+"""The project index `$CL9_HOME/index.toml` (ADR 0005): which folders are projects, here and on other machines (ADR 0025).
+The two are lists of their own, so that nothing takes a path on another machine for one here.
 
 A project is known by its uuid (ADR 0026); an entry that is removed is gone. Paths are stored resolved, so symlinked
 spellings map to one entry. No locking: concurrent registrations are a usage error.
@@ -37,12 +38,21 @@ class Entry:
 
 
 @dataclass
+class RemoteEntry:
+    """A project on another machine. The uuid says which it is, the location only where to look; what was last seen of it is in
+    `state/seen.json`."""
+    uuid: str
+    location: str  # ssh://[user@]server[:port]/path
+
+
+@dataclass
 class Index:
     """A set of projects: the order means nothing."""
 
-    projects: list[Entry] = field(default_factory=list)
+    projects: list[Entry] = field(default_factory=list)  # here
     old: bool = False  # it still has numbers
     numbers: dict[int, str] = field(default_factory=dict)  # of an old index: number -> uuid, also of removed entries
+    remote: list[RemoteEntry] = field(default_factory=list)  # on other machines: no local command looks at these
 
     def by_uuid(self, uuid: str) -> Entry | None:
         return next((e for e in self.projects if uuid and e.uuid == uuid), None)
@@ -65,6 +75,8 @@ class Index:
             out += f"\n[[project]]\nuuid = {q(e.uuid)}\npath = {q(e.path)}\n"
             if e.registered:
                 out += f"registered = {q(e.registered)}\n"
+        for r in self.remote:
+            out += f"\n[[remote]]\nuuid = {q(r.uuid)}\nlocation = {q(r.location)}\n"
         path = file()
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
@@ -87,7 +99,8 @@ def load() -> Index:
     # before standard 5 (ADR 0026) there were numbers, and removed projects stayed; those are not projects
     old = "next_id" in data or any("id" in p or "removed" in p for p in rows)
     entries = [Entry(p["uuid"], p["path"], _ts(p.get("registered", ""))) for p in rows if not p.get("removed")]
-    return Index(entries, old, {int(p["id"]): p["uuid"] for p in rows if "id" in p})
+    remote = [RemoteEntry(r["uuid"], r["location"]) for r in data.get("remote", [])]
+    return Index(entries, old, {int(p["id"]): p["uuid"] for p in rows if "id" in p}, remote)
 
 
 def _ts(v: object) -> str:

@@ -32,7 +32,7 @@ OPTIONAL = {"needs", "home", "credentials"}  # with a default in Part: most part
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
 PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode", "unix-user", "nono", "direnv", "mise", "gopass"}  # as written in the spec
 PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "isolation", "environment", "secrets", "provider", "manager"}
-TOOLS = {"bd", "gh", "td", "linear", "hc", "launchctl", "tmux_server", "tmux_conf", "claude_cmd", "nono", "mise"}  # cl9.env: how to call each tool
+TOOLS = {"bd", "gh", "td", "linear", "hc", "launchctl", "ssh", "tmux_server", "tmux_conf", "claude_cmd", "nono", "mise"}  # cl9.env: how to call each tool
 
 
 PROCESS = "providers/process.py"  # the one file that starts processes; providers go through it
@@ -298,7 +298,7 @@ def test_tools_are_called_only_by_their_provider():
 
 def test_processes_start_in_one_place():
     """No exceptions: git is the storage provider's tool, the user's command is run by the environment, and
-    `broadcast` calls functions, not cl9."""
+    `broadcast` calls functions, not cl9. SSH starts there too."""
     found = {f: process_starts(t) for f, t in sources().items() if f != PROCESS}
     assert not report(found), f"starts a process:\n{report(found)}"
     assert process_starts(tree_of(PROCESS))
@@ -311,8 +311,9 @@ def test_only_providers_reach_that_place():
 
 
 def test_cl9_does_not_call_itself():
+    """One exception (ADR 0025 §3): on another machine, in one module, providers/ssh.py."""
     found = {f: [n.lineno for n in ast.walk(t) if (isinstance(n, ast.Attribute) and n.attr in ("cl9_bin", "executable"))
-                 or (isinstance(n, ast.FunctionDef) and n.name == "cl9_bin")] for f, t in sources().items()}
+                 or (isinstance(n, ast.FunctionDef) and n.name == "cl9_bin")] for f, t in sources().items() if f != "providers/ssh.py"}
     assert not report(found), f"builds a cl9 command line:\n{report(found)}"
 
 
@@ -323,8 +324,9 @@ def test_direnv_is_known_only_to_its_provider():
     assert not report(found), f"knows direnv:\n{report(found)}"
 
 
-# launchd keeps one daemon for all projects, so no Project has it: `cl9 daemon` calls it (ADR 0016 §4, 0018)
-BESIDE_PROJECT = {"cli.py": {"providers", "providers.launchd"}}
+# launchd keeps one daemon for all projects, so no Project has it: `cl9 daemon` calls it (ADR 0016 §4, 0018). SSH leads to
+# other machines, not to a project: `registry.py` calls it (ADR 0025).
+BESIDE_PROJECT = {"cli.py": {"providers", "providers.launchd"}, "registry.py": {"providers", "providers.ssh"}}
 
 
 def test_providers_are_reached_only_through_project():

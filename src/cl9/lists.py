@@ -4,11 +4,12 @@ They ask the project's parts, as the web UI does, so both always show the same."
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 import click
 
-from . import projects
+from . import index, projects, registry
 from .parts import PartError
 from .project import Project
 
@@ -33,22 +34,66 @@ def show(data: list[dict], keys: tuple[str, ...], as_json: bool, empty: str) -> 
         click.echo(empty)
 
 
-def _home(path: str) -> str:
+def home(path: str) -> str:
     home = str(Path.home())
     return "~" + path[len(home):] if path.startswith(home + "/") else path
 
 
-def everything(as_json: bool) -> None:
-    out, reg = [], projects.registered()
+def _here(reg: projects.Registered) -> list[dict]:
+    """The projects of this machine, as `--local list --json` gives them: other machines read this, so fields are only added."""
+    out = []
     for e, m in reg:
         agent = Project(Path(e.path), m).agent if m else None
         rec = agent.status() if agent else None
-        outdated = bool(rec and agent and agent.outdated())
-        out.append({"project": m.name if m else "(manifest missing)",
-                    "uuid": e.uuid if as_json else projects.short(e.uuid, reg),
-                    "agent": (rec.state if as_json or not outdated else f"{rec.state}, outdated") if rec else None,
-                    **({"outdated": outdated} if as_json else {}), "path": e.path if as_json else _home(e.path)})
-    show(out, ("project", "uuid", "agent", "path"), as_json, "no projects yet: `cl9 init`")
+        out.append({"project": m.name if m else registry.MISSING, "uuid": e.uuid, "agent": rec.state if rec else None,
+                    "outdated": bool(rec and agent and agent.outdated()), "path": e.path})
+    return out
+
+
+def everything(as_json: bool, local: bool) -> None:
+    """All projects; with some elsewhere, and not `local`, those too, each with the machine it is on."""
+    reg = projects.registered()
+    out, keys, errors = _here(reg), ("project", "uuid", "agent", "path"), []
+    registry.saw({p["uuid"]: p["project"] for p in out if p["project"] != registry.MISSING})
+    if not local and index.load().remote:
+        rows, errors = registry.view()
+        seen = registry.seen()
+        out = [{**p, "machine": registry.LOCAL, "reached": True, "problem": "", "seen": seen.get(p["uuid"], ("", ""))[0] or None}
+               for p in out]
+        out = sorted(out + rows, key=lambda p: (p["project"].casefold(), p["uuid"]))
+        keys = ("project", "uuid", "machine", "agent", "path")
+    if as_json:
+        show(out, keys, True, "")
+    else:
+        handles = [(p["uuid"], "" if p["project"] == registry.MISSING else p["project"]) for p in out]
+        show([_shown(p, handles) for p in out], keys, False, "no projects yet: `cl9 init`")
+    for error in errors:
+        click.echo(error, err=True)
+    places: dict[str, list[str]] = {}
+    for p in out:
+        if not p.get("problem"):
+            places.setdefault(p["uuid"], []).append(p.get("machine", registry.LOCAL))
+    for uuid, on in places.items():
+        if len(on) > 1:
+            click.echo(f"conflict: {uuid} is in several places: {', '.join(on)}", err=True)
+
+
+def _shown(p: dict, handles: list[tuple[str, str]]) -> dict:
+    """A row of the table."""
+    machine = p.get("machine", registry.LOCAL)
+    note = p.get("problem", "")
+    if note and p["seen"]:
+        note += f", seen {local_time(p['seen'])}"
+    return {**p, "uuid": projects.shorten(p["uuid"], handles), "machine": machine + (f" ({note})" if note else ""),
+            "path": home(p["path"]) if machine == registry.LOCAL else p["path"],
+            "agent": f"{p['agent']}, outdated" if p["agent"] and p["outdated"] else p["agent"]}
+
+
+def local_time(text: str) -> str:
+    try:
+        return f"{datetime.fromisoformat(text).astimezone():%Y-%m-%d %H:%M}"
+    except ValueError:
+        return text
 
 
 def tasks(project: Project, closed: bool, as_json: bool) -> None:
