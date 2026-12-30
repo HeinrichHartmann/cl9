@@ -56,6 +56,10 @@ elif a[:2] == ["api", "graphql"]:  # issues live in <name>.json: "issues" as Gra
         states = re.search(r"states: \[([^\]]*)\]", q)[1]
         wanted = [{"databaseId": 1000 + i["number"], "viewerDidAuthor": True, **i} for i in issues
                   if i["state"] in states and i["updatedAt"] >= given.get("since", "")]
+        if "states: [OPEN, CLOSED]" in q and d.get("lag"):  # GitHub's list does not have the newest issue yet, for so many questions
+            d["lag"] -= 1
+            repo(f"{given['owner']}/{given['name']}").write_text(json.dumps(d))
+            wanted = [i for i in wanted if i["number"] != len(issues)]
         parts = [wanted[:1], wanted[1:]]  # two pages
         print(json.dumps([{"data": {"repository": {"issues": {"nodes": p}}}} for p in parts]))
         sys.exit()
@@ -106,6 +110,10 @@ elif a[:2] == ["api", "-X"] and re.match(r"repos/[^/]+/[^/]+/(labels|issues)", a
         die(f"fake-gh: unsupported: {a}")
     p.write_text(json.dumps(d))
     print(json.dumps(out))
+elif a[0] == "api" and re.fullmatch(r"repos/[^/]+/[^/]+/issues/\d+", a[1]):
+    slug, _, number = a[1].removeprefix("repos/").partition("/issues/")
+    issue = next((i for i in json.loads(repo(slug).read_text()).get("issues", []) if str(i["number"]) == number), None)
+    print(json.dumps(issue)) if issue else die("Not Found (HTTP 404)")
 elif a[0] == "api" and "/labels?" in a[1]:
     d = json.loads(repo(a[1].removeprefix("repos/").split("/labels")[0]).read_text())
     print(json.dumps([[{"name": x} for x in d.get("labels", [])]]))
