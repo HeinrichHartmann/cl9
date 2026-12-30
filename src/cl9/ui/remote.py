@@ -11,16 +11,21 @@ import binascii
 import contextlib
 import json
 import queue
+import re
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from .. import registry
 from ..parts import PartError
 from .live import IMAGES, Elsewhere, Feed, source, sse
 from .watch import IMAGE_LIMIT, LINE_LIMIT
 
+IMAGE_LINE = IMAGE_LIMIT // 3 * 4 + 1024  # bytes of the line with the largest image
+# how `_watch` writes the beginning of such a line
+LONG_IMAGE = re.compile(rb'\{"type": "answer", "id": (?P<id>\d{1,12}), "data": \{"suffix": "(?P<suffix>\.[a-z]{1,5})", "content": "')
 ASK_LIMIT = 4096  # characters of a task id, deck or path: no real one is longer
 FIRST_PAUSE, LAST_PAUSE = 1.0, 60.0  # seconds before trying again, doubled each time
 
@@ -104,8 +109,10 @@ def image(data: object) -> tuple[str, bytes]:
 
 @dataclass
 class _Asked:
+    for_image: bool = False  # only then may the answer be a long line
     done: threading.Event = field(default_factory=threading.Event)
     answer: dict | None = None  # None at the end of the session
+    image: tuple[str, bytes] | None = None  # in place of `answer`, when it came as a long line
 
 
 class RemoteLive(Feed):
@@ -162,7 +169,7 @@ class RemoteLive(Feed):
     def subscribe(self) -> queue.Queue[str | None]:
         q = super().subscribe()
         self._demand()
-        q.put(sse(self._state()))
+        self._put(q, sse(self._state()))
         return q
 
     def unsubscribe(self, q: queue.Queue[str | None]) -> None:
@@ -188,12 +195,12 @@ class RemoteLive(Feed):
             if not ready():
                 raise PartError(f"{self.at.label}: {self._problem or 'no answer'}")
 
-    def _ask(self, check: Callable, **what: str | None):
+    def _ask(self, check: Callable, **what: str | None) -> Any:
         """One request over the running session. KeyError when there is no such thing there, PartError when nobody answers."""
         if any(v is not None and len(v) > ASK_LIMIT for v in what.values()):
             raise KeyError("too long")
         self._await(lambda: self._current)
-        asked = _Asked()
+        asked = _Asked(what["ask"] == "file")
         with self._changed:
             session = self._session
             self._number += 1
@@ -206,13 +213,15 @@ class RemoteLive(Feed):
         finally:
             with self._changed:
                 self._asked.pop(number, None)
+        if asked.image is not None:
+            return asked.image
         a = asked.answer
         if a is None:
             raise PartError(f"{self.at.label}: {self._problem or 'no answer'}")
         if a.get("missing") is True:
             raise KeyError(what)
-        if "error" in a:
-            raise PartError(f"{self.at.label}: {registry.clean(str(a['error']))[:500]}")
+        if isinstance(error := a.get("error"), str):
+            raise PartError(f"{self.at.label}: {registry.clean(error[:500])}")
         try:
             return check(a.get("data"))
         except (ValueError, binascii.Error):
@@ -256,7 +265,10 @@ class RemoteLive(Feed):
         keeper.start()
         try:
             while raw := session.line(LINE_LIMIT + 1):
-                self._take(raw)
+                if len(raw) > LINE_LIMIT:
+                    self._take_image(raw, session)
+                else:
+                    self._take(raw)
         except (ValueError, RecursionError, binascii.Error):
             wrong = "wrong answer"
             session.kill()
@@ -264,12 +276,12 @@ class RemoteLive(Feed):
             wrong = "failed here"
             session.kill()
         over.set()
-        keeper.join()
         if wrong or ours.is_set():
             with contextlib.suppress(registry.SshError):
                 session.result()
         else:
             wrong = registry.why_ended(session)
+        keeper.join()  # only now: with the session dead it cannot hang on it
         self._ended("" if ours.is_set() else wrong)
         return not ours.is_set()
 
@@ -295,8 +307,6 @@ class RemoteLive(Feed):
 
     def _take(self, raw: bytes) -> None:
         """One line from there. ValueError when it is not one of ours."""
-        if len(raw) > LINE_LIMIT:
-            raise ValueError("a line too long")
         msg = json.loads(raw)
         if not isinstance(msg, dict):
             raise ValueError("not a message")  # noqa: TRY004
@@ -322,6 +332,23 @@ class RemoteLive(Feed):
         if self._current and not was:
             self._saw()
             self.publish([self._state()])
+
+    def _take_image(self, start: bytes, session: registry.Session) -> None:
+        """A line longer than any but an image's: the answer to a request for one that waits. It is not parsed as JSON, which
+        would take many times its size for whatever else it holds. ValueError."""
+        head = LONG_IMAGE.match(start)
+        with self._changed:
+            asked = head and self._asked.get(int(head["id"]))
+        if not head or not asked or not asked.for_image or asked.done.is_set():
+            raise ValueError("a line too long")
+        line = start if start.endswith(b"\n") else start + session.line(IMAGE_LINE - len(start))
+        if not line.endswith(b'"}}\n'):
+            raise ValueError("a line too long")
+        suffix, content = head["suffix"].decode(), base64.b64decode(line[head.end():-4], validate=True)
+        if suffix not in IMAGES or len(content) > IMAGE_LIMIT:
+            raise ValueError("not an image")
+        asked.image = suffix, content
+        asked.done.set()
 
     def _saw(self) -> None:
         """Note the contact, under the name the registry has: this does not ask for one."""

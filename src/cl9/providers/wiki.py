@@ -20,7 +20,8 @@ if TYPE_CHECKING:
 
 INDEX, SCHEMA = "wiki/index.md", "wiki/schemas/page.schema.json"
 SKIP_DIRS = {"sources.d", "schemas"}
-WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]")
+# no `[` or newline inside, and bounded: else a page of `[[` takes minutes, and every request waits for it
+WIKILINK = re.compile(r"\[\[([^\[\]|#\n]{1,300})(?:#[^\[\]|\n]{0,300})?(?:\|([^\[\]\n]{1,300}))?\]\]")
 
 
 def read_header(path: Path) -> tuple[dict | None, str | None]:

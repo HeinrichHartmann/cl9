@@ -17,8 +17,9 @@ from conftest import DEV_CL9
 from machines import Machine, calls, forget_calls, uuid
 from test_start import wait_for
 
-from cl9 import ui
+from cl9 import location, registry, ui
 from cl9.project import Project
+from cl9.providers import ssh
 from cl9.ui import remote, watch
 
 PNG = b"\x89PNG\r\n\x1a\n-not-really"
@@ -141,6 +142,7 @@ def test_shown_as_a_local_one_and_follows(env, server, there, known, web):
     assert w.projects()["venus"]["open"] == 1
     [call] = watches(env)
     assert call["options"]["BatchMode"] == "yes" and call["tty"] is False and known in call["command"]
+    assert (call["options"]["ForwardX11"], call["options"]["ClearAllForwardings"]) == ("no", "yes")
 
     feed = w.hub.get(known)
     q = feed.subscribe()
@@ -373,6 +375,112 @@ def test_a_wrong_image(env, server, known, web, monkeypatch, data, status):
     send = feed._session.send  # type: ignore[attr-defined]
     monkeypatch.setattr(feed._session, "send", lambda raw: (send(raw), answer(data)))  # type: ignore[attr-defined]
     assert w.status(f"/p/{known}/files/wiki/a.png") == status
+
+
+@pytest.mark.parametrize("how", ["deaf", "mute"])
+def test_a_machine_that_stops_reading_holds_nobody(env, server, known, web, monkeypatch, how):
+    """It sends its three first messages and never reads: writes fill the pipe."""
+    monkeypatch.setattr(ssh.Session, "deadline", 1.0)
+    monkeypatch.setattr(remote.RemoteLive, "idle", 2.0)
+    monkeypatch.setattr(remote.RemoteLive, "ping", 0.2)
+    monkeypatch.setattr(remote, "FIRST_PAUSE", 0.2)
+    server.mode("watch", EMPTY.decode())
+    server.mode(how)
+    w = web()
+    before = set(threading.enumerate())
+    w.get(f"/api/p/{known}/wiki")
+    if how == "deaf":
+        stuck = session(w, known)
+        statuses = []
+        asking = [threading.Thread(target=lambda: statuses.append(w.status(f"/api/p/{known}/tasks/{'x' * 4000}"))) for _ in range(40)]
+        for t in asking:
+            t.start()
+        for t in asking:
+            t.join(30)
+        assert statuses == [502] * 40
+        assert not alive(stuck)
+    else:
+        running = session(w, known)
+        wait_for(lambda: not alive(running), timeout=30)
+    (env.ssh / f"server.{how}").unlink()
+    (env.ssh / "server.watch").unlink()
+    wait_for(lambda: w.status(f"/api/p/{known}/wiki") == 200 and w.hub.get(known)._current, timeout=30)  # type: ignore[attr-defined]
+    w.hub.stop()
+    wait_for(lambda: not set(threading.enumerate()) - before, timeout=30)
+
+
+def test_a_large_image_and_a_large_wiki(env, server, there, known, web):
+    big = PNG + os.urandom(remote.LINE_LIMIT)
+    (there / "wiki/big.png").write_bytes(big)
+    w = web()
+    assert w.read(f"/p/{known}/files/wiki/big.png")[0] == big
+    feed = w.hub.get(known)
+    q = feed.subscribe()
+    until(q, "state", lambda e: e["current"])
+    (there / "wiki/huge.md").write_text("# Huge\n" + "word " * (remote.LINE_LIMIT // 4))
+    until(q, "wiki", lambda e: "too large" in e["pages"][0]["title"])
+    assert "too large" in w.get(f"/api/p/{known}/wiki")[0]["markdown"]
+    assert w.get(f"/api/p/{known}/tasks")["state"] == "ok" and feed._problem == ""  # type: ignore[attr-defined]
+    feed.unsubscribe(q)
+    assert len(watches(env)) == 1
+
+
+@pytest.mark.parametrize("what", ["not asked for", "not an image", "more than an image"])
+def test_a_long_line_is_only_an_image_that_was_asked_for(env, server, known, web, monkeypatch, what):
+    monkeypatch.setattr(remote, "LINE_LIMIT", 1000)
+    server.mode("watch", EMPTY.decode())
+    w = web()
+    w.get(f"/api/p/{known}/wiki")
+    feed = w.hub.get(known)
+    wait_for(lambda: feed._current)  # type: ignore[attr-defined]
+    start = b'{"type": "answer", "id": 1, "data": {"suffix": ".png", "content": "'
+    long = {"not asked for": start + b"A" * 2000 + b'"}}\n',
+            "not an image": b'{"type": "answer", "id": 1, "data": [' + b"[]," * 2000 + b"[]]}\n",
+            "more than an image": start + b"A" * 2000 + b'", "more": [[], []]}}\n'}[what]
+    asked = remote._Asked(for_image=what != "not asked for")
+    feed._asked[1] = asked  # type: ignore[attr-defined]
+
+    class Rest:
+        def line(self, limit):
+            return long[1001:]
+
+    with pytest.raises(ValueError):
+        feed._take_image(long[:1001], Rest())  # type: ignore[attr-defined, arg-type]
+    assert not asked.done.is_set()
+
+
+@pytest.mark.parametrize(("error", "said"), [("x" * 100_000, "x" * 500), ({"a": "b"}, "wrong answer"), (5, "wrong answer")])
+def test_an_error_from_there_is_text_and_short(env, server, known, web, monkeypatch, error, said):
+    server.mode("watch", EMPTY.decode())
+    w = web()
+    w.get(f"/api/p/{known}/wiki")
+    feed = w.hub.get(known)
+    wait_for(lambda: feed._current)  # type: ignore[attr-defined]
+    send = feed._session.send  # type: ignore[attr-defined]
+    monkeypatch.setattr(feed._session, "send", lambda raw: (send(raw), feed._take(line(type="answer", id=1, error=error))))  # type: ignore[attr-defined]
+    with pytest.raises(urllib.error.HTTPError) as e:
+        w.read(f"/api/p/{known}/tasks/venus-1")
+    assert e.value.code == 502 and json.load(e.value)["error"] == f"server: {said}"
+
+
+def look_row(**more):
+    return {"asked": "/a", "path": "/a", "uuid": "25404251-2375-4a7e-9d55-000000000000", "project": "p", "problem": "", "agent": None,
+            "outdated": False} | more
+
+
+def looked(env, server, answer):
+    server.mode("answer", answer)
+    return registry._ask(location.Location("server", path="/a"), ["/a"])
+
+
+def test_what_look_says_has_a_size(env, server):
+    a = looked(env, server, json.dumps([look_row(project="n" * 100_000)]))
+    assert a.problem == "" and a.rows[0]["project"] == "n" * 200
+    for field in ("path", "problem", "agent", "asked"):
+        assert looked(env, server, json.dumps([look_row(**{field: "/" * 5000})])).problem == "wrong answer", field
+    began = time.monotonic()
+    a = looked(env, server, json.dumps([look_row(more="x" * 2_000_000)]))
+    assert a.problem == "wrong answer" and "more than" in a.detail and time.monotonic() - began < 10
 
 
 # ---- `_watch` itself ----------------------------------------------------------------------------

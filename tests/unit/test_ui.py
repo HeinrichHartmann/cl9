@@ -1,6 +1,7 @@
 import json
 import os
 import stat
+import time
 from pathlib import Path
 
 from cl9 import ui
@@ -90,6 +91,32 @@ def test_one_bad_file_does_not_hide_the_others(tmp_path: Path):
     if os.geteuid() != 0:
         assert "Could not read" in pages["secret"]["markdown"]
     assert [d["deck"] for d in lv.slides] == ["2026-12-24-d"] and lv.deck("2026-12-24-d")["slides"] == ["# A"]
+
+
+def test_a_page_of_brackets_takes_no_time(tmp_path: Path):
+    w = tmp_path / "wiki"
+    w.mkdir()
+    for n, text in enumerate(("[[", "[[a|", "[[a#", "[[a\n", "[[a|b]", "[[ ")):
+        (w / f"{n}.md").write_text(text * (100_000 // len(text)))
+    began = time.monotonic()
+    assert len(Live(project(tmp_path)).wiki) == 6
+    assert time.monotonic() - began < 1
+
+
+def test_a_browser_that_does_not_read_is_dropped(tmp_path: Path):
+    lv = Live(project(tmp_path))
+    slow, closing = lv.subscribe(), lv.subscribe()
+    lv.publish([{"type": "wiki"}] * slow.maxsize)
+    assert lv.clients == [slow, closing]
+    while not closing.empty():
+        closing.get_nowait()
+    lv.publish([{"type": "wiki"}])
+    assert lv.clients == [closing] and slow.get_nowait() is None and slow.empty()
+    lv.publish([{"type": "wiki"}] * (closing.maxsize - 1))
+    assert closing.full()
+    lv.close()
+    assert closing.get_nowait() is None
+    lv.unsubscribe(slow)  # as its thread does in the end
 
 
 def test_binds_loopback_by_default(tmp_path: Path):

@@ -9,6 +9,7 @@ its machine sends (ADR 0025 §8).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import queue
 import threading
@@ -27,6 +28,7 @@ from ..project import Project
 Times = dict[str, str]  # id -> updated
 IMAGES = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
           ".webp": "image/webp"}  # all a project may serve
+QUEUED = 16  # events a browser may be behind; one further behind is dropped, and fetches all again when it is back
 LOOK_EVERY = 15.0  # seconds: how often the other machines are asked, at most
 
 
@@ -49,6 +51,15 @@ def page_json(p: Page, titles: dict[str, str]) -> dict:
 
 def deck_json(d: Presentation) -> dict:
     return {"deck": d.id, "title": d.title, "date": d.date, "slides": d.slides}
+
+
+def _end(q: queue.Queue[str | None]) -> None:
+    """Tell a browser's thread to end, also when its queue is full."""
+    with contextlib.suppress(queue.Empty):
+        while True:
+            q.get_nowait()
+    with contextlib.suppress(queue.Full):
+        q.put_nowait(None)
 
 
 def file_in(base: Path, rel: str, types: dict[str, str]) -> Path | None:
@@ -92,7 +103,14 @@ class Feed:
         for e in events:
             msg = sse(e)
             for q in list(self.clients):
-                q.put(msg)
+                self._put(q, msg)
+
+    def _put(self, q: queue.Queue[str | None], msg: str) -> None:
+        try:
+            q.put_nowait(msg)
+        except queue.Full:  # it does not read: what waits for it must not pile up
+            self.unsubscribe(q)
+            _end(q)
 
     def open_count(self) -> int | None:
         """Open (not closed) tasks if already loaded; None rather than run bd just for a count, and when it is unknown."""
@@ -103,20 +121,20 @@ class Feed:
     def close(self) -> None:
         self.stopped.set()
         for q in list(self.clients):
-            q.put(None)
+            _end(q)
 
     def join(self) -> None:
         """Wait until nothing of it runs any more, after `close`."""
 
     def subscribe(self) -> queue.Queue[str | None]:
-        q: queue.Queue[str | None] = queue.Queue()
+        q: queue.Queue[str | None] = queue.Queue(QUEUED)
         self.clients.append(q)
         if self.stopped.is_set():  # closed just before: reconnect at once
-            q.put(None)
+            _end(q)
         return q
 
     def unsubscribe(self, q: queue.Queue[str | None]) -> None:
-        if q in self.clients:
+        with contextlib.suppress(ValueError):  # gone already
             self.clients.remove(q)
 
 

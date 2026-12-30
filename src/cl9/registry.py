@@ -32,12 +32,14 @@ from .providers import ssh
 
 LOCAL = "local"  # what lists call this machine
 MISSING = "(manifest missing)"  # what `list` says instead of a name
-PROBLEMS = {ssh.NotReached: "not reached", ssh.NoCl9: "no cl9 there", ssh.BrokenOff: "broken off"}
+PROBLEMS = {ssh.NotReached: "not reached", ssh.NoCl9: "no cl9 there", ssh.BrokenOff: "broken off", ssh.TooMuch: "wrong answer"}
 # what is wrong at a location, as `_look` says it; other machines read these
 NOTHING, OTHER, MOVED = "nothing at the location", "another project there", "moved away"  # the project is not there
 CLOSED, BROKEN = "folder cannot be read", "manifest cannot be read"  # it may well be
 GONE = (NOTHING, OTHER, MOVED)
 NOT_THERE = 96  # exit code of `_at` when the project is not at the path
+LOOK_LIMIT = 1024 * 1024  # bytes another machine may answer `_look` with: thousands of projects
+NAME_LIMIT, TEXT_LIMIT = 200, 4096  # characters of a name, and of anything else in that answer
 
 
 # ---- last seen ----------------------------------------------------------------------------------
@@ -122,9 +124,14 @@ def look(asked: Sequence[str]) -> list[dict]:
 # ---- asking another machine ---------------------------------------------------------------------
 
 def _text(row: dict, key: str) -> str:
+    """A name, which is only shown, is cut; anything else that is too long is wrong: a cut path is another one."""
     value = row.get(key)
     if not isinstance(value, str):
         raise ValueError(f"{key!r} is no text")  # noqa: TRY004 - all of a wrong answer is one kind of error
+    if key == "project":
+        return ssh.clean(value[:NAME_LIMIT])
+    if len(value) > TEXT_LIMIT:
+        raise ValueError(f"{key!r} is too long")
     return ssh.clean(value)
 
 
@@ -138,8 +145,8 @@ def _rows(data: object) -> list[dict]:
             raise ValueError("not a list of folders")  # noqa: TRY004
         kept = {k: _text(row, k) for k in ("asked", "path", "uuid", "project", "problem")}
         agent, outdated = row.get("agent"), row.get("outdated")
-        if not isinstance(agent, str | None) or not isinstance(outdated, bool):
-            raise ValueError("not an agent's state")  # noqa: TRY004
+        if not isinstance(agent, str | None) or agent is not None and len(agent) > TEXT_LIMIT or not isinstance(outdated, bool):
+            raise ValueError("not an agent's state")
         if not kept["path"].startswith("/") or not (kept["problem"] or UUID.fullmatch(kept["uuid"])):
             raise ValueError("a project without a uuid or an absolute path")
         out.append({**kept, "agent": ssh.clean(agent) if agent is not None else None, "outdated": outdated})
@@ -157,7 +164,7 @@ class Answer:
 def _ask(machine: Location, paths: Sequence[str]) -> Answer:
     try:
         # the paths are matched against `asked`, so they go as they are
-        r = ssh.ask(machine.host, ["_look", "--json", "--", *paths], port=machine.port)
+        r = ssh.ask(machine.host, ["_look", "--json", "--", *paths], port=machine.port, limit=LOOK_LIMIT)
         if r.returncode != 0:
             raise ValueError(f"`cl9 _look` there exited {r.returncode}: {ssh.clean(r.stderr.strip()[-200:])}")
         return Answer(_rows(json.loads(r.stdout)))

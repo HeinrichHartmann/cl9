@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { md } from './md.js'
+import { folder, md } from './md.js'
 
 test('links with an unsafe scheme become plain text', () => {
   for (const u of ['javascript:alert(1)', 'JavaScript:alert(1)', '\u0001javascript:alert(1)', 'data:text/html,x', 'vbscript:x']) {
@@ -29,6 +29,25 @@ test('generated tags cannot be broken by nested syntax', () => {
   }
   assert.equal(md('![a](b.png)', '/x" onerror="y/').includes('onerror="'), false)
   assert.equal(md('![see https://a.org](y.png)'), '<p><img alt="see https://a.org" src="y.png"></p>')
+})
+
+test('text of any shape takes little time', () => {
+  const n = 100_000
+  const many = (s) => s.repeat(Math.ceil(n / s.length))
+  const texts = [many('['), many('!['), many('[a]('), many('![a]('), many('[['), many('<!--'), '# ' + many(' ') + '\u2028x',
+    '- [ ] ' + many(' ') + '\u2028x', many('(http://'), many('`'), many('**a'), many('_a '), '|' + many('| ') + 'x\n|-|']
+  for (const src of texts) {
+    const began = Date.now()
+    md(src)
+    assert.ok(Date.now() - began < 1000, JSON.stringify(src.slice(0, 20)) + ' took ' + (Date.now() - began) + ' ms')
+  }
+})
+
+test('comments are dropped, an open one stays as text', () => {
+  assert.equal(md('a<!-- x -->b<!-- y\n\nz -->c'), '<p>abc</p>')
+  assert.equal(md('a <!-- b'), '<p>a &lt;!-- b</p>')
+  assert.equal(folder('a/b/c.md'), 'a/b/')
+  assert.equal(folder('c.md'), '')
 })
 
 test('lists keep their items at any indent and depth', () => {

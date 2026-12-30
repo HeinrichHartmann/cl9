@@ -1,7 +1,7 @@
 <!-- One wiki page as a swipeable card; all pages are in memory, so swipes make no requests. -->
 <script setup>
 import { computed } from 'vue'
-import { md } from '../md.js'
+import { folder, md } from '../md.js'
 import { store, fp, hp } from '../store.js'
 import { order } from './wiki.js'
 import SwipeCard from './SwipeCard.vue'
@@ -13,7 +13,7 @@ const page = computed(() => {
 })
 const html = computed(() => {
   const p = page.value
-  return p ? md(p.markdown, fp('wiki/') + (p.rel.includes('/') ? p.rel.replace(/[^/]+$/, '') : '')).replaceAll('href="#/wiki/', 'href="' + hp('wiki/')) : ''
+  return p ? md(p.markdown, fp('wiki/') + folder(p.rel)).replaceAll('href="#/wiki/', 'href="' + hp('wiki/')) : ''
 })
 const nb = computed(() => {
   const list = order.value, k = page.value ? list.indexOf(page.value.slug) : -1, h = (x) => (x ? hp('wiki/') + encodeURI(x) : '')

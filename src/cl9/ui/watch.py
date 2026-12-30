@@ -1,7 +1,8 @@
 """`cl9 _watch PATH UUID` (ADR 0025 §8): one project for the web UI of another machine, over stdin and stdout of an SSH
 connection. Like a `Live` whose only client is stdout. It only reads.
 
-Out, one JSON object on each line: first `tasks`, `wiki` and `slides`, then the same events a browser gets, and answers:
+Out, one JSON object on each line, of at most `LINE_LIMIT` bytes unless it answers with an image (those begin exactly as
+`{"type": "answer", "id": N, "data": {"suffix": ".png", "content": "`): first `tasks`, `wiki` and `slides`, then the same events a browser gets, and answers:
 `{"type": "answer", "id": N, "data": …}`, or with `"missing": true` or `"error": "…"` in place of `data`.
 
 In, one JSON object on each line:
@@ -29,11 +30,41 @@ from ..parts import PartError
 from ..project import Project
 from .live import Live, source
 
-LINE_LIMIT = 32 * 1024 * 1024  # bytes of a line from here
-IMAGE_LIMIT = 16 * 1024 * 1024  # bytes of an image; in base64 it fits a line
+LINE_LIMIT = 4 * 1024 * 1024  # bytes of a line from here, images aside: parsed, it takes many times that
+IMAGE_LIMIT = 16 * 1024 * 1024  # bytes of an image
+TOO_LARGE = "too large to be shown from another machine"
 ASK_LINE = 64 * 1024  # bytes of a request
 CHUNK = 64 * 1024
 SILENCE = 150.0  # seconds; a ping comes every 30
+
+
+def _line(message: dict) -> bytes:
+    return json.dumps(message, ensure_ascii=False).encode(errors="replace") + b"\n"
+
+
+def instead(message: dict) -> dict:
+    """What says, in the place of a message that is too large, that it is: something the browser shows as it is."""
+    match message["type"]:
+        case "tasks":
+            return {"type": "tasks", "data": {"state": "no-db", "hint": f"The tasks are {TOO_LARGE}.", "issues": []}}
+        case "wiki":
+            page = {"slug": "too-large", "rel": "too-large.md", "title": f"The wiki is {TOO_LARGE}", "type": "", "tags": [],
+                    "created": "", "updated": "", "markdown": f"# The wiki is {TOO_LARGE}\n\nRead it there.", "backlinks": []}
+            return {"type": "wiki", "changed": [], "removed": [], "pages": [page]}
+        case "slides":
+            deck = {"deck": "too-large", "title": f"The slides are {TOO_LARGE}", "date": ""}
+            return {"type": "slides", "changed": [], "removed": [], "decks": [deck], "data": {}}
+    return {"type": "answer", "id": message["id"], "error": TOO_LARGE}
+
+
+def fitting(message: dict) -> bytes:
+    """The line for a message, or for what goes in its place when it is too long for one."""
+    line = _line(message)
+    if len(line) <= LINE_LIMIT or message["type"] == "answer" and isinstance(data := message.get("data"), dict) and "suffix" in data:
+        return line
+    if message["type"] == "slides" and message["data"]:  # without the decks, which the browser then asks for
+        return fitting(message | {"data": {}, "removed": sorted({*message["removed"], *message["changed"]})})
+    return _line(instead(message))
 
 
 def _lines(fd: int) -> Iterator[bytes]:
@@ -55,7 +86,7 @@ class Watch:
         self._writing = threading.Lock()
 
     def send(self, message: dict) -> None:
-        data = memoryview(json.dumps(message).encode() + b"\n")
+        data = memoryview(fitting(message))
         with self._writing:
             try:
                 sent = 0

@@ -4,7 +4,7 @@
 $FAKE_SSH_DIR/<server> holds the home folder of that machine, with its cl9 state in .cl9 and its cl9 in .local/bin; a server
 without that file is not reached. Beside it, a test may put <server>.slow (does not answer in time), .drop (the connection
 breaks after a command), .answer (what a command with `--json` prints instead) or .watch (what `_watch` prints instead, before
-it waits for stdin to end). `calls` has one line per call. As sshd does,
+it waits for stdin to end; with .deaf it never reads, with .mute it also closes its stdout). `calls` has one line per call. As sshd does,
 it gives the command line to a shell.
 
 A call without the options cl9 has to give is noted in `violations`, which the tests look at, and fails."""
@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 where = Path(os.environ["FAKE_SSH_DIR"])
@@ -39,8 +40,9 @@ while args and args[0] != "--":
 if len(args) != 3:
     refuse("expected `-- HOST COMMAND`")
 host, command = args[1], args[2]
-if options.get("ForwardAgent") != "no":
-    refuse("ForwardAgent=no is missing")
+for key, value in (("ForwardAgent", "no"), ("ForwardX11", "no"), ("ClearAllForwardings", "yes")):
+    if options.get(key) != value:
+        refuse(f"{key}={value} is missing")
 for key in ("ConnectTimeout", "ServerAliveInterval", "ControlPath"):
     if key not in options:
         refuse(f"{key} is missing")
@@ -68,6 +70,10 @@ if (where / f"{server}.watch").exists() and " _watch " in command:
     print("cl9-started-there", file=sys.stderr, flush=True)
     sys.stdout.buffer.write((where / f"{server}.watch").read_bytes())
     sys.stdout.flush()
+    if (where / f"{server}.mute").exists():  # it closes its stdout, and runs on
+        os.close(1)
+    if (where / f"{server}.deaf").exists() or (where / f"{server}.mute").exists():  # it never reads
+        time.sleep(60)
     sys.stdin.buffer.read()
     sys.exit(0)
 if (where / f"{server}.drop").exists() and not command.endswith("--version"):
