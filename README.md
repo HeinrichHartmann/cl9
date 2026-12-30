@@ -68,10 +68,22 @@ Terminals are called after the name and the uuid, such as `math-b0a1`.
 cl9 daemon uninstall               # stop cl9d (or end `cl9 daemon run`)
 make install && cl9 skill install  # the new cl9
 cl9 global doctor --fix            # backs up, converts cl9d's records and the index; prints which uuid each number was
-cl9 broadcast --yes doctor --fix   # each project: removes `id` from its manifest
+cl9 broadcast --yes --keep-going doctor --fix   # each project: removes `id` from its manifest; check the summary
 # in ~/.cl9/cron.toml, replace numbers in `to` by whole uuids
 cl9 daemon install                 # cl9d does not start on records with numbers
 ```
+
+- `global doctor --fix` can end with `result: error` because of stale entries although the conversion is done: it says
+  `rewrote the index without numbers`. Remove the stale entries with `--fix --yes`.
+- Do not leave cl9d off for more than 3 hours: prompts that wait expire. They also wait until their project is on standard 5.
+
+**Going back:**
+1. `cl9 daemon uninstall`, then install the version from before: check out its commit, `make install && cl9 skill install`.
+2. From one and the same folder in `~/.cl9/backups/`, the one that has both: `index.toml` to `~/.cl9/index.toml`, and
+   `cron.json` to `~/.cl9/state/cron.json`. In `cron.toml`, put the numbers back.
+3. If the projects were upgraded already: in each, copy the newest `.cl9/local/backups/<time>/.cl9/project.toml` that says
+   `standard = 4` back to `.cl9/project.toml`.
+4. `cl9 daemon install`. A project made since the conversion is registered again with `cl9 doctor --fix` in it.
 
 ### The agent
 

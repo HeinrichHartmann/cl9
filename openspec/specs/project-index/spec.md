@@ -21,7 +21,7 @@ SHALL be deleted from it.
 ### Requirement: Saying which project
 Wherever a command takes a project, it SHALL take its name or the beginning of its uuid (at least 4 characters), upper and
 lower case not mattering. A whole uuid SHALL always win. Else it must fit exactly one project; if it fits none or several,
-cl9 SHALL say what fits and do nothing. Lists SHALL show 4 characters of the uuid, more where 4 do not say which project is
+cl9 SHALL say what fits and do nothing. An empty text SHALL be an error. Lists SHALL show 4 characters of the uuid, more where 4 do not say which project is
 meant; `--json` SHALL have the whole uuid.
 
 #### Scenario: A shared name

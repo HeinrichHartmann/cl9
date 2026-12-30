@@ -69,7 +69,7 @@ class Command:
     def everywhere(self, path: Path | None = None, **values: object) -> None:
         if path is not None:
             raise click.UsageError("PATH: broadcast runs in the selected projects")
-        if values.get("to"):
+        if values.get("to") is not None:
             raise click.UsageError("--to: broadcast already says which projects")
         ctx = click.get_current_context()
         while not isinstance(ctx.command, Broadcast):
@@ -199,7 +199,7 @@ def run_all(c: Command, values: dict[str, object], changing: bool, *, which: tup
     if as_json and "as_json" not in values:
         raise click.ClickException(f"`{c.name}` has no --json")
     key, sep, value = (selector or "").partition("=")
-    if selector and not sep:
+    if selector is not None and not sep:
         raise click.UsageError("-l expects key=value")
     if as_json and changing and not yes:
         raise click.ClickException("--json with a changing command requires --yes")

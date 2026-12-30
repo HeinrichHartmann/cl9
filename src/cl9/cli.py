@@ -315,7 +315,7 @@ def task_create(project: Project, title: str, text: str, file: TextIO | None, to
     if file and text:
         raise click.UsageError("either -d or -f")
     sender = ""
-    if to:
+    if to is not None:
         try:
             target = here(Path(projects.resolve(to, projects.registered()).path))
         except LookupError as e:

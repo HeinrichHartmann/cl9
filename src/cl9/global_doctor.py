@@ -56,6 +56,12 @@ def convert() -> list[str]:
             state = schedule.load_state(numbers=True)
         except schedule.ScheduleError as e:
             raise click.ClickException(f"{e.message}; nothing was changed: move the file aside, then again") from None
+        if schedule.numbered(state) and not idx.numbers:
+            raise click.ClickException(
+                f"{schedule.state_file()} names projects by number, and {index.file()} has no numbers to translate them: it is "
+                f"missing, or was written without them. Nothing was changed: restore index.toml from before (a folder below "
+                f"{env.home() / 'backups'}, or your own backup) and run this again. To give up the prompts that wait instead, move "
+                "the records aside.")
         said = [f"backup: {_backup(index.file(), schedule.state_file())}"]
         if schedule.numbered(state):
             said += schedule.convert(state, idx.numbers)

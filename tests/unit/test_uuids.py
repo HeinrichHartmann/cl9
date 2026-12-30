@@ -2,6 +2,7 @@
 one-time conversion of a machine."""
 
 import json
+import re
 import subprocess
 import tomllib
 from datetime import timedelta
@@ -13,7 +14,7 @@ from test_schedule import BEFORE, DUE, MSG, A, B, C, fleet, rounds  # noqa: F401
 
 from cl9 import daemon, global_doctor, index, projects, schedule
 from cl9.cli import main
-from cl9.manifest import AgentSpec, Manifest
+from cl9.manifest import AgentSpec, Manifest, ManifestError
 from cl9.migrations import m0005
 from cl9.project import Project
 from cl9.providers import herdr
@@ -66,7 +67,7 @@ def test_broadcast_takes_projects_with_p(fleet):  # noqa: F811
     assert [e["uuid"] for e in json.loads(r.stdout)] == [A, C], r.output
     assert [e["name"] for e in json.loads(run("-p", "beta", "-p", "alpha", "--json", "info").stdout)] == ["alpha", "beta"]
     assert [e["name"] for e in json.loads(run("-p", "gamma,alpha", "-l", "routine=daily", "--json", "info").stdout)] == ["alpha"]
-    for bad in ("alpha,nobody", "", "alpha,", "1"):
+    for bad in ("alpha,nobody", "", " ", "alpha,", "1"):
         r = run("-p", bad, "info")
         assert r.exit_code == 1 and "projects:" not in r.output and "no project" in r.output, bad
     assert run("1", "info").exit_code == 2  # numbers are not understood
@@ -103,6 +104,39 @@ def test_herdr_finds_an_open_terminal_by_the_label(tmp_path, monkeypatch):
     screen = Project(tmp_path, Manifest("Math", "research", uuid=MATH)).screen
     assert screen._open() == ["cl9-7", "old-name-b0a1"]
     assert seen == [["/x/hc", "ls", "--json", "--label", f"cl9.project={MATH}"]]
+
+
+def test_an_empty_text_names_no_project(fleet, monkeypatch):  # noqa: F811
+    m = Manifest.load(fleet.root / "gamma")
+    m.name = ""  # it must not be what an empty text fits
+    m.save(fleet.root / "gamma")
+    monkeypatch.chdir(fleet.root / "alpha")
+    for args in (["broadcast", "-p", "", "info"], ["task", "create", "x", "--to", ""]):
+        r = CliRunner().invoke(main, args)
+        assert r.exit_code == 1 and "an empty text" in r.output, (args, r.output)
+    assert CliRunner().invoke(main, ["broadcast", "--yes", "task", "create", "x", "--to", ""]).exit_code == 2
+    r = CliRunner().invoke(main, ["broadcast", "-l", "", "info"])
+    assert r.exit_code == 2 and "projects:" not in r.output
+
+
+@pytest.mark.parametrize("wrong", ["name = 7", "name = 2026-12-30", "standard = inf"])
+def test_one_broken_manifest_stops_nothing_for_the_others(fleet, wrong):  # noqa: F811
+    f = fleet.root / "gamma/.cl9/project.toml"
+    key = wrong.split()[0]
+    f.write_text(re.sub(rf"^{key} = .*$", wrong, f.read_text(), count=1, flags=re.MULTILINE))
+    with pytest.raises(ManifestError):
+        Manifest.load(fleet.root / "gamma")
+    run = lambda *args: CliRunner().invoke(main, list(args))
+    r = run("list")
+    assert r.exit_code == 0 and "alpha" in r.output and "(manifest missing)" in r.output, r.output
+    r = run("broadcast", "-p", "alpha", "info")
+    assert r.exit_code == 0 and "1 ok" in r.output, r.output
+    r = run("global", "doctor")  # it tells about the broken one
+    assert r.exit_code == 1 and "manifest missing or unreadable" in r.output and isinstance(r.exception, SystemExit), r.output
+    fleet.cron(morning="30 7 * * *")
+    rounds(BEFORE, DUE)
+    assert fleet.sent_to() == ["alpha", "beta"]
+    assert run("cron", "list").exit_code == 0
 
 
 # ---- a project (§3 step 2) ----------------------------------------------------------------------
@@ -200,6 +234,19 @@ def test_conversion_with_only_the_index_old(fleet):  # noqa: F811
     old_machine(fleet)
     schedule.state_file().unlink()
     assert convert().exit_code == 0 and not index.load().old and not schedule.state_file().exists()
+
+
+@pytest.mark.parametrize("lost", ["missing", "without numbers"])
+def test_conversion_refuses_an_index_that_cannot_translate(fleet, lost):  # noqa: F811
+    old_machine(fleet)
+    index.file().unlink()
+    if lost == "without numbers":
+        index.Index([index.Entry(A, str(fleet.root / "alpha"))]).save()
+    files_now = lambda: (index.file().read_text() if index.file().exists() else None, schedule.state_file().read_text())
+    before = files_now()
+    r = convert()
+    assert r.exit_code == 1 and "restore index.toml" in r.output and "Nothing was changed" in r.output, r.output
+    assert files_now() == before and not (index.file().parent / "backups").exists()
 
 
 def test_conversion_refuses_while_cl9d_runs(fleet):  # noqa: F811

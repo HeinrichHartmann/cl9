@@ -39,7 +39,8 @@ On an index or records with project numbers, `cl9 global doctor` SHALL report an
 refuse while cl9d runs; copy the index and cl9d's records to a new folder below `$CL9_HOME/backups/`; convert the records to
 uuids with the ids in the index, also of removed entries; then rewrite the index without ids and removed entries; and print
 which uuid each number was. It SHALL be repeatable, also after it was interrupted anywhere. A number that is not in the index
-SHALL be reported and its records left out. No prompt that was sent, or may have been, SHALL be sent again, and none that
+SHALL be reported and its records left out. When the records have numbers and the
+index has none at all (missing, or without them), `--fix` SHALL change nothing, say to restore the index, and exit 1. No prompt that was sent, or may have been, SHALL be sent again, and none that
 waits for a project in the index SHALL be lost. Records that cannot be read SHALL be left as they are, with the index.
 
 #### Scenario: Waiting and sent prompts

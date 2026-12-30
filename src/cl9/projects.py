@@ -34,6 +34,8 @@ def resolve(which: str, reg: Registered) -> index.Entry:
     """The one project that `which` means (ADR 0026 §1): a whole uuid, else a name or the beginning of a uuid, at least
     SHORT characters; upper and lower case do not matter. LookupError says why there is none: it never picks one."""
     want = which.casefold()
+    if not want.strip():  # else it would fit a project without a name
+        raise LookupError("an empty text says no project: give its name or the beginning of its uuid (`cl9 list`)")
     if whole := [e for e, _ in reg if e.uuid.casefold() == want]:
         return whole[0]
     found = [(e, m) for e, m in reg if (m is not None and m.name.casefold() == want)

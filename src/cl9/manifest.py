@@ -73,7 +73,7 @@ class Manifest:
             raise ManifestError(f"invalid TOML in {path}: {e}") from None
         try:
             return cls._from(data)
-        except (AttributeError, TypeError, ValueError) as e:  # valid TOML, wrong shape (`master = "x"`)
+        except (AttributeError, TypeError, ValueError, OverflowError) as e:  # valid TOML, wrong shape (`master = "x"`)
             raise ManifestError(f"unexpected value in {path}: {e}") from None
 
     @classmethod
@@ -82,6 +82,9 @@ class Manifest:
         args = agent.get("args", [])
         if not isinstance(args, list) or not all(isinstance(x, str) for x in args):
             raise ValueError("`agent.args` must be an array of strings")
+        # the name is sorted and compared across all projects: one manifest must not stop what is done for the others
+        if not isinstance(data.get("name", ""), str):
+            raise TypeError("`name` must be a text")
         screen = data.get("screen", {})
         wrap = screen.get("wrap", [])
         wrap_ok = isinstance(wrap, list) and all(isinstance(x, str) for x in wrap)
@@ -98,8 +101,8 @@ class Manifest:
             screen_wrap=wrap if wrap_ok else [],
             screen_wrap_bad=not wrap_ok,
             tools=list(data.get("tools", {}).get("cli", [])),
-            tasks_provider=data.get("tasks", {}).get("provider", "beads"),
-            tasks_project=data.get("tasks", {}).get("project", ""),
+            tasks_provider=str(data.get("tasks", {}).get("provider", "beads")),  # as texts: the UI lists them for all projects
+            tasks_project=str(data.get("tasks", {}).get("project", "")),
             environment=str(data.get("environment", {}).get("provider", "")),
             secrets=str(data.get("secrets", {}).get("provider", "none")),
             isolation=str(data.get("isolation", {}).get("provider", "none")),
