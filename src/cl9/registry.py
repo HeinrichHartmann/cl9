@@ -26,7 +26,7 @@ from . import env, index, location, projects
 from .broadcast import UUID
 from .location import Location
 from .manifest import MANIFEST, Manifest, ManifestError
-from .migration import Record, hindrance
+from .migration import Record, hindrance, in_migration
 from .project import Project
 from .providers import ssh
 
@@ -103,6 +103,8 @@ def _at_path(path: Path) -> dict:
         return row | {"problem": BROKEN}
     agent = Project(path, m).agent
     rec = agent.status()
+    if line := in_migration(path):  # only when there is one: fields are only added
+        row["migration"] = line
     return row | {"uuid": m.uuid, "project": m.name, "agent": rec.state if rec else None,
                   "outdated": bool(rec and agent.outdated()), "problem": MOVED if record and record.moved else ""}
 
@@ -149,6 +151,8 @@ def _rows(data: object) -> list[dict]:
             raise ValueError("not an agent's state")
         if not kept["path"].startswith("/") or not (kept["problem"] or UUID.fullmatch(kept["uuid"])):
             raise ValueError("a project without a uuid or an absolute path")
+        if "migration" in row:
+            kept["migration"] = _text(row, "migration")
         out.append({**kept, "agent": ssh.clean(agent) if agent is not None else None, "outdated": outdated})
     return out
 
@@ -461,7 +465,8 @@ def view(only: Location | None = None) -> tuple[list[dict], list[str]]:
             names[uuid] = name
         out.append({"project": name, "uuid": uuid, "agent": row["agent"] if not state else None,
                     "outdated": bool(not state and row["outdated"]), "path": at.path, "machine": at.label,
-                    "reached": not answers[at.machine].problem, "problem": state})
+                    "reached": not answers[at.machine].problem, "problem": state,
+                    **({"migration": row["migration"]} if row.get("migration") else {})})
     saw(names)
     after = seen()
     for p in out:

@@ -43,6 +43,8 @@ class NoTasks(Tasks):
         raise PartError("This project has no task provider.")
 
     def list(self, everything: bool = False) -> list[TaskRow]:
+        if everything:  # for a migration, which counts them: there never were any
+            return []
         raise PartError("This project has no task provider.")
 
     def check_take(self, tasks: Sequence[tuple[Task, Sequence[Comment]]]) -> Takeover:
@@ -78,6 +80,9 @@ class NoIsolation(Isolation):
 
     def moves(self) -> bool:
         return False
+
+    def bound(self) -> str:
+        return self._foreign()
 
     def leave(self, to: Path) -> list[str]:
         return []
@@ -151,6 +156,9 @@ class NoScreen(Screen):
     def send(self, terminal: str, text: str) -> None:
         raise ScreenError("no screen manager configured")
 
+    def terminals(self) -> list[str]:
+        return []
+
 
 class UnknownAgent(Agent):
     """The manifest asks for an agent this cl9 does not have."""
@@ -173,6 +181,9 @@ class UnknownAgent(Agent):
 
     def outdated(self) -> bool:
         return False
+
+    def memory(self) -> Path | None:
+        return None
 
     def here(self) -> str:
         return ""

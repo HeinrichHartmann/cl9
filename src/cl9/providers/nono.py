@@ -84,6 +84,12 @@ class Nono(Isolation):
     def moves(self) -> bool:
         return False
 
+    def bound(self) -> str:
+        return ""
+
+    def tools(self) -> dict[str, str | None]:
+        return {"nono": "" if found(env.nono(), os.environ) else None}
+
     def leave(self, to: Path) -> list[str]:
         return []
 

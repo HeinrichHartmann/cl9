@@ -18,17 +18,17 @@ SRC = Path(__file__).parents[2] / "src" / "cl9"
 # interface -> (what it has besides COMMON, its providers). Exact: a method more is a decision, made here and in the ADR.
 PARTS = {
     "Storage": ({"changes"}, {"GitHub", "Git", "Fs"}),
-    "Isolation": ({"argv", "inside", "pending", "moves", "leave", "apply", "trusts_env"}, {"NoIsolation", "UnknownIsolation", "UnixUser", "Nono"}),
+    "Isolation": ({"argv", "inside", "pending", "moves", "bound", "leave", "apply", "trusts_env"}, {"NoIsolation", "UnknownIsolation", "UnixUser", "Nono"}),
     "Environment": ({"vars", "argv", "supply", "run", "has", "ready"}, {"Direnv", "Mise"}),
     "Secrets": ({"names", "argv", "ready", "unlock", "lock"}, {"NoSecrets", "Gopass"}),
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
     "Tasks": ({"list", "get", "comments", "create", "check_take", "take"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
-    "Screen": ({"run", "send", "close"}, {"Herdr", "Tmux", "NoScreen"}),
-    "Agent": ({"status", "start", "stop", "outdated", "here", "command"}, {"ClaudeCode", "OpenCode", "UnknownAgent"}),
+    "Screen": ({"run", "send", "close", "terminals"}, {"Herdr", "Tmux", "NoScreen"}),
+    "Agent": ({"status", "start", "stop", "outdated", "here", "memory", "command"}, {"ClaudeCode", "OpenCode", "UnknownAgent"}),
 }
 COMMON = {"diff", "fix", "help"}  # every provider has these three
-OPTIONAL = {"needs", "home", "credentials"}  # with a default in Part: most parts have nothing to say to them
+OPTIONAL = {"needs", "tools", "home", "credentials"}  # with a default in Part: most parts have nothing to say to them
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
 PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode", "unix-user", "nono", "direnv", "mise", "gopass"}  # as written in the spec
 PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "isolation", "environment", "secrets", "provider", "manager"}
@@ -325,8 +325,9 @@ def test_direnv_is_known_only_to_its_provider():
 
 
 # launchd keeps one daemon for all projects, so no Project has it: `cl9 daemon` calls it (ADR 0016 §4, 0018). SSH leads to
-# other machines, not to a project: `registry.py` calls it (ADR 0025).
-BESIDE_PROJECT = {"cli.py": {"providers", "providers.launchd"}, "registry.py": {"providers", "providers.ssh"}}
+# other machines, not to a project: `registry.py` calls it (ADR 0025), and `migrate_location.py`, whose other end may be there.
+BESIDE_PROJECT = {"cli.py": {"providers", "providers.launchd"}, "registry.py": {"providers", "providers.ssh"},
+                  "migrate_location.py": {"providers", "providers.ssh"}}
 
 
 def test_providers_are_reached_only_through_project():

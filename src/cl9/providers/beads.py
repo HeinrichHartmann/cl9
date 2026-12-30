@@ -44,6 +44,15 @@ class Beads(Listed):
     def needs(self) -> list[str]:
         return [env.bd()]
 
+    def tools(self) -> dict[str, str | None]:
+        """bd has a database: an older one may not be able to read what a newer one wrote."""
+        try:
+            r = capture([env.bd(), "version"], timeout=20)
+        except (OSError, Timeout):
+            return {"bd": None}
+        said = re.search(r"\d+(\.\d+)+", r.stdout)
+        return {"bd": said[0] if said and r.returncode == 0 else ""}
+
     def _call(self, argv: list[str], **more) -> CompletedProcess[str]:
         """bd in the project's environment: loaded into it, or, when cl9 may not load it, started by it."""
         e = self.project.environment

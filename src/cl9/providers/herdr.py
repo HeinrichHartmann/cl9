@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Sequence
 
 from .. import env
 from ..parts import ScreenError
-from .process import Timeout, capture
+from .process import Timeout, capture, found
 from .terminals import TIMEOUT, Terminals
 
 
@@ -24,7 +25,7 @@ class Herdr(Terminals):
                 "--cwd", str(self.project.path), "--label", f"cl9.project={spec.uuid}",
                 "--label", f"herdr.space={space}", "--label", f"herdr.tab={space}-master", "--", *command]
 
-    def _open(self) -> list[str]:
+    def terminals(self) -> list[str]:
         """Live terminals on this machine that carry the project's label."""
         try:
             r = capture([env.hc(), "ls", "--json", "--label", f"cl9.project={self.project.spec.uuid}"], timeout=TIMEOUT)
@@ -38,6 +39,9 @@ class Herdr(Terminals):
             raise ScreenError(f"hc did not answer within {TIMEOUT} s") from None
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             raise ScreenError(f"cannot read what hc ls says: {type(e).__name__}: {e}") from None
+
+    def tools(self) -> dict[str, str | None]:
+        return {"hc": "" if found(env.hc(), os.environ) else None}
 
     def run(self, command: Sequence[str]) -> None:
         self._launch("hc run", self._run_argv(command))

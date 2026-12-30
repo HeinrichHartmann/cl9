@@ -55,7 +55,7 @@ class Part(ABC):
 | `Wiki` | `list()`, `get(id)` | `WikiFolder` |
 | `Tasks` | `list()`, `get(id)`, `comments(id)`, `create(title, text, sender, public)` | `GitHubIssues`, `Beads`, `Todoist`, `Linear`, `NoTasks` |
 | `Presentations` | `list()`, `get(id)` | `SlidesFolder` |
-| `Screen` | `run(command)`, `send(terminal, text)`; step 3: `open()`, `close()` | `Herdr`, `Tmux`, `NoScreen` |
+| `Screen` | `run(command)`, `send(terminal, text)`, `close(terminal)`, `terminals()` (ADR 0027); step 3: `open()` | `Herdr`, `Tmux`, `NoScreen` |
 | `Agent` | `status()`, `start()`, `command()`, `memory()` (ADR 0027); step 3: `suspend()` | `ClaudeCode`, `OpenCode` |
 
 This list is exact. A further public method is a decision, made here and in the architecture test; what a

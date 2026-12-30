@@ -151,3 +151,19 @@ def test_the_agent_hands_over_first(project, monkeypatch, running):
     p.state.save(project)
     assert call("probe", "there").exit_code == 0 and running["now"].session == "T"
     assert ".cl9/handover.md" in sent[0] and Project.load(project).state.session == ""
+
+
+def test_the_mark_comes_first(project, monkeypatch, running):
+    agree(monkeypatch)
+    monkeypatch.setattr(Probe, "new_conversation", True)
+    seen = []
+
+    def send(p, text, msg, holds):
+        seen.append(Record.load(project))
+        raise KeyboardInterrupt  # killed while the agent writes
+
+    monkeypatch.setattr(migrate.sending, "send", send)
+    assert call("probe", "there").exit_code != 0
+    assert seen[0].since and Record.load(project) and running["now"].session == "S" and not Probe.log
+    r = CliRunner().invoke(main, ["info"])
+    assert "in migration since" in r.stderr and "cl9 migrate probe there" in r.stderr, r.output

@@ -6,6 +6,8 @@ set -e
 store=.beads/issues.jsonl
 cmd=$1; [ $# -gt 0 ] && shift
 case $cmd in
+  version)  # another machine may have another: a test writes it into that home
+    echo "bd version $(cat "$HOME/.bd-version" 2>/dev/null || echo 1.0.4) (fake)" ;;
   init)
     mkdir -p .beads
     [ -f .beads/config.yaml ] || printf 'issue-prefix: "%s"\n' "$(basename "$PWD")" > .beads/config.yaml

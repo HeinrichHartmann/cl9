@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 from .. import env
 from ..parts import ScreenError
-from .process import Timeout, capture
+from .process import Timeout, capture, found
 from .terminals import TIMEOUT, Terminals
 
 
@@ -20,7 +20,7 @@ class Tmux(Terminals):
     def _run_argv(self, command: Sequence[str]) -> list[str]:
         return self._argv("new-session", "-d", "-s", self._name(), "-c", str(self.project.path), "--", *command)
 
-    def _open(self) -> list[str]:
+    def terminals(self) -> list[str]:
         """Sessions that were started in this folder. Without a server there is none."""
         try:
             r = capture(self._argv("-u", "list-sessions", "-F", "#{session_name} #{session_path}"), timeout=TIMEOUT)
@@ -31,6 +31,9 @@ class Tmux(Terminals):
         here = str(self.project.path.resolve())
         found = [line.partition(" ") for line in r.stdout.splitlines()] if r.returncode == 0 else []
         return [name for name, _, path in found if self._ours(name) and os.path.realpath(path) == here]
+
+    def tools(self) -> dict[str, str | None]:
+        return {"tmux": "" if found("tmux", os.environ) else None}
 
     def run(self, command: Sequence[str]) -> None:
         self._launch("tmux new-session", self._run_argv(command))

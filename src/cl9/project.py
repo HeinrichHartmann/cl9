@@ -121,6 +121,10 @@ class Project:
         """The programs its parts need, each once."""
         return [*dict.fromkeys(n for part in self.parts.values() for n in part.needs())]
 
+    def tools(self) -> dict[str, str | None]:
+        """The programs of the host its parts cannot do without, each with its version."""
+        return {name: version for part in self.parts.values() for name, version in part.tools().items()}
+
     def credentials(self) -> list[Credential]:
         """The credentials its parts need, each once."""
         return [*dict.fromkeys(c for part in self.parts.values() for c in part.credentials())]

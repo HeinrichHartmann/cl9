@@ -78,6 +78,7 @@ class Sandbox:
                    CL9_LINEAR=str(FAKE_LINEAR), FAKE_LINEAR_DIR=str(self.linear),
                    CL9_LAUNCHCTL=str(FAKE_LAUNCHCTL), CL9_LAUNCH_AGENTS=str(self.launch_agents), FAKE_LAUNCHCTL_DIR=str(self.launchd),
                    CL9_SSH=str(FAKE_SSH), FAKE_SSH_DIR=str(self.ssh),
+                   CLAUDE_CONFIG_DIR=str(root / "claude-config"),  # where an agent's notes are read and written
                    DO_NOT_TRACK="1")  # bd's own switch: without it every bd call queues a metrics file under ~/.beads
         self.env = env
         self.bd = str(FAKE_BD)

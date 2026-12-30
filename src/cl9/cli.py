@@ -26,6 +26,7 @@ from . import (
     lists,
     location,
     migrate,
+    migrate_location,
     migration,
     msgs,
     privileges,
@@ -49,6 +50,7 @@ from .manifest import (
     TYPES,
     AgentSpec,
     Manifest,
+    ManifestError,
     find_root,
 )
 from .parts import PartError
@@ -71,10 +73,18 @@ def main(ctx: click.Context, which: str | None, local: bool, words: list[str]) -
 
 
 LOCAL_ONLY, WORDS = "cl9.local", "cl9.words"  # in click's `meta`
+MOVED_FROM = "cl9.moving"  # there too: the place `-p` chose for `migrate location`
 
 
 def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) -> None:
-    """`cl9 -p`: a project here is handed to the command that follows; for one elsewhere, the words go to the cl9 there."""
+    """`cl9 -p`: a project here is handed to the command that follows; for one elsewhere, the words go to the cl9 there.
+    `migrate location` runs here for both: it has this machine as one of its ends, or passes the files through it."""
+    if words[:1] == ["migrate"]:
+        given = _given(ctx, migrate_, words[1:])
+        if given.get("what") == "location":
+            target = given.get("target")
+            ctx.meta[MOVED_FROM] = _moved_from(which, local, None if target is None else str(target))
+            return
     name, args = _one_project_command(ctx, words)
     given = _given(ctx, name, args)
     _refuse_elsewhere(given)
@@ -93,6 +103,16 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
     if name is secret_unlock and sys.stdin.isatty() and not sys.stdout.isatty():
         raise click.UsageError("the passphrase would show on the screen: do not pipe the output of `secret unlock`")
     ctx.exit(registry.run(found, words))
+
+
+def _moved_from(which: str, local: bool, target: str | None) -> registry.Place:
+    """The source of `-p WHICH migrate location TARGET`: of a move that has begun, else as the registry says."""
+    try:
+        return migrate_location.unfinished(which, target) or registry.find(which, local)
+    except LookupError as e:
+        raise click.ClickException(str(e.args[0])) from None
+    except PartError as e:
+        raise click.ClickException(str(e)) from None
 
 
 def _refuse_elsewhere(given: dict[str, object]) -> None:
@@ -401,20 +421,58 @@ command(group(BOTH, "presentation", "This project's presentations, in slides/.")
 
 @main.command("migrate")
 @click.argument("what")
-@click.argument("target")
+@click.argument("target", required=False)
 @click.option("--to", type=click.Path(file_okay=False, path_type=Path), help="The folder to move to, where TARGET does not say it")
 @click.option("--public", is_flag=True, help="Also when everybody will be able to read what is carried over")
 @click.option("--no-handover", is_flag=True, help="Do not ask the agent to write down what is in work")
 @click.option("--force", is_flag=True, help="Also when the agent is working or waits for an answer")
-def migrate_(what: str, target: str, to: Path | None, public: bool, no_handover: bool, force: bool) -> None:
-    """Change where or how this project lives, and carry its data along: `isolation unix-user`, `isolation none --to PATH`, `tasks github`. Shows what it will do and
-    asks. After a failure the same command goes on."""
+@click.option("--give-up", "give_up", is_flag=True, help="`location`, without a TARGET: end a move that has not switched yet, in its source")
+def migrate_(what: str, target: str | None, to: Path | None, public: bool, no_handover: bool, force: bool, give_up: bool) -> None:
+    """Change where or how this project lives, and carry its data along: `isolation unix-user`, `isolation none --to PATH`, `tasks github`,
+    `location PATH` or `location ssh://SERVER/PATH`. Shows what it will do and asks. After a failure the same command goes on."""
+    if what == "location":
+        if to or public:
+            raise click.UsageError("`location` takes no --to and no --public: TARGET says where")
+        if give_up == (target is not None):
+            raise click.UsageError("`location` takes a TARGET, or --give-up alone")
+        _move(target, not no_handover, force)
+    if target is None or give_up:
+        raise click.UsageError("TARGET is missing" if target is None else "--give-up goes with `location`")
     project = here()
     if project.spec.standard < STANDARD:
         raise click.ClickException("needs `cl9 doctor --fix`")
     try:
         done = migrate.run(project, what, target, migration.Options(to.resolve() if to else None, public), not no_handover, force)
     except (OSError, RuntimeError) as e:
+        raise click.ClickException(str(e)) from None
+    sys.exit(0 if done else 1)
+
+
+@main.command("_end", hidden=True)
+@click.argument("verb")
+@click.argument("request")
+@click.pass_context
+def end_(ctx: click.Context, verb: str, request: str) -> None:
+    """One step of `cl9 migrate location` at this end. For another machine."""
+    try:
+        migrate_location.serve(verb, request)
+    except (OSError, RuntimeError, ValueError, TypeError, ManifestError, click.ClickException) as e:
+        click.echo(f"{migrate_location.FAILED}{e.format_message() if isinstance(e, click.ClickException) else e}", err=True)
+        ctx.exit(1)
+
+
+def _move(target: str | None, handover: bool, force: bool) -> None:
+    """`migrate location`: from the folder we are in, or the place `-p` chose. Without a target the move is given up."""
+    ctx = click.get_current_context()
+    source = ctx.meta.get(MOVED_FROM)
+    if source is None:
+        root = find_root(Path.cwd())
+        if root is None:
+            raise click.ClickException("not in a cl9 project (no .cl9/project.toml above here)")
+        source = registry.Place("", "", str(root))
+    try:
+        done = migrate_location.give_up(source) if target is None else migrate_location.run(source, target, handover, force)
+    except PartError as e:
         raise click.ClickException(str(e)) from None
     sys.exit(0 if done else 1)
 
@@ -555,8 +613,13 @@ def registry_list(as_json: bool) -> None:
     rows = [(m.name if m else known.get(e.uuid, ("", ""))[1], e.uuid, e.path) for e, m in projects.registered()]
     if not local:
         rows += [(known.get(r.uuid, ("", ""))[1], r.uuid, r.location) for r in idx.remote]
+    lines, begun = migration.moving_lines(), migration.moves()
+    rows += [(begun[u]["name"], u, begun[u]["source"]) for u in lines if u not in {r[1] for r in rows}]
     rows.sort(key=lambda r: (r[0].casefold(), r[1]))
     data = [{"name": name, "uuid": uuid, "location": at, "seen": known.get(uuid, ("", ""))[0] or None} for name, uuid, at in rows]
+    for d in data:  # what a folder here says, unless a move begun here says more
+        if line := lines.get(d["uuid"]) or not d["location"].startswith("ssh://") and migration.in_migration(Path(d["location"])):
+            d["migration"] = line
     if as_json:
         click.echo(json.dumps(data))
         return
@@ -564,6 +627,9 @@ def registry_list(as_json: bool) -> None:
     shown = [{**d, "uuid": projects.shorten(d["uuid"], hs), "location": lists.home(d["location"]),
               "seen": lists.local_time(d["seen"]) if d["seen"] else None} for d in data]
     lists.show(shown, ("name", "uuid", "location", "seen"), False, "no projects yet: `cl9 init`")
+    for d in data:
+        if "migration" in d:
+            click.echo(f"{d['name']}: {d['migration']}", err=True)
 
 
 @registry_.command("refresh")

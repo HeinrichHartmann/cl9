@@ -13,6 +13,7 @@ from importlib import resources
 from pathlib import Path
 
 from .. import env, skills
+from ..migration import hindrance
 from ..parts import (
     Agent,
     Difference,
@@ -147,8 +148,13 @@ def same_process(pid: int, started: str) -> bool:
 
 
 def _memory(project: Path) -> str:
-    """Where Claude Code keeps an agent's notes about a folder."""
+    """Where Claude Code keeps an agent's notes about a folder, in a home."""
     return f".claude/projects/{re.sub(r'[^A-Za-z0-9]', '-', str(project))}/memory"
+
+
+def _own_memory(project: Path) -> Path:
+    """The same for whoever runs cl9, who may keep Claude's folder elsewhere."""
+    return env.claude_home() / _memory(project).removeprefix(".claude/")
 
 
 class ClaudeCode(Agent):
@@ -200,7 +206,7 @@ class ClaudeCode(Agent):
         if home.read(SKILL) != skills.rendered():
             out.append(home.write(SKILL, skills.rendered(), "cl9's skill"))
             out.append(Missing("link ~/.claude/skills/cl9 to it", ("sh", "-c", 'mkdir -p ~/.claude/skills && ln -sfn ../../.agents/skills/cl9 ~/.claude/skills/cl9')))
-        for f in sorted((Path.home() / _memory(home.before)).glob("*.md")) if home.before != home.project else []:
+        for f in sorted(_own_memory(home.before).glob("*.md")) if home.before != home.project else []:
             if f.is_file() and not home.read(name := f"{_memory(home.project)}/{f.name}"):
                 out.append(home.write(name, f.read_text(), "the agent's memory of this project"))
         return out
@@ -212,6 +218,9 @@ class ClaudeCode(Agent):
         if rec and session and rec.session == session and rec.state != "ended" and same_process(rec.pid, started):
             return rec
         return None
+
+    def memory(self) -> Path | None:
+        return _own_memory(self.project.path)
 
     def command(self) -> list[str]:
         session = self.project.state.session
@@ -248,9 +257,25 @@ class ClaudeCode(Agent):
         return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
 
     def _launch(self, command: list[str]) -> None:
+        self._may_run()  # asked again here: a move may have begun while the environment was made ready
         (self.project.path / MASTER_PID).unlink(missing_ok=True)  # nobody runs: a leftover record must not outlive this launch
         self.project.screen.run(command)
-        self._came_up()
+        try:
+            self._came_up()
+        finally:  # or while it came up, also when it did not report
+            if hindrance(self.project.path):
+                self._withdraw()
+                self._may_run()
+
+    def _withdraw(self) -> None:
+        if self.status():
+            return self.stop()
+        for name in self.project.screen.terminals():  # one that has not reported yet, or never will
+            self.project.screen.close(name)
+
+    def _may_run(self) -> None:
+        if why := hindrance(self.project.path):
+            raise ScreenError(why)
 
     def _came_up(self) -> None:
         """Its first event says so. A question it asks before that, such as whether to trust the folder, only its owner can answer."""
