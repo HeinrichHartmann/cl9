@@ -23,6 +23,11 @@ def here(sandbox, monkeypatch):
     for k, v in sandbox.env.items():
         if k.startswith(("CL9_", "FAKE_", "CLAUDE_")) or k == "DO_NOT_TRACK":
             monkeypatch.setenv(k, str(v))
+    programs = sandbox.root / "programs"  # this machine has what the projects need, whatever the host of the tests has
+    programs.mkdir()
+    (programs / "claude").symlink_to(FAKE_CLAUDE)
+    (programs / "cl9").symlink_to(sandbox.env["CL9_BIN"])
+    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(privileges, "is_root", lambda: True)
     monkeypatch.chdir(sandbox.root)
     return sandbox
@@ -371,3 +376,120 @@ def test_the_agent_runs_at_the_target_afterwards(here, server, tmux):
     assert r.exit_code == 0 and "its agent is started" in r.output, r.output
     info = json.loads(server.cl9("info", "--json", cwd=server.home / "Projects/math").stdout)
     assert info["master"]["state"] in ("idle", "working"), info
+
+
+# ---- fetching, and between two others -----------------------------------------------------------
+
+@pytest.fixture
+def away(here, server):
+    """A project on the server that the registry here knows."""
+    project = server.project("math")
+    (project / "work.txt").write_text("not committed")
+    notes = memory(server.home / ".claude", project)
+    notes.mkdir(parents=True)
+    (notes / "MEMORY.md").write_text("remember 7")
+    here.cl9("registry", "import", "ssh://server", "--yes")
+    return project
+
+
+def test_fetching(here, server, away):
+    new, id = here.projects / "fetched", uuid(away)
+    r = cl9("-p", "math", "migrate", "location", new)
+    assert r.exit_code == 0, r.output
+    assert "moves from ssh://server" in r.output and "runs as you at the target" in r.output
+    assert registry(here.cl9_home) == ([str(new)], []) and registry(server.cl9_home) == ([], [])
+    assert uuid(new) == id and (new / "work.txt").read_text() == "not committed" and startable(new) and not startable(away)
+    assert (memory(here.root / "claude-config", new) / "MEMORY.md").read_text() == "remember 7"
+    assert "on the machine it was fetched from" in server.cl9("doctor", "--json", cwd=away, check=False).stdout
+
+
+@pytest.mark.parametrize("mode", ["cut", "drop"])
+@pytest.mark.parametrize("step", ["facts", "hold", "pack", "listing", "release", "finish"])
+def test_the_connection_breaks_at_the_source(here, server, away, step, mode):
+    new = here.projects / "fetched"
+    server.mode(mode, f"_end {step} ")
+    r = cl9("-p", "math", "migrate", "location", new)
+    assert r.exit_code == 1 and "run the same command again" in r.output, r.output
+    one_side(away, new)
+    (here.ssh / f"server.{mode}").unlink()
+    r = cl9("-p", "math", "migrate", "location", new)
+    assert r.exit_code == 0, r.output
+    assert startable(new) and not startable(away) and registry(here.cl9_home) == ([str(new)], [])
+    assert (new / "work.txt").read_text() == "not committed" and registry(server.cl9_home) == ([], [])
+
+
+@pytest.mark.parametrize("after", [False, True], ids=["before", "after"])
+@pytest.mark.parametrize("step", ["look", "unpack", "staged", "check", "register"])
+def test_fetching_breaks_here(here, server, away, monkeypatch, step, after):
+    new = here.projects / "fetched"
+    with monkeypatch.context() as m:
+        break_once(m, moving, step, after)
+        assert cl9("-p", "math", "migrate", "location", new).exit_code == 1
+    one_side(away, new)
+    r = cl9("-p", "math", "migrate", "location", new)
+    assert r.exit_code == 0, r.output
+    assert startable(new) and not startable(away) and registry(here.cl9_home) == ([str(new)], [])
+
+
+def test_between_two_others(here, server, away):
+    box = reached(here, "box")
+    new, id = box.home / "Projects/math", uuid(away)
+    r = cl9("-p", "math", "migrate", "location", "ssh://box/~/Projects/math")
+    assert r.exit_code == 0, r.output
+    assert registry(here.cl9_home) == ([], [f"ssh://box{new}"]) and registry(box.cl9_home) == ([str(new)], []) and registry(server.cl9_home) == ([], [])
+    assert uuid(new) == id and (new / "work.txt").read_text() == "not committed" and startable(new) and not startable(away)
+    assert (memory(box.home / ".claude", new) / "MEMORY.md").read_text() == "remember 7"
+
+
+@pytest.mark.parametrize(("harm", "said"), [
+    ("no handover", "the agent replied, but there is no .cl9/handover.md"),
+    ("", "moves from"),
+])
+def test_the_agent_there_hands_over(here, server, away, tmux, monkeypatch, harm, said):
+    f = away / ".cl9/project.toml"
+    f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
+    server.cl9("doctor", "--fix", cwd=away, check=False)
+    server.cl9("activate", cwd=away)
+    server.cl9("agent", "start", cwd=away)
+    monkeypatch.setenv("CL9_HANDOVER_WAIT", "20")
+    new = here.projects / "fetched"
+    if harm:  # the fake agent answers, and writes nothing
+        r = cl9("-p", "math", "migrate", "location", new)
+        assert r.exit_code == 1 and said in r.output and not (away / RECORD).exists(), r.output
+    else:
+        r = cl9("-p", "math", "migrate", "location", new, "--no-handover")
+        assert r.exit_code == 0 and said in r.output, r.output
+        assert json.loads(server.cl9("info", "--json", cwd=away).stdout)["master"]["state"] == "stopped"
+        new_info = json.loads(here.cl9("info", "--json", cwd=new).stdout)
+        assert new_info["master"]["state"] in ("idle", "working"), new_info
+
+
+# ---- a machine that is not to be trusted --------------------------------------------------------
+
+GOOD = {"name": "math", "uuid": "11111111-1111-1111-1111-111111111111", "spec": 'name = "math"\ntype = "project"\n', "problems": [], "size": 0,
+        "entries": 1, "tasks": 0, "left": [], "links": [], "special": [], "needs": [], "tools": {}, "schedules": [], "notes": [], "secrets": False,
+        "agent": "", "own": False, "session": "", "moved": False}
+
+
+@pytest.mark.parametrize("answer", [
+    "not json", "[]", json.dumps({**GOOD, "size": "many"}), json.dumps({**GOOD, "uuid": "x" * 5000}), json.dumps({**GOOD, "left": "x"}),
+    json.dumps({k: v for k, v in GOOD.items() if k != "moved"}), "[" * 100000,
+])
+def test_a_wrong_answer_is_refused(here, server, away, answer):
+    server.mode("answer", answer)
+    r = cl9("-p", "math", "migrate", "location", here.projects / "fetched")
+    assert r.exit_code == 1 and "wrong answer" in r.output and not (here.projects / "fetched").exists(), r.output
+
+
+def test_control_characters_do_not_reach_the_terminal(here, server, away, monkeypatch):
+    monkeypatch.setattr(privileges, "is_root", lambda: False)
+    uid = uuid(away)
+    server.mode("answer", json.dumps({**GOOD, "uuid": uid, "name": "ma\x1b[2Jth", "left": ["a\x1b]0;x\x07"]}))
+    r = cl9("-p", "math", "migrate", "location", here.projects / "fetched")
+    assert r.exit_code == 1 and "\x1b" not in r.output and "\x07" not in r.output, r.output
+
+
+def test_another_project_than_the_registry_means(here, server, away):
+    server.mode("answer", json.dumps(GOOD))  # with another uuid
+    r = cl9("-p", "math", "migrate", "location", here.projects / "fetched")
+    assert r.exit_code == 1 and "is another one" in r.output and not (here.projects / "fetched").exists(), r.output

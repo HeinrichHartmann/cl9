@@ -123,7 +123,7 @@ def pack(path: str, out: IO[bytes]) -> None:
 
 def release(path: str, uuid: str, target: str) -> dict:
     """The switch at the source: the project is not here any more. From here on only the target may start it."""
-    root = Path(path)
+    root = Path(path).resolve()
     record = _record(root, target)
     if record is None or Project.load(root).agent.status():
         raise PartError(f"{root} is not marked as moving, or its agent runs: run the command again")
@@ -213,7 +213,7 @@ def _ours(wrapper: Path, uuid: str) -> bool:
     """Is this the unfinished copy of this project? One without any file was left before the mark was written."""
     if wrapper.is_symlink() or not wrapper.is_dir():
         return False
-    if not any(files for _, _, files in os.walk(wrapper)):
+    if set(os.listdir(wrapper)) <= {tree.TREE, tree.NOTES} and not any(files for _, _, files in os.walk(wrapper)):
         return True
     record = Record.load(wrapper / tree.TREE)
     return record is not None and record.done.get("uuid") == uuid
@@ -314,14 +314,14 @@ def register(path: str, uuid: str, target: str) -> dict:
     record = Record.load(final)
     if record and record.moved:
         return {"warning": ""}  # it has been here, and moved on
-    project = Project.load(final)
-    if wrapper.is_dir() and set(os.listdir(wrapper)) <= {tree.NOTES}:
-        _take_notes(wrapper / tree.NOTES, project.agent.memory())
-        tree.remove(wrapper)
     if record is None:
         return {"warning": ""}
     if (record.what, record.target) != ("location", target):
         raise PartError(record.text())
+    project = Project.load(final)
+    if wrapper.is_dir() and set(os.listdir(wrapper)) <= {tree.NOTES}:  # what is left of our copy
+        _take_notes(wrapper / tree.NOTES, project.agent.memory())
+        tree.remove(wrapper)
     project.state.session = ""  # the conversation stayed where it was
     project.state.save(final)
     idx = index.load()

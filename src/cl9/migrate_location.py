@@ -54,6 +54,7 @@ ANSWERS: dict[str, dict] = {
 STREAMS = ("pack", "unpack")  # their data is the tar stream
 FAILED = "cl9-failed: "  # begins what the other machine says went wrong
 ANSWER_LIMIT = 1024 * 1024
+LISTING_LIMIT = 512 * ANSWER_LIMIT  # also when a machine announces more files than there could be
 TEXT_LIMIT, SPEC_LIMIT = 4096, 32 * 1024
 WAIT = 600  # seconds a step there may take; hashing a large project is slow
 
@@ -187,9 +188,10 @@ class _Move:
         facts = self.source.call("facts", path=self.place.path, uuid=self.place.uuid, target=self.target)
         if self.same_machine and self.place.path == self.path:
             return self._there_already()
-        if not broadcast.UUID.fullmatch(facts["uuid"]):
-            raise PartError("the source has no proper uuid")
-        look = self.dest.call("look", path=self.path, uuid=facts["uuid"], spec=facts["spec"], needs=facts["needs"], tools=facts["tools"],
+        if not broadcast.UUID.fullmatch(facts["uuid"]) or self.place.uuid and facts["uuid"] != self.place.uuid:
+            raise PartError("the project at the source is another one: `cl9 registry import` tells the registry where this one is")
+        needs, tools = ([], {}) if self.same_machine else (facts["needs"], facts["tools"])  # what this machine has, it has
+        look = self.dest.call("look", path=self.path, uuid=facts["uuid"], spec=facts["spec"], needs=needs, tools=tools,
                               notes=facts["notes"][:moving.NOTES_CHECKED], size=facts["size"], leaving=self.place.path if self.same_machine else "")
         if self.same_machine and self.place.path == look["path"]:
             return self._there_already()
@@ -272,7 +274,7 @@ class _Move:
     def _carry(self, facts: dict, look: dict) -> None:
         """Copy, and verify: nothing is switched when anything differs."""
         path = look["path"]
-        limit = ANSWER_LIMIT + facts["entries"] * 1024
+        limit = min(ANSWER_LIMIT + facts["entries"] * 1024, LISTING_LIMIT)
         listed = lambda: tree.differences(self.source.call("listing", path=self.place.path, limit=limit)["files"],
                                           self.dest.call("staged", path=path, limit=limit)["files"])
         if look["state"] == "free" or listed():

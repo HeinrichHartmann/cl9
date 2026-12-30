@@ -38,7 +38,7 @@ class Found:
 
 def walk(root: Path, prefix: str = TREE) -> Found:
     """All that moves below `root`, sorted. OSError when a folder cannot be read: nothing is left out in silence."""
-    found, real = Found(items=[(prefix, "d", str(root))]), os.path.realpath(root)
+    found = Found(items=[(prefix, "d", str(root))])
 
     def visit(folder: Path, rel: str) -> None:
         with os.scandir(folder) as entries:
@@ -50,7 +50,7 @@ def walk(root: Path, prefix: str = TREE) -> Found:
                 if not stat.S_ISREG(mode) and (e.name in REBUILT or e.name.endswith(MOVING)):
                     found.left.append(name)
                 elif stat.S_ISLNK(mode):
-                    if os.path.isabs(os.readlink(e.path)) or not _below(os.path.realpath(e.path), real):
+                    if leads_out(str(root), name):
                         found.links.append(name)
                     else:
                         found.items.append((f"{prefix}/{name}", "l", e.path))
@@ -172,12 +172,12 @@ def unpack(stream: IO[bytes], base: Path, size: int, entries: int) -> None:
                     raise Refused(f"{member.name!r} is no file, folder or link inside the project")
         while limited.read(65536):  # the rest of the last record, or the sender finds its pipe closed
             pass
-    except tarfile.TarError as e:
+        _link(base / TREE, links)
+        for path, mode, mtime in reversed(folders):  # the innermost first: a folder may not be writable afterwards
+            os.utime(path, (mtime, mtime))
+            path.chmod(mode)
+    except (tarfile.TarError, ValueError, OverflowError, EOFError) as e:
         raise Refused(f"the stream is damaged: {e}") from None
-    _link(base, links)
-    for path, mode, mtime in reversed(folders):  # the innermost first: a folder may not be writable afterwards
-        os.utime(path, (mtime, mtime))
-        path.chmod(mode)
 
 
 def _write(tar: tarfile.TarFile, member: tarfile.TarInfo, path: Path) -> None:
@@ -191,21 +191,37 @@ def _write(tar: tarfile.TarFile, member: tarfile.TarInfo, path: Path) -> None:
     os.utime(path, (member.mtime, member.mtime))
 
 
-def _link(base: Path, links: list[tuple[str, Path]]) -> None:
-    """The links come last, so that nothing is written through one; then each has to end inside the project."""
-    root = os.path.realpath(base / TREE)
+def _link(root: Path, links: list[tuple[str, Path]]) -> None:
+    """The links come last, so that nothing is written through one (a name that has files below it is a folder by now, and
+    no link can be made there); then each has to stay inside the project."""
     for target, path in links:
-        if os.path.realpath(path.parent) != os.path.normpath(os.path.join(root, path.parent.relative_to(base / TREE))):
-            raise Refused(f"{path} would be made through a link")
         os.symlink(target, path)
-    if out := [str(p) for _, p in links if not _below(os.path.realpath(p), root)]:
+    if out := [str(p) for _, p in links if leads_out(str(root), p.relative_to(root).as_posix())]:
         for _, path in links:
             path.unlink()
         raise Refused(f"a link leads out of the project: {out[0]}")
 
 
-def _below(path: str, folder: str) -> bool:
-    return path == folder or path.startswith(folder + os.sep)
+def leads_out(root: str, name: str) -> bool:
+    """Does following the link `name` below `root` leave `root` at any step? Also when it would come back, by the folder's
+    own name: the folder is going to be somewhere else."""
+    at, todo, followed = name.split("/")[:-1], name.split("/")[-1:], 0
+    while todo:
+        part = todo.pop(0)
+        if part == "..":
+            if not at:
+                return True
+            at.pop()
+        elif part not in ("", "."):
+            path = os.path.join(root, *at, part)
+            if not os.path.islink(path):
+                at.append(part)
+                continue
+            target, followed = os.readlink(path), followed + 1
+            if followed > 40 or os.path.isabs(target):  # the system gives up there too
+                return True
+            todo[:0] = target.split("/")
+    return False
 
 
 def remove(folder: Path) -> None:
