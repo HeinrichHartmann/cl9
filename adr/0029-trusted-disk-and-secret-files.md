@@ -1,9 +1,9 @@
-# ADR 0029: The disk is trusted; keys and secrets are files
+# ADR 0029: The disk is trusted; secrets are files
 
 **Date**: 2026-12-30
 **Status**: Accepted; not built (#74, #83)
-**Changes**: replaces section 2 of ADR 0023 and its gopass store; ADR 0016 (the part `Secrets` goes away), 0028 (backups use these keys)
-**Related**: issues #82 (the whole design), #74 (keys and secrets), #83 (check of the disk), #81 (backup); ADR 0021 (Unix users)
+**Changes**: replaces section 2 of ADR 0023 and its gopass store; ADR 0016 (the part `Secrets` goes away), 0021 (what a sandbox may read)
+**Related**: issues #82 (the whole design), #74 (secrets), #83 (check of the disk), #81 (backup); ADR 0021 (Unix users)
 
 ## Context
 ADR 0023 kept secrets in gopass so that a leaked disk shows none. But the project's files, tickets and conversations lie next to it unencrypted, and they are as sensitive. gopass also has to be
@@ -16,7 +16,7 @@ installed before a project is complete, and every store has to be unlocked after
 |---|---|
 | The machine is off: stolen or discarded disk, a copy of it at the hoster | **disk encryption**, set up on the machine, not by cl9 |
 | Another project on the running machine | **Unix users and file permissions** (ADR 0021) |
-| Whoever can read the backup | **encryption by cl9** (ADR 0028) |
+| Whoever can read the backup | **encryption by restic**, with a password the owner keeps (ADR 0028) |
 
 cl9 relies on the disk and does not encrypt on it once more. After a reboot the owner unlocks the disk once, and that covers everything.
 
@@ -27,44 +27,41 @@ cl9 relies on the disk and does not encrypt on it once more. After a reboot the 
   Neither needs root. If it cannot tell, it says so.
 - A warning, not an error: the project works without, and the owner decides which machine needs it.
 
-### 3. Every project has a key pair from `cl9 init`
-- `.cl9/key.pub`, and `.cl9/key`, readable only by the project's Unix user (0600). A project that is there already gets them from `cl9 doctor --fix`. They are never replaced silently.
-- Made with **`pyrage`**, which is `age` as a Python package and is installed with cl9. Nothing else has to be there, and nothing is asked.
-- They move with the project. `.cl9/` is ignored by git; `cl9 doctor` reports an error when a key or a secret is tracked, or when others can read it.
-- Projects under the same Unix user can read each other's keys, as they can read each other's files today. Who needs them apart gives them users of their own.
-
-### 4. Secrets are files
-- `.cl9/secrets/NAME`, for example `.cl9/secrets/github/token`: 0600, in folders with 0700. `cl9 secret set NAME` reads the value from the terminal without showing it, or from stdin; `cl9 secret list` shows the names.
-- How they reach the agent stays as in ADR 0023 §1 and §3: a part declares, the environment provides. A new value arrives at the next start.
-- gopass, `[secrets] provider`, `cl9 secret unlock` and `lock` go away. Nothing is converted: whoever uses a store copies its entries first.
-
-### 5. The owner's key
-- A key pair as well. The private key is on the owner's own machines, whose disks are encrypted, and is the recovery code in a password manager or on paper. It is never on a machine that only runs projects.
-- `cl9 owner init` makes it and shows the recovery code once. On a new laptop, `cl9 owner join` prints a public key made for this; `cl9 owner admit KEY` on an old one prints the owner's key encrypted
-  for it, to be pasted there. Or the recovery code is typed in. No project and no backup changes.
-- A machine that only runs projects gets the public key once: `cl9 owner set KEY`. It is needed for the first backup, not for `cl9 init`.
-- When a laptop is stolen while it was unlocked: a new owner's key, new passwords for the backups, and new secrets.
-
-### 6. Public keys are found through the registry
-- Whenever cl9 reads a project for the registry, it takes note of its public key, in `~/.cl9/state/keys.json`: uuid, name, key. So a project can be named instead of its key. Each machine finds out for
-  itself; nothing is synchronized (ADR 0025).
-- **The first key seen stays.** When a project shows another one later, cl9 warns and goes on with the first until somebody confirms the new one, as SSH does with a server.
-- The owner's key is never taken from a scan.
-- `cl9 trust PROJECT|KEY` lets another project read this one's backups; `cl9 trust` lists who can. Adding a reader asks for a yes on the terminal: an agent does not decide it.
-
-**Later**: signed messages between projects. `age` encrypts and does not sign, so signing needs a second key.
+### 3. One file for each secret
+```
+.cl9/secrets/GH_TOKEN
+.cl9/secrets/OPENAI_API_KEY
+```
+- **The file's name is the variable, its content the value**, as in Kubernetes, Docker (`/run/secrets/NAME`) and `envdir`. No format, no parser, values with several lines work.
+- `cl9 agent start` and `cl9 run` set all of them for the command they start; one line end at the end of a file is left out. A file whose name cannot be a variable, such as `server.pem`, is not
+  set; programs read it themselves. A new value arrives at the next start.
+- **The Unix user is the identity**, as with SSH keys: files 0600, the folder 0700, owned by the user the project runs as. No daemon, no login, no further key.
+- `cl9 secret set NAME` reads the value from the terminal without showing it, or from stdin; `cl9 secret get NAME` prints it; `cl9 secret list` shows the names. They are only helpers: writing the file is as good.
+  All work with `-p`, also for a project on another machine; the value goes over SSH on stdin, never on a command line.
+- `cl9 doctor`: an error when others can read a secret, or when git tracks one; `--fix` corrects the permissions. A credential a part needs and nobody has given is named, as before (ADR 0023 §1):
+  for GitHub that is `GH_TOKEN`.
+- They move with the project (ADR 0027). **They are not in the backup** (ADR 0028): a secret is an access card, and one gets a new one. What cannot be issued again is content and belongs to the
+  project's files.
+- gopass, `[secrets] provider`, `cl9 secret unlock` and `lock` go away. Nothing is converted.
 
 ## Consequences
 + `cl9 init` is complete at once, with no program to install first.
++ After a reboot an agent can start as soon as the disk is open.
 + One action after a reboot, for everything on the machine.
 - **On a machine without disk encryption, secrets are in the clear on the disk.** Before, those in gopass were not. `cl9 doctor` says so.
-- An agent can read all secrets of its project at any time.
+- An agent, and everything it starts, can read all secrets of its project at any time. The better way for a service is a credential that expires; for GitHub that is #62.
 
 ## Considered and rejected
 - **gopass for each project** (ADR 0023): protects only the secrets, not the files next to them.
-- **Python's standard library**: has no key pairs. Writing the cryptography ourselves is out of the question.
-- **`ssh-keygen`**: makes key pairs, but cannot encrypt for a reader.
-- **Encryption by cl9 in user space** (FUSE, one folder for each project): slower, and one more program between every agent and its files, for what the kernel does already.
+- **A key pair for each project and one for the owner**, public keys found through the registry, `cl9 trust`: were only needed to get the password of a backup out of a project that is gone. Now the owner
+  gives the password to the machine and so has it already (ADR 0028).
+- **Secrets encrypted on disk, with the key next to them**: protects nothing.
+- **One `.env` file**: usual for web projects, which often have one of their own already; the two would mix.
+- **SQLite, pickle**: protect no more than a file and cannot be read or edited by hand. Reading a pickle can run code.
+- **Encrypted secrets in git**: git keeps every old version, so one leaked key opens them all.
+- **Secrets added to requests outside the sandbox**, so that an agent never sees them (Agent Substrate does that): the strongest protection, but it needs a proxy that opens all of the agent's TLS connections. Perhaps later.
+- **macOS Keychain**: usually locked for a login over SSH. Perhaps later.
+- **An encrypted folder for each project**, open only while somebody works on it: a possible storage provider for very sensitive projects. Later.
 
 ## Appendix: recommended setup of the disk
 **cl9 assumes an encrypted disk.** After a start, somebody has to give a password before any project can be used. Between projects on a running machine, Unix users and the sandbox keep them apart.
