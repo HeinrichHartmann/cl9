@@ -137,6 +137,37 @@ def test_an_issue_that_was_not_noted_is_not_made_again(sandbox, project):
     check_all_there(sandbox, project)
 
 
+def test_a_list_that_lags_behind_makes_no_duplicate(sandbox, project):
+    """Seen on GitHub: the list lacks what was created seconds ago, both when a run goes on and when the result is read back."""
+    github(sandbox, allow=14)
+    assert migrate().exit_code == 1
+    d = github(sandbox)
+    del d["allow"]
+    (sandbox.github / "garden.json").write_text(json.dumps({**d, "lag": 2}))
+    r = migrate()
+    assert r.exit_code == 0 and github(sandbox)["lag"] == 0, r.output
+    check_all_there(sandbox, project)
+
+
+def test_reading_back_waits_for_the_list(sandbox, project):
+    github(sandbox, lag=2)  # the first look at the empty repository, and the one after the last ticket
+    r = migrate()
+    assert r.exit_code == 0 and github(sandbox)["lag"] == 0, r.output
+    check_all_there(sandbox, project)
+
+
+def test_an_issue_somebody_deleted_is_made_again(sandbox, project):
+    github(sandbox, allow=14)
+    assert migrate().exit_code == 1
+    d = github(sandbox)
+    del d["allow"]
+    d["issues"] = [i for i in d["issues"] if i["number"] != 5]
+    (sandbox.github / "garden.json").write_text(json.dumps(d))
+    r = migrate()
+    assert r.exit_code == 0, r.output
+    check_all_there(sandbox, project)
+
+
 def test_somebody_elses_line_is_not_believed(sandbox, project):
     other = {"number": 1, "title": "mine", "body": "Old task id: t-1", "state": "OPEN", "viewerDidAuthor": False, "updatedAt": "2020-01-01T00:00:00Z",
              "createdAt": "2020-01-01T00:00:00Z", "closedAt": None, "comments": {"totalCount": 0}, "parent": None, "issueType": None,

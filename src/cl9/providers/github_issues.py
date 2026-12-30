@@ -32,6 +32,7 @@ ISSUES = """query($owner: String!, $name: String!, $endCursor: String%s) { repos
 OPEN = ISSUES % ("", "states: [OPEN]")
 CLOSED = ISSUES % (", $since: DateTime!", "states: [CLOSED], filterBy: {since: $since}")  # changed since then, so not closed before
 EVERY = ISSUES % ("", "states: [OPEN, CLOSED]")  # of any age
+LAG = 60.0  # seconds that GitHub's list may take until it has a new issue; seen: a few
 REFUSED = ("rate limit", "too quickly")  # how GitHub says that it is too much for now
 
 
@@ -57,6 +58,7 @@ def _plain(text: str) -> str:
 class GitHubIssues(Listed):
     _asked = float("-inf")  # when `_latest` was read
     _latest = b""
+    _made: frozenset[str] = frozenset()  # issues we know of: a list without them is not up to date
 
     def needs(self) -> list[str]:
         return ["gh"]
@@ -119,6 +121,7 @@ class GitHubIssues(Listed):
         if everybody and not public:
             raise PartError(f"{repo} is public, so everybody could read these issues; nothing created. With the owner's go: --public")
         made = drafts(tasks, everybody)[0]
+        self._made = frozenset(done.values())
         there = {str(i["number"]): i for i in self._issues()}
         marked: dict[str, str] = {}
         for number in sorted(there, key=int):
@@ -143,6 +146,7 @@ class GitHubIssues(Listed):
                 for blocker in draft.blockers:
                     if new[blocker] not in waits:
                         self._write("POST", f"repos/{repo}/issues/{new[old]}/dependencies/blocked_by", issue_id=there[new[blocker]]["databaseId"])
+            self._made = frozenset(new.values())
         except GhError as e:
             later = " GitHub limits how much may be created: wait, up to an hour." if any(x in str(e).casefold() for x in REFUSED) else ""
             raise PartError(f"stopped with {len(new)} of {len(made)} issues there ({e}).{later} The same command goes on") from None
@@ -212,8 +216,25 @@ class GitHubIssues(Listed):
         return [_task(i, repo) for i in self._issues()]
 
     def _issues(self) -> list[dict]:
-        """Every issue there ever was, as GraphQL gives it."""
-        return [i for page in self._query(EVERY, paginate=True) for i in page["issues"]["nodes"]]
+        """Every issue there ever was, as GraphQL gives it. GitHub's list lags behind what was just created, and a ticket missing in it would be made
+        twice: so it is read again until it has all we know of."""
+        end = time.monotonic() + LAG
+        while True:
+            found = [i for page in self._query(EVERY, paginate=True) for i in page["issues"]["nodes"]]
+            if not any(self._exists(n) for n in sorted(self._made - {str(i["number"]) for i in found})):
+                return found
+            if time.monotonic() > end:
+                raise GhError("GitHub's list of issues is not up to date yet: run the same command again in a few minutes")
+            time.sleep(3 * env.gh_pace())
+
+    def _exists(self, number: str) -> bool:
+        try:
+            self._gh("api", f"repos/{self._repo()}/issues/{number}")
+        except GhError as e:
+            if "HTTP 404" in str(e) or "HTTP 410" in str(e):  # somebody has deleted it
+                return False
+            raise
+        return True
 
     def _query(self, query: str, paginate: bool = False, **variables: str) -> list[dict]:
         """The repository in each page of the answer."""
