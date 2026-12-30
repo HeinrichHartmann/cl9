@@ -1,2 +1,2 @@
 #!/bin/sh
-echo '{"blockdevices": [{"name": "stand-in", "type": "crypt", "uuid": "stand-in"}]}'
+echo '{"blockdevices": [{"name": "zram0", "kname": "zram0", "type": "disk", "uuid": "stand-in"}]}'

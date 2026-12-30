@@ -20,7 +20,7 @@ def fs(source, fstype="ext4"):
 
 
 def node(name, kind, *below, uuid=None):
-    return {"name": name, "type": kind, "uuid": uuid, **({"children": [*below]} if below else {})}
+    return {"name": name, "kname": name, "type": kind, "uuid": uuid, **({"children": [*below]} if below else {})}
 
 
 def blocks(*nodes):
@@ -47,6 +47,8 @@ class Machine:
         self.root, self.said, self.asked = root, {}, []
         for name in ("project", "cl9"):
             (root / name).mkdir()
+        for name in ("home", "cryptlvm", "swap"):
+            self.mapped(name, "CRYPT-LUKS2-2222-home")
         (root / "swaps").write_text(NO_SWAP)
         monkeypatch.setattr(disk.sys, "platform", "linux")
         monkeypatch.setattr(disk, "SWAPS", root / "swaps")
@@ -76,6 +78,10 @@ class Machine:
         (self.root / "block" / loop / "loop").mkdir(parents=True)
         (self.root / "block" / loop / "loop/backing_file").write_text(f"{file}\n")
 
+    def mapped(self, kname, uuid):
+        (self.root / "block" / kname / "dm").mkdir(parents=True, exist_ok=True)
+        (self.root / "block" / kname / "dm/uuid").write_text(f"{uuid}\n")
+
     def told(self):
         found = disk.diff({"project": self.root / "project", "cl9": self.root / "cl9"})
         assert all(d.severity == "warn" for d in found) and len(found) < 2
@@ -96,6 +102,31 @@ def test_plain_partition(machine):
 def test_encrypted_and_no_swap(machine, source, tree):
     machine.on(source, tree)
     assert machine.told() == ""
+
+
+@pytest.mark.parametrize("kind", ["INTEGRITY", "VERITY"])
+def test_a_device_that_only_checks_is_not_encryption(machine, kind):
+    machine.on("/dev/mapper/home", LUKS)
+    machine.mapped("home", f"CRYPT-{kind}-home")
+    assert machine.told() == "not encrypted: project, cl9"
+    machine.on("/dev/mapper/home", node("home", "crypt", node("cryptlvm", "crypt", node("vda", "disk"))))  # it checks what is encrypted
+    assert machine.told() == ""
+
+
+def test_a_mapped_device_of_unknown_kind(machine):
+    machine.on("/dev/mapper/other", node("dm-9", "crypt", node("vda", "disk")))
+    assert machine.told() == "cannot tell whether encrypted: project, cl9 (the kind of /dev/dm-9 is not known)"
+
+
+@pytest.mark.parametrize(("below", "above", "told"), [
+    (fs("tmpfs", "tmpfs"), fs("/dev/vda1"), "not encrypted: project, cl9"),
+    (fs("/dev/mapper/home"), fs("/dev/vda1"), "not encrypted: project, cl9"),
+    (fs("systemd-1", "autofs"), fs("/dev/mapper/home"), "")], ids=["over-memory", "over-luks", "automount"])
+def test_mounted_over_each_other_the_last_counts(machine, below, above, told):
+    machine.on("/dev/vda1", PART)
+    machine.on("/dev/mapper/home", LUKS)
+    machine.said["findmnt"] = {"filesystems": below["filesystems"] + above["filesystems"]}
+    assert machine.told() == told
 
 
 def test_a_volume_that_is_only_partly_encrypted(machine):

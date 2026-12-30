@@ -1,4 +1,4 @@
-"""For all tests: the disk is encrypted, whatever the machine that runs them has. The stand-ins in disk/ come first on PATH,
+"""For all tests: nothing lies on a disk in the clear, whatever the machine that runs them has. The stand-ins in disk/ come first on PATH,
 for cl9 in the test's process and for the cl9 it starts. A test of the check itself gives its own answers (unit/test_disk.py)."""
 
 import os

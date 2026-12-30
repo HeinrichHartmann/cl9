@@ -68,7 +68,7 @@ class _Look:
         there = Path(os.path.realpath(path))
         while not os.path.exists(there) and there != there.parent:  # not made yet, or closed to us
             there = there.parent
-        found = self._list("filesystems", "findmnt", "-J", "-v", "-o", "SOURCE,FSTYPE", "-T", str(there))[0]
+        found = self._list("filesystems", "findmnt", "-J", "-v", "-o", "SOURCE,FSTYPE", "-T", str(there))[-1]  # the last of those mounted over each other
         kind, source = str(found.get("fstype")), str(found.get("source"))
         if kind in ("tmpfs", "ramfs"):
             return True
@@ -80,14 +80,14 @@ class _Look:
 
     def device(self, source: str, behind: tuple[str, ...] = ()) -> bool:
         if source not in self._devices:
-            tree = self._list("blockdevices", "lsblk", "-J", "-s", "-o", "NAME,TYPE,UUID", source)
+            tree = self._list("blockdevices", "lsblk", "-J", "-s", "-o", "NAME,KNAME,TYPE", source)
             self._devices[source] = all(self._below(node, behind) for node in tree)
         return self._devices[source]
 
     def _below(self, node: dict, behind: tuple[str, ...]) -> bool:
         """`lsblk -s`: the children of a device are what it lies on. All of them have to lead through encryption."""
         name, kind = str(node.get("name")), node.get("type")
-        if kind == "crypt" or name.startswith("zram"):
+        if name.startswith("zram") or (kind == "crypt" and self._enciphers(str(node.get("kname")))):
             return True
         if children := node.get("children"):
             return all(self._below(c, behind) for c in children)
@@ -100,6 +100,13 @@ class _Look:
         if name in behind or not os.path.exists(file):
             raise _Unknown(f"the file behind /dev/{name} is out of sight")
         return self.folder(file, (*behind, name))
+
+    def _enciphers(self, kname: str) -> bool:
+        """cryptsetup also makes devices that only check what is read; `lsblk` calls them `crypt` too."""
+        try:
+            return not (BLOCKS / kname / "dm/uuid").read_text().startswith(("CRYPT-INTEGRITY-", "CRYPT-VERITY-"))
+        except OSError:
+            raise _Unknown(f"the kind of /dev/{kname} is not known") from None
 
     def _one_device(self, source: str) -> None:
         """btrfs can span devices, and findmnt names only one of them."""

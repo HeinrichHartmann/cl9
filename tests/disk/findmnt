@@ -1,2 +1,2 @@
 #!/bin/sh
-echo '{"filesystems": [{"source": "/dev/mapper/stand-in", "fstype": "ext4"}]}'
+echo '{"filesystems": [{"source": "tmpfs", "fstype": "tmpfs"}]}'
