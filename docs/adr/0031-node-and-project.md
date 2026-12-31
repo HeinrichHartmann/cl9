@@ -90,6 +90,14 @@ paths left inside the file.
 `cl9 migrate location` (0027 §4) is replaced: export to a store, or to a temporary folder copied to the other node, and import there. The
 manual says so. With the conversation along, the handover is optional.
 
+### 6. Decided for the spec (2026-12-31)
+- **The store** is configured in the project, `[snapshot] location` (was `[backup]`); `--to` overrides it, and `node.toml` may give a default
+  for projects that set none.
+- **Secrets go into snapshots**, protected by the snapshot's password (ADR 0028 left them out).
+- **The secret names follow the command**: `BACKUP_RESTIC_PASSWORD`, `BACKUP_AWS_ACCESS_KEY_ID`, `BACKUP_AWS_SECRET_ACCESS_KEY` become
+  `SNAPSHOT_…`. cl9 still takes the prefix away and gives the rest to restic. The migration to standard 6 renames the files in `secrets/`;
+  no code reads the old names afterwards (principle 11).
+
 ## Consequences
 + One way to bring a project anywhere, with its conversation and secrets: the same as a backup, a suspension and a move.
 + A project moves between nodes of different isolation without changing its files.
