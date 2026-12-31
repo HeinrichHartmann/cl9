@@ -1,7 +1,7 @@
 # ADR 0030: A project's files are core, admin or internals; flat by default
 
 **Date**: 2026-12-31
-**Status**: Proposed
+**Status**: Accepted 2026-12-31; being built: `openspec/changes/add-snapshot-export`
 **Changes**: ADR 0001 (the manifest leaves `.cl9/`), 0016 (a part declares its paths), 0028 (the backup takes the folder, minus excludes)
 **Related**: `docs/principles.md` 3, 4, 5, 13; ADR 0013 (storage), 0029 (secrets)
 

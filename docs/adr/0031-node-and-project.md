@@ -1,7 +1,7 @@
 # ADR 0031: The node gives the default isolation; projects are snapshotted, exported and imported
 
 **Date**: 2026-12-31
-**Status**: Proposed
+**Status**: Accepted 2026-12-31; being built: `openspec/changes/add-snapshot-export`
 **Changes**: ADR 0021 (the node gives the default isolation), 0027 (§4: a move is an export and an import), 0028 (backup becomes `snapshot`)
 **Related**: `docs/principles.md` 1, 4, 7, 10; ADR 0025 (remotes), 0029 (secrets), 0030 (files)
 
