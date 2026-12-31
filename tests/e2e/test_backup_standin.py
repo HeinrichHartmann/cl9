@@ -106,6 +106,16 @@ def test_a_repository_is_made_only_when_there_is_none(sandbox, code, says):
     assert says in sandbox.cl9("doctor", cwd=p, check=False).stdout
 
 
+def test_a_mise_shim_without_a_version_says_so(sandbox):
+    p = project(sandbox)
+    shim = sandbox.root / "restic-shim"
+    shim.write_text("#!/bin/sh\nprintf 'mise ERROR %s\\n' 'No version is set for shim: restic' 'Version: 1' "
+                    "'Run with --verbose or MISE_VERBOSE=1 for more information' >&2\nexit 1\n")
+    shim.chmod(0o755)
+    r = sandbox.cl9("backup", "list", cwd=p, env={"CL9_RESTIC": str(shim)}, check=False)
+    assert r.returncode == 1 and "No version is set for shim: restic" in r.stderr, r.stderr
+
+
 def test_an_incomplete_backup_counts_as_failed(sandbox):
     p = project(sandbox)
     first(sandbox, p)

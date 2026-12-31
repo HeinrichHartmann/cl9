@@ -94,6 +94,8 @@ echo "secrets are not in a backup; give these again, in the restored project:"
 LC_ALL=C grep -x "[A-Za-z0-9._-]*" "$f" | sed "s/^/  cl9 secrets set /"
 exit 0'''
 
+MISE_TRAILER = re.compile(r"mise ERROR (Version:|Run with --verbose)")
+
 
 class Restic(Backup):
     def diff(self) -> list[Difference]:
@@ -228,7 +230,8 @@ class Restic(Backup):
         if r.returncode == WRONG_PASSWORD:
             raise PartError("wrong password: BACKUP_RESTIC_PASSWORD does not open the repository")
         if r.returncode != 0:
-            said = [ln.strip() for ln in r.stderr.splitlines() if ln.strip()]
+            # mise's shim ends with two lines that say nothing; what is wrong stands before them
+            said = [ln.strip() for ln in r.stderr.splitlines() if ln.strip() and not MISE_TRAILER.match(ln)]
             raise PartError(f"restic failed (exit {r.returncode}): {' '.join(said[-2:]) or 'no message'}")
 
     def _create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> Snapshot:
