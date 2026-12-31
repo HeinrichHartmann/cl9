@@ -1,7 +1,7 @@
 # ADR 0028: A project backs itself up with restic; the owner gives it the password
 
 **Date**: 2026-12-30
-**Status**: Accepted; built (#81). Replaces two earlier versions of the same day
+**Status**: Accepted; §2 changed by ADR 0031 §6 (credentials come from the caller's environment); built (#81). Replaces two earlier versions of the same day
 **Changes**: ADR 0016 (a new optional part `Backup`)
 **Related**: issues #82 (the whole design), #81, #71 (recovery); ADR 0026 (uuid), 0027 (what moves), 0029 (trusted disk, secrets)
 

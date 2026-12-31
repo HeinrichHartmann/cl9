@@ -128,6 +128,16 @@ The registry also keeps, per node, the fact **retired** with its time: the owner
 - **The store** is configured in the project, `[snapshot] location` (was `[backup]`); `--to` overrides it, and `node.toml` may give a default
   for projects that set none.
 - **Secrets go into snapshots**, protected by the snapshot's password (ADR 0028 left them out).
+- **The snapshot's credentials come from outside** (2026-12-31, replaces the `SNAPSHOT_*` names below as the default): the bucket key
+  (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) and the restic password (`RESTIC_PASSWORD_COMMAND`, `RESTIC_PASSWORD_FILE`, or restic's
+  prompt) are read from the caller's environment and passed through to restic. Snapshots are started by the operator, outside any sandbox;
+  the agent never holds a key that can delete the bucket or a password that opens it. The single source is `~/box/secrets`; a small wrapper
+  there sets the variables and runs `cl9 broadcast snapshot create`. The bucket key reaches the whole bucket, so a copy in a project would let
+  one misunderstood "clean up the backups" delete every project's snapshots (principle 10).
+- **A project that snapshots itself** (a cron job on a node) gets the same three as `SNAPSHOT_*` in its own secrets: an explicit grant, used
+  only when the caller's environment has none.
+- **Considered and rejected**: a bucket per project, so that each project holds its own key and password: losing the project would lose the
+  means to restore it.
 - **`.resticignore` is the one list of what is left out** (no `[snapshot] exclude`). Cache folders are each excluded there or kept with a `!`
   line; `doctor --fix` writes the exclude lines, and a snapshot stops on an undecided one unless `--force`.
 - **The secret names follow the command**: `BACKUP_RESTIC_PASSWORD`, `BACKUP_AWS_ACCESS_KEY_ID`, `BACKUP_AWS_SECRET_ACCESS_KEY` become
