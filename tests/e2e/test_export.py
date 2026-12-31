@@ -239,6 +239,43 @@ def test_an_exported_folder_whose_store_is_not_there_needs_force(sandbox):
     assert not (p / ".cl9/exported.json").exists()
 
 
+def test_an_export_is_imported_once(sandbox):
+    p = project(sandbox)
+    address = f"{store(sandbox)}/{uuid_of(p)}"
+    export(sandbox, p)
+    sandbox.cl9("import", address, "--to", sandbox.root / "there")
+    sandbox.cl9("registry", "forget", uuid_of(p))  # as on another machine
+    r = sandbox.cl9("import", address, "--to", sandbox.root / "twice", check=False)
+    assert r.returncode == 1 and "imported already" in r.stderr and not (sandbox.root / "twice").exists(), r.stderr
+    r = sandbox.cl9("import", ".", "--yes", cwd=p, check=False)
+    assert r.returncode == 1 and "imported already" in r.stderr and (p / ".cl9/exported.json").exists(), r.stderr
+
+
+def test_an_export_opened_again_in_its_folder_is_not_imported(sandbox):
+    p = project(sandbox)
+    address = f"{store(sandbox)}/{uuid_of(p)}"
+    export(sandbox, p)
+    sandbox.cl9("import", ".", "--yes", cwd=p)
+    sandbox.cl9("registry", "forget", uuid_of(p))
+    r = sandbox.cl9("import", address, "--to", sandbox.root / "there", check=False)
+    assert r.returncode == 1 and "may still be active elsewhere" in r.stderr and not (sandbox.root / "there").exists(), r.stderr
+
+
+def test_an_export_that_cannot_be_claimed_is_not_imported(sandbox):
+    p = project(sandbox)
+    address = f"{store(sandbox)}/{uuid_of(p)}"
+    export(sandbox, p)
+    (sandbox.root / "restic/exit-tag").write_text("1")  # such as a store one may only read
+    there = sandbox.root / "there"
+    for args, cwd in ((("import", address, "--to", there, "--force"), sandbox.root), (("import", ".", "--yes", "--force"), p)):
+        r = sandbox.cl9(*args, cwd=cwd, check=False)
+        assert r.returncode == 1 and "needs write access to the store" in r.stderr, r.stderr
+        assert not there.exists() and not list(sandbox.root.glob(".cl9-importing*"))
+        assert (p / ".cl9/exported.json").exists() and entries(sandbox) == [(str(p), False)]
+    (sandbox.root / "restic/exit-tag").unlink()
+    sandbox.cl9("import", address, "--to", there)
+
+
 def test_delete_says_what_is_lost(sandbox):
     p = project(sandbox)
     (p / ".resticignore").write_text("*.log\nnode_modules/*\n")

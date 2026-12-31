@@ -67,10 +67,17 @@ if command == "backup":
 elif command == "tag":
     for s in snapshots:
         if s["id"] == words[-1]:  # as restic does: written anew, under another id
-            tag = args[args.index("--add") + 1]
-            s["id"] = hashlib.sha256((s["id"] + tag).encode()).hexdigest()
-            s["tags"] = [*s.get("tags", []), tag]
+            add = "--add" in args
+            tag = args[args.index("--add" if add else "--remove") + 1]
+            s["tags"] = [t for t in s.get("tags", []) if t != tag] + [tag] * add
+            s.setdefault("original", s["id"])
+            s["id"] = hashlib.sha256((s["original"] + json.dumps(s["tags"]) + str(len(s["tags"]))).encode()).hexdigest()
             (repo / words[-1]).rename(repo / s["id"])
+            print("modified 1 snapshots")
+            break
+    else:
+        print(f"Fatal: failed to load snapshot {words[-1][:8]}", file=sys.stderr)
+        sys.exit(1)
 elif command == "snapshots":
     print(json.dumps(snapshots))
 elif command == "restore":

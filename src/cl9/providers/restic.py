@@ -161,6 +161,16 @@ class Restic(Snapshot):
             return tagged
         raise PartError(f"the snapshot {id[:8]} could not be marked as exported")
 
+    def untag_exported(self, id: str) -> SnapshotRow:
+        time = next((s.time for s in self.list() if s.id == id), "")
+        r = self._capture([env.restic(), "tag", "--remove", EXPORTED, id])
+        self._ok(r)
+        there = [s for s in self.list() if s.time == time]
+        # restic may exit 0 with the old snapshot still there, or with nothing to do because another run was faster
+        if "no snapshots were modified" in r.stdout or not there or any(s.exported for s in there):
+            raise PartError(f"the mark `{EXPORTED}` of the snapshot {id[:8]} could not be removed")
+        return there[-1]
+
     def restore(self, id: str, target: Path) -> None:
         self._ready()
         self._shown(["sh", "-c", RESTORE, "sh", str(target), env.restic(), "restore", id], "restore")

@@ -49,6 +49,9 @@ class NoSnapshot(Snapshot):
     def tag_exported(self, id: str) -> SnapshotRow:
         raise PartError(NO_SNAPSHOT)
 
+    def untag_exported(self, id: str) -> SnapshotRow:
+        raise PartError(NO_SNAPSHOT)
+
     def restore(self, id: str, target: Path) -> None:
         raise PartError(NO_SNAPSHOT)
 

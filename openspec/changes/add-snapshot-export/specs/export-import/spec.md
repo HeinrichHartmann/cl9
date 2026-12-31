@@ -29,6 +29,18 @@ SHALL refuse when the newest snapshot is not tagged `exported` (the project may 
 when the registry has the uuid active elsewhere, when the folder would lie inside or around a cl9 project or is not empty (naming
 `cl9 import DIR` when it holds this project), and when the target's harness is older than the one that wrote the conversation.
 
+An import SHALL claim the export: after these checks and before it places or registers the project, it removes the `exported` tag from the
+snapshot, which therefore needs write access to the store. When the tag cannot be removed it SHALL fail and place nothing, also with
+`--force`. An import that places nothing after the claim (the root commands declined) SHALL tag the snapshot again.
+
+#### Scenario: A second import
+- **WHEN** an export was imported and `cl9 import STORE/UUID` runs elsewhere
+- **THEN** nothing is imported without `--force`
+
+#### Scenario: A store one may only read
+- **WHEN** the tag cannot be removed
+- **THEN** the import fails and nothing is placed
+
 #### Scenario: Back with its conversation
 - **WHEN** penny is exported on one node, imported on another and started there
 - **THEN** the agent resumes the same conversation
@@ -39,9 +51,14 @@ when the registry has the uuid active elsewhere, when the folder would lie insid
 
 ### Requirement: A folder is registered where it is
 `cl9 import DIR` on a folder with `cl9.toml` SHALL register it after the nesting check, and refuse when the project is at another place as
-well. A folder marked as exported SHALL be opened only after a yes or `--yes`, and only while the store named in the mark has no snapshot
-newer than the exported one; when there is one, or the store cannot be read or does not have the exported one, it SHALL refuse unless
-`--force`. `--yes` SHALL NOT skip this check.
+well. A folder marked as exported SHALL be opened only after a yes or `--yes`, and only while the store named in the mark has the exported
+snapshot, still tagged `exported`, and none newer; else, or when the store cannot be read, it SHALL refuse unless `--force`. `--yes`
+SHALL NOT skip this check. Opening it SHALL claim the export as an import does, before the project is registered; when the tag is there and
+cannot be removed, it SHALL fail, also with `--force`, and the folder stays marked.
+
+#### Scenario: Opened again, then imported
+- **WHEN** an exported folder was opened again and `cl9 import STORE/UUID` runs elsewhere
+- **THEN** nothing is imported without `--force`
 
 #### Scenario: A plain clone
 - **WHEN** `cl9 import .` runs in a clone of a project the registry does not know as active elsewhere

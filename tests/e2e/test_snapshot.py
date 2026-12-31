@@ -426,6 +426,20 @@ def test_export_and_import_with_the_exported_tag(sandbox, tmux):
     assert f"--resume {SESSION}" in running(sandbox, there)
     sandbox.cl9("agent", "stop", cwd=there)
     sandbox.cl9("export", "--to", store, "--delete", "--yes", cwd=there)
-    assert not there.exists() and tags(sandbox, p, store) == [["exported"], ["exported"]]
+    assert not there.exists() and tags(sandbox, p, store) == [[], ["exported"]]  # the import took the first
     r = sandbox.cl9("import", ".", "--yes", cwd=p, check=False)  # the first folder is behind now
     assert r.returncode == 1 and "newer snapshot" in r.stderr, r.stderr
+
+
+def test_an_export_is_claimed_once(sandbox, tmux):
+    p = project(sandbox)
+    store = operators(sandbox)
+    address = f"{store}/{uuid_of(p)}"
+    sandbox.cl9("export", "--to", store, "--yes", cwd=p)
+    sandbox.cl9("import", address, "--to", sandbox.root / "there")
+    assert tags(sandbox, p, store) == [[]]
+    sandbox.cl9("registry", "forget", uuid_of(p))  # as on another machine
+    r = sandbox.cl9("import", address, "--to", sandbox.root / "twice", check=False)
+    assert r.returncode == 1 and "imported already" in r.stderr and not (sandbox.root / "twice").exists(), r.stderr
+    r = sandbox.cl9("import", ".", "--yes", cwd=p, check=False)
+    assert r.returncode == 1 and "imported already" in r.stderr, r.stderr

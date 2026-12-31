@@ -75,6 +75,8 @@ cl9 import   STORE/UUID [ssh://NODE] [--to DIR]  # unpack, place by the target n
   closes the sessions first, so its state is clean.
 - **Import** places the project by the target node's policy: `--to DIR` or `ROOT/NAME`, or a user of its own with its home (0021 §2, 0022; root commands
   shown and asked once). If an index knows the uuid elsewhere as not exported, it refuses (principle 7).
+- **An import claims the export**: it removes the `exported` tag from the snapshot before it places or registers the project, so there is
+  no second import of one export; importing therefore needs write access to the store.
 - **From a plain git clone**: `cl9 import` of a folder registers it in place, as `init` cannot (it refuses a cl9 project).
 
 ### 4. The conversation

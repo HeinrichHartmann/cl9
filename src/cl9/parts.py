@@ -249,6 +249,11 @@ class Snapshot(Part):
         """Mark the snapshot with this whole id as the one an export took. Returns it as it is listed now: the id may be another."""
 
     @abstractmethod
+    def untag_exported(self, id: str) -> SnapshotRow:
+        """Take that mark off: an import claims the export, and only one can. Returns the snapshot as it is listed now: the id may be
+        another. PartError when the mark is not removed by this call."""
+
+    @abstractmethod
     def restore(self, id: str, target: Path) -> None:
         """Unpack one, or `latest`, into a new or empty folder; its `.cl9/snapshot/` becomes `.cl9/restored/`, and its
         secrets are for their owner only."""

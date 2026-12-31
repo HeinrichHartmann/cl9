@@ -358,12 +358,13 @@ cl9-store import s3:https://s3.example.com/my-backups/UUID              # here, 
   notes the project as not there in the registry and marks the folder (`.cl9/exported.json`): cl9 starts nothing in it, and `cl9 doctor`
   says where it went. The snapshot is tagged `exported`. `--delete` removes the folder, once the snapshot is listed; what `.resticignore`
   excludes and `.cl9/local` are lost with it, and are printed. `cl9 import DIR` opens an exported folder again, after a yes; it refuses when
-  the store has a newer snapshot (the project was imported and worked on elsewhere) or cannot be read (`--force`).
-- **Import** unpacks the latest snapshot and places the project by that machine's `~/.cl9/node.toml`: `--to DIR`, else `projects.root`/NAME;
+  the export was imported already, the store has a newer snapshot, or the store cannot be read (`--force`).
+- **Import** claims the export: it removes the snapshot's `exported` tag, so one export is imported once, and it needs write access to the
+  store. It unpacks the latest snapshot and places the project by that machine's `~/.cl9/node.toml`: `--to DIR`, else `projects.root`/NAME;
   where projects have a user of their own, it makes the user as `cl9 migrate isolation unix-user` does (the commands as root are shown and
   asked). It puts the conversation where Claude Code looks for the new folder and registers the project; it starts nothing, `cl9 agent start`
-  does that and resumes the conversation. It refuses when the newest snapshot is not one of `export` (the project may still be active
-  elsewhere; `--force`), and while the uuid is active elsewhere (`cl9 registry refresh` notes what is gone), inside or around a cl9 project, and with a
+  does that and resumes the conversation. It refuses when the newest snapshot is not an export that waits for its import (the project
+  may still be active elsewhere; `--force`), and while the uuid is active elsewhere (`cl9 registry refresh` notes what is gone), inside or around a cl9 project, and with a
   harness older than the one that wrote the conversation.
 - Over `ssh://`, the other machine's own environment has to have the credentials: yours are not sent.
 - A clone or a copy of a project is registered with `cl9 import DIR`.

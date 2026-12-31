@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 RECORD = Path(".cl9/migration.json")
 HANDOVER = Path(".cl9/handover.md")
-EXPORTED = Path(".cl9/exported.json")  # the mark `cl9 export` leaves: {to: STORE/UUID, snapshot, time}
+EXPORTED = Path(".cl9/exported.json")  # the mark `cl9 export` leaves: {to: STORE/UUID, snapshot, taken, time}
 
 
 def exported(root: Path) -> str:
@@ -37,12 +37,12 @@ def exported(root: Path) -> str:
     return f"this project was exported {''.join(c for c in where if c.isprintable())}: `cl9 import {shlex.quote(str(root))}` opens it here again"
 
 
-def mark_exported(root: Path, to: str, snapshot: str) -> None:
+def mark_exported(root: Path, to: str, snapshot: str, taken: str) -> None:
     path = root / EXPORTED
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     tmp.unlink(missing_ok=True)
     with open(tmp, "x") as f:  # new: never through a link
-        f.write(json.dumps({"to": to, "snapshot": snapshot, "time": now()}) + "\n")
+        f.write(json.dumps({"to": to, "snapshot": snapshot, "taken": taken, "time": now()}) + "\n")
     os.replace(tmp, path)
 
 

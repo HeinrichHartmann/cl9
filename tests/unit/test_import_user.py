@@ -83,6 +83,8 @@ def test_the_commands_as_root_are_shown_and_declined(node, tmp_path, monkeypatch
     r = CliRunner().invoke(main, ["import", address, "--yes"])  # --yes is no answer to this
     assert r.exit_code == 1 and "useradd" in r.output and "confirm on a terminal" in r.output and "nothing imported" in r.output, r.output
     assert not node and not list((tmp_path / "root").iterdir()) and not index.load().projects
+    kept = next((tmp_path / "restic").glob("*/snapshots.json"))
+    assert json.loads(kept.read_text())[0]["tags"] == ["exported"]  # nothing was imported: the export waits still
 
 
 def test_the_user_is_made_and_the_conversation_is_in_its_home(node, tmp_path, monkeypatch):
