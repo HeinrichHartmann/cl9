@@ -548,5 +548,5 @@ def test_never_with_less_isolation(here, server, monkeypatch):
     f = old / ".cl9/project.toml"
     f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "nono"'))
     r = cl9("migrate", "location", "ssh://server/~/Projects/math", cwd=old)
-    assert r.exit_code == 1 and "nothing is switched" in r.output and "nono" in r.output, r.output
+    assert r.exit_code == 1 and "nothing is switched" in r.output and "no rules for nono were agreed" in r.output, r.output
     assert registry(here.cl9_home)[0] == [str(old)] and not (server.home / "Projects/math").exists()
