@@ -179,4 +179,5 @@ The registry also keeps, per node, the fact **retired** with its time: the owner
   between them (`restic copy`); `[snapshot]` would become a list of stores. Not built; nothing should rule it out.
 - **Large data** (an image archive) belongs in a bucket, not in git or every snapshot (ADR 0030 §5).
 - What `cl9 list` shows of a node: its default isolation, its exported projects.
-- How long snapshots are kept, and who drops old ones.
+- How long snapshots are kept, and who drops old ones. For now none of it: a snapshot is taken by hand (`cl9 snapshot create`),
+  old ones are dropped by hand (`cl9 snapshot drop`). No schedule, no retention, no timer in cl9 (owner, 2026-12-31).
