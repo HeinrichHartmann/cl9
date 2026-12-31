@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from pathlib import Path
 
 from ..manifest import MANIFEST
@@ -19,6 +20,8 @@ class Fs(Storage):
         return self._private()
 
     def fix(self) -> None: ...
+
+    def check(self) -> None: ...
 
     def help(self) -> str:
         return ""
@@ -62,10 +65,10 @@ class Git(Fs):
     _local_ok = True  # a repository without a remote is as it should be
 
     def diff(self) -> list[Difference]:
-        root = self.project.path
+        root, shared = self.project.path, self._shared()
         if not own_repo(root):
-            return [Difference("warn", "not a git repository: no durable history, no remote sessions")]
-        out = self._private()
+            return [Difference("error", shared) if shared else Difference("warn", "not a git repository: no durable history, no remote sessions")]
+        out = self._private() + ([Difference("error", shared)] if shared else [])
         upstream = git(root, "rev-parse", "--abbrev-ref", "@{u}")
         counts = git(root, "rev-list", "--left-right", "--count", "HEAD...@{u}") if upstream else ""
         ahead, behind = (int(x) for x in counts.split()) if counts else (0, 0)
@@ -82,6 +85,22 @@ class Git(Fs):
         if dirty := self.changes():
             out.append(Difference("info", f"{len(dirty)} uncommitted changes"))
         return out
+
+    def _shared(self) -> str:
+        """Why the folder cannot be a repository of its own: the one around it tracks files in it. A submodule, listed as
+        the folder itself, is not that."""
+        root = self.project.path.resolve()
+        listed = around(root.parent, "ls-files", "-z", "--", f":(literal){root.name}") or ""
+        if not any(f not in ("", root.name) for f in listed.split("\0")):
+            return ""
+        top = around(root.parent, "rev-parse", "--show-toplevel") or str(root.parent)
+        folder = shlex.quote(root.relative_to(Path(top).resolve()).as_posix())
+        return (f"the repository {top} tracks files in this folder, which has to be a repository of its own: use `--storage none` "
+                f'(`cl9 init`) or [storage] provider = "none", or run `git rm -r --cached {folder}` in {top} and commit there')
+
+    def check(self) -> None:
+        if shared := self._shared():
+            raise PartError(shared)
 
     def needs(self) -> list[str]:
         return ["git"]
@@ -107,6 +126,7 @@ class Git(Fs):
 
     def fix(self) -> None:
         root = self.project.path
+        self.check()
         if own_repo(root):
             return
         print("  run git init")

@@ -25,6 +25,7 @@ from .parts import (
     Environment,
     Isolation,
     Part,
+    PartError,
     Presentations,
     Screen,
     Secrets,
@@ -151,11 +152,18 @@ class Project:
         """What differs from the spec: `project` (what makes the folder one) and every part, or only those named."""
         return [d for n in names or ("project", *self.parts) for d in (self.parts[n].diff() if n in self.parts else self._diff())]
 
+    def check(self) -> None:
+        """PartError when the folder cannot be set up as this project."""
+        if why := projects.nested(self.path):
+            raise PartError(why)
+        self.storage.check()
+
     def fix(self) -> None:
         """Create the target state; stops at the first failure.
 
         The files at the root come after the parts: `bd init` must find them as the owner left them, and the context
         names what a part has just created. The storage has a second turn at the end, for what others committed."""
+        self.check()  # before anything is written
         if self.spec.standard < STANDARD:
             print(f"  migrate: {'; '.join(migrations.pending(self.spec.standard))}")
             self._backup()
@@ -176,6 +184,8 @@ class Project:
     def _diff(self) -> list[Difference]:
         m = self.spec
         out = [Difference("error", f"{p}: edit {MANIFEST}") for p in m.problems()]
+        if why := projects.nested(self.path):
+            out.append(Difference("error", why))
         if not (self.path / MANIFEST).exists():
             out.append(Difference("error", f"{MANIFEST} missing"))
         if m.standard < STANDARD:

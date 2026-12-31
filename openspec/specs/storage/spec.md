@@ -11,7 +11,9 @@ manifest, and what cl9 does on GitHub on the project's behalf.
 `cl9 init` SHALL accept `--storage` (`git`, `github` or `none`, default `git`) and record it as
 `[storage] provider`. For `git` and `github` the folder SHALL be a repository of its own: cl9 SHALL create one
 when the folder has no `.git`, also inside another repository. A project never writes into a repository around it,
-and one that is a subfolder sharing that repository is not supported. `none` is a plain folder: cl9 SHALL create no repository, report nothing about a missing one, and not
+and one that is a subfolder sharing that repository is not supported. When the repository around tracks files in the folder,
+`cl9 init` and `cl9 doctor --fix` SHALL refuse before writing anything, naming that repository and the ways out, and
+`cl9 doctor` SHALL report it as an error. `none` is a plain folder: cl9 SHALL create no repository, report nothing about a missing one, and not
 start `git` unless a repository is around the folder.
 
 #### Scenario: Default
@@ -21,6 +23,10 @@ start `git` unless a repository is around the folder.
 #### Scenario: Inside another repository
 - **WHEN** `cl9 init` runs in a folder of another project or repository
 - **THEN** the folder is its own repository and nothing is committed to the one around it
+
+#### Scenario: Files tracked by the surrounding repository
+- **WHEN** `cl9 init` runs in a folder whose files the surrounding repository tracks
+- **THEN** it fails, naming that repository, and writes nothing; with `--storage none` it succeeds
 
 #### Scenario: None
 - **WHEN** `cl9 init --storage none --tasks none` runs

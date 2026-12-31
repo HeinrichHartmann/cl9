@@ -93,6 +93,15 @@ point to `cl9 doctor --fix`.
 - **WHEN** `cl9 init` runs on a folder that has `.cl9/project.toml`
 - **THEN** it exits with an error naming `cl9 doctor --fix` and no file changes
 
+### Requirement: Nested projects are not supported
+`cl9 init` SHALL refuse, without writing anything, when a folder above the one given is a cl9 project (it has
+`.cl9/project.toml` or `cl9.toml`). `cl9 doctor` SHALL report such a project as an error, and `cl9 doctor --fix`
+SHALL change nothing of it.
+
+#### Scenario: Init inside a project
+- **WHEN** `cl9 init` runs in a folder of a cl9 project
+- **THEN** it fails with "nested cl9 projects are not supported", naming that project, and no file changes
+
 ### Requirement: Doctor resolves registration by identity
 `cl9 doctor` SHALL compare the manifest's `uuid` with the index and report: not registered (unknown
 or missing uuid), moved (known uuid, registered path gone), or copied (known uuid, registered path

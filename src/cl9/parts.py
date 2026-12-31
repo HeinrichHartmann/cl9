@@ -113,6 +113,10 @@ class Storage(Part):
         """New and changed files that are not saved in the history, below these paths or all; `prepared`: only those set
         aside for the next save. None: there is no history, so there is no answer, which is not the same as clean."""
 
+    @abstractmethod
+    def check(self) -> None:
+        """PartError when this storage cannot be set up here. Asked before anything of the project is written."""
+
 
 # The rules the owner last agreed to, for an isolation that has some. While the file is there, leaving isolation is a change too.
 AGREED = Path(".cl9/isolation.agreed.json")

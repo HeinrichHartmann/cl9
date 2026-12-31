@@ -73,6 +73,7 @@ def run(project: Project, verbose: bool, strict: bool, fix: bool, as_json: bool,
         with contextlib.redirect_stdout(sys.stderr) if as_json else contextlib.nullcontext():
             if yes:
                 try:
+                    project.check()  # before what `agreed` applies
                     if not agreed(project):
                         return 1
                 except (OSError, RuntimeError) as e:

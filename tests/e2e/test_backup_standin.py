@@ -271,8 +271,7 @@ def test_links_at_the_lock_and_the_record(sandbox):
 def test_projects_inside_keep_their_secrets(sandbox):
     p = project(sandbox)
     for inner in ("sub[1]/inner", "plain"):
-        (p / inner).mkdir(parents=True)
-        sandbox.cl9("init", p / inner, "-t", "development", "--tasks", "none")
+        sandbox.inner(p / inner, "-t", "development", "--tasks", "none")
     f = p / "plain/.cl9/project.toml"
     f.write_text(f.read_text().replace('[secrets]\nprovider = "envdir"', '[secrets]\nprovider = "none"'))
     first(sandbox, p)

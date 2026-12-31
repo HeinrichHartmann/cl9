@@ -3,6 +3,7 @@ index; no folder is scanned."""
 
 from __future__ import annotations
 
+import os
 import re
 import uuid
 from dataclasses import replace
@@ -78,6 +79,14 @@ def shorten(uuid: str, handles: list[tuple[str, str]]) -> str:
     while n < len(uuid) and any(u.startswith(uuid[:n].casefold()) or name == uuid[:n].casefold() for u, name in others):
         n += 1
     return uuid[:n]
+
+
+def nested(path: Path) -> str:
+    """Why this folder can be no project: one around it is one. Empty when none is. `os.path`: a parent may be closed to us."""
+    for parent in path.resolve().parents:
+        if any(os.path.exists(parent / name) for name in (MANIFEST, "cl9.toml")):
+            return f"nested cl9 projects are not supported: {parent} is a cl9 project"
+    return ""
 
 
 def identity_state(project: Project, idx: index.Index) -> tuple[str, index.Entry | None]:

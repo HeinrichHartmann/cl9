@@ -62,8 +62,9 @@ def test_the_issues_of_an_enclosing_repository_are_not_its_own(sandbox):
     outer = init(sandbox, "outer")
     gh(sandbox, "outer", issues=[issue(1)])
     p = outer / "inner"
-    p.mkdir()
-    sandbox.cl9("init", p, "-t", "project", "--storage", "none", "--tasks", "github", check=False)
+    made = sandbox.projects / "apart"
+    sandbox.cl9("init", made, "-t", "project", "--storage", "none", "--tasks", "github", check=False)
+    made.rename(p)  # `init` makes no project inside another
     assert "part of the repository" in sandbox.cl9("doctor", p, check=False).stdout
     r = sandbox.cl9("task", "list", cwd=p, check=False)
     assert r.returncode == 1 and "part of the repository" in r.stderr and "issue 1" not in r.stdout

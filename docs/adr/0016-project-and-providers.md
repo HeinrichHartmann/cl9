@@ -48,7 +48,7 @@ class Part(ABC):
 ### 3. What a part has besides
 | Part | Besides `diff`, `fix`, `help` | Providers |
 |---|---|---|
-| `Storage` | `changes(*paths)`: what is not saved yet; None: no history, so no answer | `Fs`, `Git`, `GitHub` |
+| `Storage` | `changes(*paths)`: what is not saved yet; None: no history, so no answer. `check()`: fails when it cannot be set up here, before anything is written | `Fs`, `Git`, `GitHub` |
 | `Isolation` | `argv(command)`, `inside()`, `pending()`, `apply()`, `trusts_env()` (ADR 0021), `moves()`, `leave(to)`, `bound()` (ADR 0027) | `Nono`, `UnixUser`, `NoIsolation` |
 | `Secrets` | `names()`, `argv(command)`, `get(name)`, `set(name, value)` (ADR 0029) | `Envdir`, `NoSecrets` |
 | `Environment` | `has(program)`, `ready()`, `vars()`, `argv(command)`, `supply(command)`, `run(command)` | `Direnv`; with standard 4 also `Mise`, `NoEnvironment` (§6) |

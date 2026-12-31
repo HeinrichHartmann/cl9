@@ -317,8 +317,7 @@ def test_on_another_machine_and_under_broadcast(sandbox):
 def test_links_modes_and_projects_inside(sandbox):
     p = sandbox.project("p")
     with_backup(sandbox, p)
-    (p / "sub/inner").mkdir(parents=True)
-    sandbox.cl9("init", p / "sub/inner", "-t", "development", "--tasks", "none")
+    sandbox.inner(p / "sub/inner", "-t", "development", "--tasks", "none")
     (p / "sub/inner/secrets/KEY").write_text("of-the-inner-project")
     (p / "sub/inner/.cl9/local/state").write_text("local")
     (p / "data/secrets").mkdir(parents=True)

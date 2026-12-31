@@ -62,13 +62,30 @@ def plain_repository(sandbox):
 def test_inside_another_project(sandbox, bd):
     parent = sandbox.project("parent", tasks_provider="beads")
     own_tasks(sandbox, bd, parent, "parent")
-    child = child_of(parent)
-    before = seen(sandbox, parent)
-    init(sandbox, child)
-    assert seen(sandbox, parent) == before
-    assert titles(bd, child) == []
-    own_tasks(sandbox, bd, child, "child")
+    child = child_of(parent / "sub")  # a folder further down is inside it too
+    before = seen(sandbox, parent), everything(parent)
+    for extra in ((), ("--storage", "none"), ("--dry-run",)):
+        r = sandbox.cl9("init", child, "-t", "development", *extra, check=False)
+        assert r.returncode == 1 and f"nested cl9 projects are not supported: {parent.resolve()} is a cl9 project" in r.stderr
+    assert sandbox.cl9("init", parent / "new", "-t", "development", check=False).returncode == 1
+    assert (seen(sandbox, parent), everything(parent)) == before
     assert titles(bd, parent) == ["parent task"]
+
+
+@pytest.mark.parametrize("marker", [".cl9/project.toml", "cl9.toml"])
+def test_a_project_found_inside_another_is_left_alone(sandbox, marker):
+    """The one around it became a project afterwards."""
+    outer = sandbox.projects / "outer"
+    inner = outer / "inner"
+    inner.mkdir(parents=True)
+    sandbox.cl9("init", inner, "-t", "development", "--tasks", "none")
+    (outer / marker).parent.mkdir(exist_ok=True)
+    (outer / marker).write_text("")
+    before = everything(outer), sandbox.cl9("registry", "list", "--json").stdout
+    for args in (("doctor",), ("doctor", "--fix"), ("doctor", "--fix", "--yes")):
+        r = sandbox.cl9(*args, cwd=inner, check=False)
+        assert r.returncode == 1 and "nested cl9 projects are not supported" in r.stdout
+    assert (everything(outer), sandbox.cl9("registry", "list", "--json").stdout) == before
 
 
 def test_inside_a_plain_git_repository(sandbox, bd):
@@ -93,6 +110,57 @@ def test_a_plain_folder_inside_a_repository(sandbox, bd):
     assert not (child / ".git").exists() and (child / ".beads").is_dir()
     own_tasks(sandbox, bd, child, "child")
     assert seen(sandbox, repo) == before
+
+
+def everything(folder):
+    return {p.relative_to(folder).as_posix(): p.read_bytes() if p.is_file() else None for p in folder.rglob("*") if ".git" not in p.parts}
+
+
+def tracking_child(sandbox):
+    repo = plain_repository(sandbox)
+    child = child_of(repo)
+    sandbox.git(repo, "add", "child")
+    sandbox.git(repo, "commit", "-q", "-m", "track child")
+    return repo, child
+
+
+@pytest.mark.parametrize("storage", ["git", "github"])
+def test_files_tracked_around_are_refused(sandbox, storage):
+    repo, child = tracking_child(sandbox)
+    before = seen(sandbox, repo), everything(repo)
+    r = sandbox.cl9("init", child, "-t", "development", "--storage", storage, "--tasks", "beads", check=False)
+    assert r.returncode == 1 and str(repo.resolve()) in r.stdout and "git rm -r --cached child" in r.stdout and "--storage none" in r.stdout
+    assert (seen(sandbox, repo), everything(repo)) == before
+    assert not (child / ".git").exists() and not sandbox.github.exists()
+
+
+def test_tracked_files_gone_from_disk_leave_no_folder(sandbox):
+    _, child = tracking_child(sandbox)
+    (child / "notes.txt").unlink()
+    child.rmdir()
+    assert sandbox.cl9("init", child, "-t", "development", check=False).returncode == 1
+    assert not child.exists()
+
+
+def test_tracked_around_with_storage_none_and_in_doctor(sandbox):
+    repo, child = tracking_child(sandbox)
+    before = seen(sandbox, repo)
+    sandbox.cl9("init", child, "-t", "development", "--tasks", "none", "--storage", "none")
+    assert not (child / ".git").exists() and seen(sandbox, repo)[0] == before[0]
+    manifest = child / ".cl9/project.toml"
+    text = manifest.read_text()
+    head, storage = text.split("[storage]")
+    manifest.write_text(head + "[storage]" + storage.replace('"none"', '"git"', 1))
+    before = seen(sandbox, repo), everything(repo)
+    r = sandbox.cl9("doctor", cwd=child, check=False)
+    assert r.returncode == 1 and "git rm -r --cached child" in r.stdout and "not a git repository" not in r.stdout
+    r = sandbox.cl9("doctor", "--fix", cwd=child, check=False)
+    assert r.returncode == 1 and "git rm -r --cached child" in r.stdout
+    assert (seen(sandbox, repo), everything(repo)) == before
+    sandbox.git(repo, "rm", "-r", "-q", "--cached", "child")
+    sandbox.git(repo, "commit", "-q", "-m", "child is its own")
+    sandbox.cl9("doctor", "--fix", cwd=child, check=False)
+    assert (child / ".git").is_dir()
 
 
 def test_dot_takes_the_folders_name(sandbox, bd):

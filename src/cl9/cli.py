@@ -644,6 +644,8 @@ def init(where: str, name: str | None, ptype: str, parent: str, agent: str, agen
         raise index.IndexOld
     if (root / MANIFEST).exists():
         raise click.ClickException(f"{root} is already a cl9 project; use `cl9 doctor --fix`")
+    if why := projects.nested(root):
+        raise click.ClickException(why)
     spec = Manifest(
         name=name or root.name, type=ptype, parent=parent, uuid=str(uuid.uuid4()),
         agent=AgentSpec(agent, shlex.split(agent_args)),
@@ -657,6 +659,8 @@ def init(where: str, name: str | None, ptype: str, parent: str, agent: str, agen
             return
         root.mkdir()
     if not dry_run and not doctor.fixed(project):
+        if missing and not any(root.iterdir()):
+            root.rmdir()  # made just now, and refused before anything was put in it
         sys.exit(1)
     doctor.show(doctor.look(project))
     if not dry_run:
