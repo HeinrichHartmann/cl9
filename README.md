@@ -22,7 +22,7 @@ v1 (the session manager) lives on the `v1` branch.
 A folder is a cl9 project if it has `cl9.toml`. Projects are not nested: `cl9 init` refuses inside a project and around one. A git worktree has the committed `cl9.toml` but is no project of its own: commands in it act on the project around it.
 
 **To standard 6**, `cl9 doctor --fix` in each project moves `.cl9/project.toml` to `cl9.toml`, renames `[backup]` to `[snapshot]` and the
-secrets `BACKUP_…` to `SNAPSHOT_…`, and moves `tasks.project` and `parent_uuid` to `.cl9/state.json`. Commit `cl9.toml` afterwards.
+secrets `BACKUP_…` to `SNAPSHOT_…`, moves what `[backup] exclude` named to `.resticignore`, and moves `tasks.project` and `parent_uuid` to `.cl9/state.json`. Commit `cl9.toml` afterwards.
 
 ## Commands
 
@@ -198,7 +198,6 @@ A snapshot is a copy of the whole project, taken with [restic](https://restic.ne
 [snapshot]
 provider = "restic"                                   # none | restic (default none)
 location = "s3:https://s3.example.com/my-backups"     # full restic URL: s3:, rest:, sftp: or an absolute path
-exclude  = ["trash"]                                  # optional, relative to the project's folder; see also .resticignore
 ```
 
 The password is **the owner's**: cl9 never makes one. It and the keys are [secrets](#secrets) of the project; `SNAPSHOT_X` reaches restic as `X`.
@@ -212,7 +211,7 @@ cl9 -p planets snapshot create                              # the first time: sh
 
 | Command | Does |
 |---|---|
-| `cl9 snapshot create [--fix] [--force]` | take one now, into `<location>/<uuid>`; the first run makes the repository, after a yes on a terminal |
+| `cl9 snapshot create [--force]` | take one now, into `<location>/<uuid>`; the first run makes the repository, after a yes on a terminal |
 | `cl9 snapshot list` | the snapshots: ID, time, size |
 | `cl9 snapshot restore [ID] --to DIR` | unpack the latest, or ID, into a new or empty folder; registers nothing |
 | `cl9 snapshot restore [ID] --from LOCATION/UUID --to DIR` | the same without the project: asks for password and keys, or takes the `SNAPSHOT_…` variables |
@@ -223,12 +222,13 @@ cl9 -p planets snapshot create                              # the first time: sh
 - **In it**: the folder with uncommitted work, `.git`, `.cl9` with local tickets, the secrets (encrypted by restic, like all of it), the agent's
   conversation and notes, and the harness's name and version. Claude Code: the recorded conversation, `memory/` and the file checkpoints.
   OpenCode's conversation cannot be taken; `create` says so.
-- **Left out**: `.cl9/local`, what [`.resticignore`](https://restic.readthedocs.io/en/stable/040_backup.html#excluding-files) at the root
-  excludes (commit it; restic's exclude-file syntax), `exclude`, and folders that a tool has marked with a `CACHEDIR.TAG`.
-- **Cache folders** (`.venv`, `node_modules`, `__pycache__`, `.terraform`, `.cache`, `build`, `dist`) each have to be decided about: excluded
-  in `.resticignore`, or named in a comment there to keep them (`# dist: release builds, kept on purpose`). `cl9 doctor` names the others and
-  `--fix` excludes them; `create` stops on them (`--fix` excludes them and goes on, `--force` takes them along). A line such as `dist` excludes
-  folders of that name anywhere. git's own folder stays whole.
+- **Left out**: `.cl9/local`, folders that a tool has marked with a `CACHEDIR.TAG`, and what `.resticignore` at the root says. That file is
+  the one list (commit it), in [restic's exclude-file syntax](https://restic.readthedocs.io/en/stable/040_backup.html#excluding-files). A name
+  (`dist`) counts at any depth, for files too; a path (`web/dist`) wherever a path ends so; `!web/dist` takes it back; the last line that
+  matches counts. A leading `/` is a path on the disk, so write none. git's own folder stays whole.
+- **Cache folders** (`.venv`, `node_modules`, `__pycache__`, `.terraform`, `.cache`, `build`, `dist`) each have to be decided about there:
+  excluded, or kept with a `!` line. `cl9 doctor` names the others and `--fix` excludes them by name (`node_modules`, before the `!` lines);
+  `create` stops on them, `--force` takes them along.
 - `create` ends with the files that were new or changed, the bytes added, the total size and the cache folders left out.
 - When some files could not be read, the run fails and its snapshot is marked `incomplete`; `list` shows that and `restore` says it.
 - restic runs as the user the project runs as; for a project with a user of its own, DIR has to be writable by that user. A new DIR is for that

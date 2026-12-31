@@ -506,11 +506,10 @@ SNAPSHOT = group(BOTH, "snapshot", "Snapshots of the whole project with restic, 
 
 
 @command(SNAPSHOT, "create", changes=True)
-@click.option("--fix", is_flag=True, help="First exclude in .resticignore the cache folders it says nothing about")
-@click.option("--force", is_flag=True, help="Take the snapshot although there are such folders")
-def snapshot_create(project: Project, fix: bool, force: bool) -> None:
+@click.option("--force", is_flag=True, help="Take the snapshot although .resticignore says nothing about some cache folders")
+def snapshot_create(project: Project, force: bool) -> None:
     """Take a snapshot of the whole project now. The first one shows the size and asks."""
-    snapshot.create(project, fix, force)
+    snapshot.create(project, force)
 
 
 command(SNAPSHOT, "list", changes=False)(snapshot.snapshots)

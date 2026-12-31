@@ -44,7 +44,7 @@ def fail(sandbox, command, code):
 
 
 def test_what_restic_is_given(sandbox):
-    p = project(sandbox, more='exclude = ["trash/"]\n')
+    p = project(sandbox)
     inherited = {"RESTIC_PASSWORD_COMMAND": "echo nothing", "AWS_SESSION_TOKEN": "of-somebody-else", "RESTIC_REPOSITORY": "/elsewhere"}
     sandbox.env.update(inherited)
     out = first(sandbox, p)
@@ -61,7 +61,7 @@ def test_what_restic_is_given(sandbox):
     assert done[4]["env"]["RESTIC_REPOSITORY"] == f"{LOCATION}/{uuid_of(p)}"
     args = done[4]["args"]
     excluded = [args[i + 1] for i, a in enumerate(args) if a == "--exclude"]
-    assert {f"{p}/{n}" for n in (".cl9/local", "trash")} <= set(excluded) and f"{p}/secrets" not in excluded
+    assert {f"{p}/{n}" for n in (".cl9/local", ".cl9/master.pid")} <= set(excluded) and f"{p}/secrets" not in excluded
     assert not [x for x in excluded if x.endswith(("node_modules", ".venv", "dist"))]  # caches say so themselves
     assert "--exclude-caches" in args and args[-1] == "."
     record = (p / ".cl9/local/snapshot.json").read_text()
@@ -370,19 +370,17 @@ def test_a_secrets_folder_that_is_not_cl9s_keeps_its_modes(sandbox):
 
 
 def cache_folders(p):
-    for name in ("node_modules/m/index.js", "web/node_modules/x", "dist/site.html", ".venv/bin/python", "build/kept.py",
-                 "build/__pycache__/c"):
+    """Also nested, as in a repository of several packages."""
+    for name in ("node_modules/m/index.js", "apps/web/node_modules/x/y", "packages/ui/node_modules/z", "dist/site.html",
+                 "apps/web/dist/a.js", ".venv/bin/python", "build/kept.py", "scripts/build"):
         (p / name).parent.mkdir(parents=True, exist_ok=True)
         (p / name).write_text("x")
-    (p / ".resticignore").write_text("# build/: written by hand, kept\n.venv\n")
+    (p / ".resticignore").write_text("# mine\n.venv\n# written by hand\n!build\n")
 
 
-UNDECIDED = "cache folders that .resticignore says nothing about: build/__pycache__, dist, node_modules, web/node_modules"
-ADDED = ["build/__pycache__", "dist", "node_modules", "web/node_modules"]
-
-
-def lines(p):
-    return (p / ".resticignore").read_text().splitlines()
+UNDECIDED = ("cache folders that .resticignore says nothing about: apps/web/dist, apps/web/node_modules, dist, node_modules, "
+             "packages/ui/node_modules")
+FIXED = "# mine\n.venv\ndist\nnode_modules\n# written by hand\n!build\n"
 
 
 def backups(sandbox):
@@ -394,10 +392,11 @@ def test_doctor_warns_and_fix_appends_whatever_git_says(sandbox):
     cache_folders(p)
     sandbox.git(p, "add", "-f", "dist")
     sandbox.git(p, "commit", "-q", "-m", "a built site")
+    before = (p / ".resticignore").read_text()
     said = sandbox.cl9("doctor", cwd=p, check=False).stdout
-    assert f"{UNDECIDED}:" in said and lines(p) == ["# build/: written by hand, kept", ".venv"], said
+    assert f"{UNDECIDED}:" in said and (p / ".resticignore").read_text() == before, said
     sandbox.cl9("doctor", "--fix", cwd=p, check=False)
-    assert lines(p) == ["# build/: written by hand, kept", ".venv", *ADDED]
+    assert (p / ".resticignore").read_text() == FIXED  # one line for every depth, before what is kept
     assert "says nothing about" not in sandbox.cl9("doctor", cwd=p, check=False).stdout
     assert not list(p.rglob("CACHEDIR.TAG"))
 
@@ -406,7 +405,8 @@ def test_the_file_is_made_when_there_is_none(sandbox):
     p = project(sandbox)
     (p / "dist").mkdir()
     sandbox.cl9("doctor", "--fix", cwd=p, check=False)
-    assert lines(p)[0].startswith("#") and lines(p)[1:] == ["dist"]
+    lines = (p / ".resticignore").read_text().splitlines()
+    assert lines[0].startswith("#") and lines[1:] == ["dist"]
 
 
 def test_an_undecided_cache_folder_stops_before_restic_runs(sandbox):
@@ -415,54 +415,69 @@ def test_an_undecided_cache_folder_stops_before_restic_runs(sandbox):
     cache_folders(p)
     before = len(calls(sandbox))
     r = sandbox.cl9("snapshot", "create", cwd=p, check=False)
-    assert r.returncode == 1 and UNDECIDED in r.stderr and "name them in a comment" in r.stderr and len(calls(sandbox)) == before, r.stderr
+    assert r.returncode == 1 and UNDECIDED in r.stderr and len(calls(sandbox)) == before, r.stderr
+    assert "`cl9 doctor --fix` excludes them; a `!name` line in .resticignore keeps one" in r.stderr
 
 
 def test_force_takes_them_and_leaves_the_file(sandbox):
     p = project(sandbox)
     first(sandbox, p)
     cache_folders(p)
+    before = (p / ".resticignore").read_text()
     r = sandbox.cl9("snapshot", "create", "--force", cwd=p)
     assert f"warning: {UNDECIDED}; they go into the snapshot" in r.stderr and "left out as caches: .venv\n" in r.stdout
-    assert lines(p) == ["# build/: written by hand, kept", ".venv"]
+    assert (p / ".resticignore").read_text() == before
 
 
-def test_fix_appends_and_goes_on_and_the_figures_are_shown(sandbox):
+def test_the_file_is_given_to_restic_and_the_figures_are_shown(sandbox):
     p = project(sandbox)
     first(sandbox, p)
     assert "--exclude-file" not in backups(sandbox)[-1]  # there is no such file yet
     cache_folders(p)
-    r = sandbox.cl9("snapshot", "create", "--fix", cwd=p)
-    assert lines(p)[2:] == ADDED and "warning" not in r.stderr
-    assert "files: 3 new, 1 changed; added 2.0 KiB; total 4.2 KiB" in r.stdout
-    assert "left out as caches: .venv, build/__pycache__, dist, node_modules, web/node_modules" in r.stdout
+    sandbox.cl9("doctor", "--fix", cwd=p, check=False)
+    r = sandbox.cl9("snapshot", "create", cwd=p)
+    assert "warning" not in r.stderr and "files: 3 new, 1 changed; added 2.0 KiB; total 4.2 KiB" in r.stdout
+    assert "left out as caches: .venv, apps/web/dist, apps/web/node_modules, dist, node_modules, packages/ui/node_modules" in r.stdout
     args = backups(sandbox)[-1]
     assert [args[i + 1] for i, a in enumerate(args) if a == "--exclude-file"] == [".resticignore", ".cl9/local/along/git-whole"]
     assert "--exclude-caches" in args
 
 
-@pytest.mark.parametrize(("line", "decides"), [
-    ("# dist: release builds, kept on purpose", True), ("# we keep web/dist.", True), ("#dist/", True), ("dist", True),
-    ("web", True), ("web/dist/**", True), ("**/dist/*", True), ("d?st", True), ("# about distribution", False),
-    ("# dist/old is stale", False), ("docs/dist", False), ("/dist", False), ("dist\n!web/dist", False)])
-def test_what_counts_as_considered(tmp_path, line, decides):
+@pytest.mark.parametrize(("lines", "found"), [
+    ("dist", "excluded"), ("dist/*", "excluded"), ("web", "excluded"), ("web/dist", "excluded"), ("web/dist/**", "excluded"),
+    ("**/dist/*", "excluded"), ("d?st", "excluded"), ("!dist", "kept"), ("!web/dist", "kept"), ("dist\n!web/dist", "kept"),
+    ("dist\n!dist", "kept"), ("!dist\ndist", "excluded"), ("# dist: kept on purpose", None), ("docs/dist", None), ("/dist", None),
+    ("!docs/dist", None)])
+def test_what_counts_as_considered(tmp_path, lines, found):
     (tmp_path / "web/dist").mkdir(parents=True)
-    (tmp_path / ".resticignore").write_text(line + "\n")
-    assert (not resticignore.scan(tmp_path).unconsidered) == decides
+    (tmp_path / ".resticignore").write_text(lines + "\n")
+    assert resticignore.scan(tmp_path) == resticignore.Caches(["web/dist"] if found is None else [], ["web/dist"] if found == "excluded" else [])
 
 
-def test_the_manifests_excludes_count_and_links_are_not_followed(tmp_path):
-    (tmp_path / "dist").mkdir()
+@pytest.mark.parametrize(("lines", "out"), [
+    ("node_modules", ["node_modules", "a/node_modules", "a/b/c/node_modules"]),
+    ("web/node_modules", []),
+    ("b/c", ["a/b/c/node_modules"]),
+    ("/node_modules", []),
+    ("node_modules\n!node_modules", []),
+    ("node_modules\n!a/node_modules", ["node_modules", "a/b/c/node_modules"])])
+def test_patterns_match_as_restics_do(tmp_path, lines, out):
+    (tmp_path / ".resticignore").write_text(lines + "\n")
+    excluded = resticignore.excluder(tmp_path)
+    folders = ["node_modules", "a/node_modules", "a/b/c/node_modules"]
+    assert [f for f in folders if excluded((*f.split("/"), "index.js"))] == out
+
+
+def test_a_path_matches_wherever_it_ends(tmp_path):
+    (tmp_path / ".resticignore").write_text("web/dist\n")
+    excluded = resticignore.excluder(tmp_path)
+    assert excluded(("web", "dist", "a")) and excluded(("other", "web", "dist")) and not excluded(("web", "other", "dist"))
+
+
+def test_links_are_not_followed(tmp_path):
     (tmp_path / "web/dist").mkdir(parents=True)
     (tmp_path / "build").symlink_to(tmp_path / "web")
-    assert resticignore.scan(tmp_path, ["dist"]) == resticignore.Caches(["web/dist"], ["dist"])
-
-
-def test_odd_names_are_written_as_they_are(tmp_path):
-    for name in ("a[1]*/dist", "#x/build", "$HOME/.cache"):
-        (tmp_path / name).mkdir(parents=True)
-    resticignore.exclude(tmp_path, resticignore.scan(tmp_path).unconsidered)
-    assert not resticignore.scan(tmp_path).unconsidered
+    assert resticignore.scan(tmp_path).unconsidered == ["web/dist"]
 
 
 def test_a_conversation_that_is_not_there_is_named(sandbox):

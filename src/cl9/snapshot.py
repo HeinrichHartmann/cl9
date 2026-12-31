@@ -26,8 +26,7 @@ from .manifest import (
 from .parts import PartError, SnapshotRow
 from .project import Project, listed
 
-# never in a snapshot, relative to the project's folder: what is this machine's or this run's. What can be built again says so
-# itself, by its CACHEDIR.TAG (providers/cachedirs.py)
+# never in a snapshot, relative to the project's folder: what is this machine's or this run's. The rest is `.resticignore`'s
 LEFT_OUT = (str(LOCAL_DIR), *tree.PROCESS_STATE, f"**/*{tree.MOVING}")
 # of the harness, in the folder of what was restored
 CONVERSATION, HARNESS = "conversation", "harness.json"
@@ -56,19 +55,17 @@ def _part(do: Callable[[], T]) -> T:
         raise click.ClickException(str(e)) from None
 
 
-def create(project: Project, fix: bool = False, force: bool = False) -> None:
+def create(project: Project, force: bool = False) -> None:
     """Take a snapshot of the whole project now: the folder with uncommitted work and its secrets, its tickets, and the
-    agent's conversation and notes. The first time shows the size and asks. A cache folder that nobody has decided about stops it:
-    `fix` excludes it first, `force` takes it along."""
+    agent's conversation and notes. The first time shows the size and asks. A cache folder that nobody has decided about stops it,
+    unless `force`."""
     if why := migration.hindrance(project.path) or migration.moving_lines().get(project.spec.uuid):
         raise click.ClickException(f"no snapshot, the project is in migration: {why}")
-    if fix:
-        project.exclude_caches()
     caches = project.caches()
     if undecided := undecided_caches(caches):
         if not force:
-            raise click.ClickException(f"no snapshot: {undecided}\nExclude them (`--fix` does it), or name them in a comment in "
-                                       f"{resticignore.FILE} to keep them; `--force` takes them as they are now")
+            raise click.ClickException(f"no snapshot: {undecided}\n`cl9 doctor --fix` excludes them; a `!name` line in "
+                                       f"{resticignore.FILE} keeps one; `--force` takes them as they are now")
         click.echo(f"warning: {undecided}; they go into the snapshot", err=True)
     paths: dict[str, Path | str] = {f"{CONVERSATION}/{name}": path for name, path in (project.agent.memory() or {}).items()}
     for part in project.parts.values():
@@ -81,8 +78,7 @@ def create(project: Project, fix: bool = False, force: bool = False) -> None:
         if not click.confirm("make the repository and take the snapshot?"):
             raise click.ClickException("nothing made")
 
-    exclude = [*LEFT_OUT, *project.spec.snapshot_exclude]
-    done = _part(lambda: project.snapshot.create(paths, exclude, agree))
+    done = _part(lambda: project.snapshot.create(paths, LEFT_OUT, agree))
     click.echo(f"{project.spec.name}: snapshot taken, {_line(done)}")
     click.echo(f"  files: {done.new} new, {done.changed} changed; added {_size(done.added)}; total {_size(done.size)}")
     if caches.excluded:

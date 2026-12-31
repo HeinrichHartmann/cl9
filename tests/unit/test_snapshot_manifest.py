@@ -25,8 +25,6 @@ def test_the_secrets_a_location_needs():
 def test_the_manifest_keeps_the_section_and_writes_none_of_its_own():
     plain = Manifest(name="p", type="research")
     assert "[snapshot]" not in plain.to_toml()
-    with_one = Manifest(name="p", type="research", snapshot="restic", snapshot_location="/srv/b", snapshot_exclude=["trash"])
+    with_one = Manifest(name="p", type="research", snapshot="restic", snapshot_location="/srv/b")
     again = Manifest.parse(with_one.to_toml())
-    assert (again.snapshot, again.snapshot_location, again.snapshot_exclude) == ("restic", "/srv/b", ["trash"])
-    with_one.snapshot_exclude = ["../x"]
-    assert any("snapshot.exclude" in p for p in with_one.problems())
+    assert (again.snapshot, again.snapshot_location) == ("restic", "/srv/b")

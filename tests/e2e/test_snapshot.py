@@ -15,7 +15,7 @@ import pytest
 from conftest import DEV_CL9, FAKE_SSH
 from machines import Machine
 
-from cl9 import env
+from cl9 import env, resticignore
 
 
 def restic_problem():
@@ -91,15 +91,19 @@ def files(root):
 
 def test_first_run_second_run_list_check_restore(sandbox):
     p = sandbox.project("p")
-    with_snapshot(sandbox, p, more='exclude = ["trash"]\n')
+    with_snapshot(sandbox, p)
     sandbox.cl9("secrets", "set", "OTHER", cwd=p, input="not-for-restic")
     for name in ("data.txt", "trash/x", "sub/trash/kept", "node_modules/m", "sub/.venv/v", ".cl9/local/scratch", "c/.cache", "dist/d",
                  "build/kept"):
         (p / name).parent.mkdir(parents=True, exist_ok=True)
         (p / name).write_text(name)
     (p / "c/CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
-    (p / ".resticignore").write_text("# build/ is written by hand\n")
-    sandbox.cl9("doctor", "--fix", cwd=p, check=False)  # excludes the cache folders, not the one a comment names
+    for name in ("apps/web/node_modules/x", "scripts/build", "web/dist/kept"):
+        (p / name).parent.mkdir(parents=True, exist_ok=True)
+        (p / name).write_text(name)
+    (p / ".resticignore").write_text("/nowhere\ntrash\n!build\n!web/dist\n")
+    (p / "build").mkdir(exist_ok=True)
+    sandbox.cl9("doctor", "--fix", cwd=p, check=False)  # excludes the cache folders, not those a `!` line keeps
     memory = Path(sandbox.env["CLAUDE_CONFIG_DIR"]) / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(p)) / "memory"
     memory.mkdir(parents=True)
     (memory / "MEMORY.md").write_text("what I noted\n")
@@ -126,11 +130,14 @@ def test_first_run_second_run_list_check_restore(sandbox):
 
     out = sandbox.root / "out"
     r = sandbox.cl9("snapshot", "restore", "--to", out, cwd=p)
-    assert (out / "data.txt").read_text() == "changed, not committed\n" and (out / "sub/trash/kept").exists()
+    assert (out / "data.txt").read_text() == "changed, not committed\n"
     there = files(out)
     assert {".git/HEAD", "cl9.toml", ".cl9/restored/conversation/memory/MEMORY.md", ".cl9/restored/harness.json", "secrets/OTHER"} <= there
-    assert not there & {"trash", ".cl9/local", ".cl9/snapshot", "c/.cache", "node_modules", "sub/.venv", "dist"}, there
-    assert {"build/kept", ".git/refs/heads/dist", ".git/refs/heads/build/x"} <= there  # a branch is no cache
+    gone = {"trash/x", "sub/trash/kept", ".cl9/local", ".cl9/snapshot", "c/.cache", "node_modules/m", "sub/.venv/v", "dist/d",
+            "apps/web/node_modules/x"}
+    assert not there & gone, there & gone
+    # what is kept, a file that is merely called like a cache, and git's branches
+    assert {"build/kept", "web/dist/kept", "scripts/build", ".git/refs/heads/dist", ".git/refs/heads/build/x"} <= there
     assert (out / "secrets/OTHER").read_text() == "not-for-restic" and (out / "secrets/OTHER").stat().st_mode & 0o777 == 0o600
     assert str(out / "secrets") in r.stdout and str(out / ".cl9/restored/conversation") in r.stdout and "not registered" in r.stdout
     assert str(out) not in sandbox.cl9("registry", "list").stdout
@@ -140,13 +147,34 @@ def test_first_run_second_run_list_check_restore(sandbox):
 
     for taken in (out, p, p / "data.txt"):
         r = sandbox.cl9("snapshot", "restore", "--to", taken, cwd=p, check=False)
-        says = "nested cl9 projects" if taken == p else "not a new or empty folder"
-        assert r.returncode == 1 and says in r.stderr, r.stderr
+        assert r.returncode == 1 and "not a new or empty folder" in r.stderr, r.stderr
     assert (p / "data.txt").read_text() == "changed, not committed\n"
 
     assert len(sandbox.cl9("snapshot", "restic", "snapshots", "--json", cwd=p).stdout) > 2
     r = sandbox.cl9("snapshot", "restic", "nonsense", cwd=p, check=False)
     assert r.returncode == 1 and "unknown command" in r.stderr
+
+
+@pytest.mark.parametrize("lines", ["node_modules\ndist\n!web/dist\n", "web/dist\nnode_modules/*\n/dist\n",
+                                   "dist\n!dist\nweb/node_modules\n"])
+def test_cl9_matches_as_restic_does(sandbox, lines):
+    """What cl9 takes a `.resticignore` to leave out is what restic leaves out: drift between the two shows here."""
+    p = sandbox.project("p")
+    with_snapshot(sandbox, p)
+    names = ["node_modules/1", "a/node_modules/2", "a/b/c/node_modules/3", "web/node_modules/4", "web/dist/5", "other/web/dist/6",
+             "docs/dist/7", "dist/8", "a/keep.txt"]
+    for name in names:
+        (p / "tree" / name).parent.mkdir(parents=True, exist_ok=True)
+        (p / "tree" / name).write_text(name)
+    (p / ".resticignore").write_text(lines)
+    excluded = resticignore.excluder(p)
+    wanted = {n for n in names if not excluded(("tree", *n.split("/")))}
+    code, out = tty(sandbox, p, ["snapshot", "create", "--force"], "y")
+    assert code == 0, out
+    sandbox.cl9("snapshot", "restore", "--to", sandbox.root / "out", cwd=p)
+    there = sandbox.root / "out/tree"
+    assert {f.relative_to(there).as_posix() for f in there.rglob("*") if f.is_file()} == wanted
+    assert "a/keep.txt" in wanted and len(wanted) < len(names)
 
 
 def test_a_folder_with_a_name_like_a_pattern(sandbox):

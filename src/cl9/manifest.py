@@ -32,7 +32,7 @@ class ManifestError(Exception):
 
 
 def location_problem(location: str) -> str:
-    """Why this is no location for backups (ADR 0028): it has to say by itself where it points, and holds no password."""
+    """Why this is no location for snapshots (ADR 0028): it has to say by itself where it points, and holds no password."""
     full = re.fullmatch(r"(local:)?/.+|(s3|rest):https?://[^/]+(/.*)?|sftp://[^/]+/.*|sftp:[^/:]+:.*", location)
     if re.search(r"://[^/]*:[^/]*@", location):
         return "`snapshot.location` must hold no password"
@@ -74,7 +74,6 @@ class Manifest:
     isolation_preset: str = ""  # the rules to start from, for a provider that has some; what counts afterwards is its file
     snapshot: str = "none"
     snapshot_location: str = ""
-    snapshot_exclude: list[str] = field(default_factory=list)  # relative to the project's folder
     storage: str = "git"
     visibility: str = ""  # GitHub; empty: not declared, left as it is
     pages: bool | None = None  # GitHub Pages; None: not declared, left as it is
@@ -124,9 +123,6 @@ class Manifest:
         if not isinstance(data.get("name", ""), str):
             raise TypeError("`name` must be a text")
         snapshot = data.get("snapshot", {})
-        exclude = snapshot.get("exclude", [])
-        if not isinstance(exclude, list) or not all(isinstance(x, str) for x in exclude):
-            raise ValueError("`snapshot.exclude` must be an array of strings")
         screen = data.get("screen", {})
         wrap = screen.get("wrap", [])
         wrap_ok = isinstance(wrap, list) and all(isinstance(x, str) for x in wrap)
@@ -149,7 +145,6 @@ class Manifest:
             isolation_preset=str(data.get("isolation", {}).get("preset", "")),
             snapshot=str(snapshot.get("provider", "none")),
             snapshot_location=str(snapshot.get("location", "")),
-            snapshot_exclude=exclude,
             storage=data.get("storage", {}).get("provider", ""),
             visibility=data.get("storage", {}).get("visibility", ""),
             pages=data.get("storage", {}).get("pages"),
@@ -187,8 +182,6 @@ class Manifest:
             out.append(f"`snapshot.provider` must be one of {', '.join(SNAPSHOT_PROVIDERS)}")
         if self.snapshot_location and (problem := location_problem(self.snapshot_location)):
             out.append(problem)
-        if any(x.startswith("/") or ".." in x.split("/") or not x.strip("./") for x in self.snapshot_exclude):
-            out.append("`snapshot.exclude` must name what is below the project's folder, relative to it")
         if self.standard >= 3 and self.storage not in STORAGE_PROVIDERS:
             out.append(f"`storage.provider` must be one of {', '.join(STORAGE_PROVIDERS)}")
         if self.visibility not in ("", *VISIBILITIES):
@@ -233,9 +226,8 @@ class Manifest:
             + f"\n[secrets]\nprovider = {q(self.secrets)}      # {' | '.join(SECRETS_PROVIDERS)}; envdir: one file each in secrets/\n"
             + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user by `cl9 migrate`\n"
             + (f"preset = {q(self.isolation_preset)}      # nono: project (default) | global-read; for the first .cl9/nono.json only\n" if self.isolation_preset else "")
-            + (f"\n[snapshot]\nprovider = {q(self.snapshot)}      # {' | '.join(SNAPSHOT_PROVIDERS)}; `cl9 backup`\nlocation = {q(self.snapshot_location)}\n"
-               + (f"exclude = {arr(self.snapshot_exclude)}\n" if self.snapshot_exclude else "")
-               if self.snapshot != Manifest.snapshot or self.snapshot_location or self.snapshot_exclude else "")
+            + (f"\n[snapshot]\nprovider = {q(self.snapshot)}      # {' | '.join(SNAPSHOT_PROVIDERS)}; `cl9 snapshot`\nlocation = {q(self.snapshot_location)}\n"
+               if self.snapshot != Manifest.snapshot or self.snapshot_location else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
         )
 

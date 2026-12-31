@@ -143,12 +143,7 @@ class Project:
 
     def caches(self) -> resticignore.Caches:
         """The folders of what can be built again: those snapshots leave out, and those nobody has decided about."""
-        return resticignore.scan(self.path, self.spec.snapshot_exclude)
-
-    def exclude_caches(self) -> None:
-        if found := self.caches().unconsidered:
-            resticignore.exclude(self.path, found)
-            print(f"  add to {resticignore.FILE}, so that snapshots leave them out: {listed(found)}")
+        return resticignore.scan(self.path)
 
     def screen_at(self, terminal: str) -> tuple[Screen, str] | None:
         """The screen a running agent is on and the id it has there, from `tmux:<pane>` or `herdr:<id>`: not always the one
@@ -224,7 +219,7 @@ class Project:
             out.append(Difference("warn", f"not in .gitignore: {', '.join(missing)}"))
         if found := self.caches().unconsidered:
             out.append(Difference("warn", f"cache folders that {resticignore.FILE} says nothing about: {listed(found)}: `cl9 doctor --fix` "
-                                          "excludes them; to keep one, name it in a comment there"))
+                                          "excludes them; a `!name` line there keeps one"))
         return out + section.diff(self)
 
     def _not_ignored(self) -> list[str]:
@@ -240,4 +235,6 @@ class Project:
         if missing := self._not_ignored():
             print(f"  add to .gitignore: {', '.join(missing)}")
             textfile.append(gi, "".join(f"{ln}\n" for ln in missing))
-        self.exclude_caches()
+        if found := self.caches().unconsidered:
+            added = resticignore.add(self.path, resticignore.lines_for(found))
+            print(f"  add to {resticignore.FILE}, so that snapshots leave them out: {', '.join(added)}")

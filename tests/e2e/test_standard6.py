@@ -88,7 +88,8 @@ def test_a_project_with_everything(sandbox):
     text = (p / "cl9.toml").read_text()
     data = tomllib.loads(text)
     assert not (p / ".cl9/project.toml").exists() and data["standard"] == 6 and "parent_uuid" not in data
-    assert data["snapshot"] == {"provider": "restic", "location": "/srv/backups", "exclude": ["trash"]} and "backup" not in data
+    assert data["snapshot"] == {"provider": "restic", "location": "/srv/backups"} and "backup" not in data
+    assert (p / ".resticignore").read_text().splitlines()[1:] == ["trash"]
     assert data["tasks"] == {"provider": "todoist"} and "# identity, never changes" in text
     assert state(p) == {"agent": {"session": "S"}, "other": 1, "tasks": {"project": "123"}, "parent_uuid": PARENT}
     for name in SECRETS:
@@ -267,6 +268,16 @@ def test_a_cache_folder_is_not_walked_into(sandbox):
         (outer / where / "a/b/c").mkdir(parents=True)
         (outer / where / "a/b/c/cl9.toml").write_text("")
     sandbox.cl9("init", outer, "-t", "development", "--tasks", "none")
+
+
+@pytest.mark.parametrize("written", ['exclude = ["trash/", "a]b", "trash"]  # ["no"]', 'exclude = [\n  "trash",  # ]\n  \'a]b\',\n]'])
+def test_the_excludes_move_into_resticignore_once(tmp_path, written):
+    (tmp_path / ".cl9").mkdir()
+    (tmp_path / ".cl9/project.toml").write_text(f'standard = 5\nname = "p"\n\n[backup]\nprovider = "restic"\n{written}\nlocation = "/srv/b"\n')
+    (tmp_path / ".resticignore").write_text("trash\n!dist\n")
+    m0006.run(tmp_path)
+    assert tomllib.loads((tmp_path / "cl9.toml").read_text())["snapshot"] == {"provider": "restic", "location": "/srv/b"}
+    assert (tmp_path / ".resticignore").read_text() == "trash\na]b\n!dist\n"
 
 
 def test_a_snapshot_is_not_restored_into_a_project(sandbox):

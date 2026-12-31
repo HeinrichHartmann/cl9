@@ -128,6 +128,8 @@ The registry also keeps, per node, the fact **retired** with its time: the owner
 - **The store** is configured in the project, `[snapshot] location` (was `[backup]`); `--to` overrides it, and `node.toml` may give a default
   for projects that set none.
 - **Secrets go into snapshots**, protected by the snapshot's password (ADR 0028 left them out).
+- **`.resticignore` is the one list of what is left out** (no `[snapshot] exclude`). Cache folders are each excluded there or kept with a `!`
+  line; `doctor --fix` writes the exclude lines, and a snapshot stops on an undecided one unless `--force`.
 - **The secret names follow the command**: `BACKUP_RESTIC_PASSWORD`, `BACKUP_AWS_ACCESS_KEY_ID`, `BACKUP_AWS_SECRET_ACCESS_KEY` become
   `SNAPSHOT_…`. cl9 still takes the prefix away and gives the rest to restic. The migration to standard 6 renames the files in `secrets/`;
   no code reads the old names afterwards (principle 11).

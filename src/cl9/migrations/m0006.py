@@ -1,5 +1,6 @@
 """Standard 5 -> 6: the manifest is `cl9.toml` at the root (ADR 0030 §2), `[backup]` is `[snapshot]` with its secrets
-(ADR 0031 §6), and the ids cl9 got back, `tasks.project` and `parent_uuid`, are state.
+(ADR 0031 §6) whose `exclude` is
+now `.resticignore`, and the ids cl9 got back, `tasks.project` and `parent_uuid`, are state.
 
 The manifest moves last, in one step: until then the project is of standard 5 and this runs again."""
 
@@ -8,17 +9,20 @@ from __future__ import annotations
 import copy
 import json
 import os
+import posixpath
 import re
 import shutil
 import tomllib
 from pathlib import Path
+
+from .. import resticignore
 
 OLD = Path(".cl9") / "project.toml"
 NEW = Path("cl9.toml")
 STATE = Path(".cl9") / "state.json"
 FROM = 5
 SECRETS = ("RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
-WHAT = "standard 5 -> 6: the manifest is cl9.toml at the root, [backup] is [snapshot], ids move to .cl9/state.json"
+WHAT = "standard 5 -> 6: the manifest is cl9.toml at the root, [backup] is [snapshot], its exclude is .resticignore, ids move to .cl9/state.json"
 
 
 def unmigrated(root: Path) -> Path | None:
@@ -39,6 +43,9 @@ def _rewrite(text: str) -> str:
     rest = re.sub(r"^\[[ \t]*backup[ \t]*\]", "[snapshot]", text[end:], flags=re.MULTILINE)
     rest = re.sub(r"^\[[ \t]*tasks[ \t]*\][^\n]*\n(?:(?!\[).*\n?)*",
                   lambda m: re.sub(r"^[ \t]*project[ \t]*=.*\n?", "", m[0], flags=re.MULTILINE), rest, flags=re.MULTILINE)
+    rest = re.sub(r"^\[snapshot\][^\n]*\n(?:(?!\[).*\n?)*",  # the array may take several lines
+                  lambda m: re.sub(r"^[ \t]*exclude[ \t]*=[ \t]*\[(?:\"(?:\\.|[^\"\\])*\"|'[^']*'|#[^\n]*|[^\]\"'#])*\][^\n]*\n?", "", m[0],
+                                   flags=re.MULTILINE), rest, flags=re.MULTILINE)
     return ("" if found else "standard = 6\n") + top + rest
 
 
@@ -48,9 +55,21 @@ def _expected(data: dict) -> dict:
     out.pop("parent_uuid", None)
     if "backup" in out:
         out["snapshot"] = out.pop("backup")
+    if isinstance(out.get("snapshot"), dict):
+        out["snapshot"].pop("exclude", None)
     if isinstance(out.get("tasks"), dict):
         out["tasks"].pop("project", None)
     return out
+
+
+def _excluded(data: dict) -> list[str]:
+    """The lines of `.resticignore` for what the manifest left out."""
+    table = data.get("backup") or data.get("snapshot") or {}
+    there = table.get("exclude", [])
+    if not isinstance(there, list) or not all(isinstance(x, str) for x in there):
+        raise RuntimeError("`exclude` under [backup] is not a list of names: correct it, then again")
+    lines = [posixpath.normpath(x.strip("/")) for x in there if x.strip("./")]
+    return [f"**/{x}" if x.startswith(("#", "!")) else x for x in lines]
 
 
 def _secrets(root: Path, data: dict) -> list[tuple[Path, Path]]:
@@ -102,7 +121,9 @@ def run(root: Path) -> None:
     rewritten = _rewrite(text)
     if tomllib.loads(rewritten) != _expected(data):
         raise RuntimeError(f"cannot rewrite {path}: rename [backup] to [snapshot] there, and write its tables as cl9 does, then again")
-    moves, state = _secrets(root, data), _state(root, data)  # all that can refuse, before anything is changed
+    moves, state, excluded = _secrets(root, data), _state(root, data), _excluded(data)  # all that can refuse, before anything is changed
+    if excluded:
+        resticignore.add(root, excluded)
     for a, b in moves:
         os.rename(a, b)  # contents, owner and mode go with it
     if state is not None:
