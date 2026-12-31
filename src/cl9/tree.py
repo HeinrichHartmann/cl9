@@ -282,8 +282,8 @@ def leads_out(root: str, name: str) -> bool:
                 continue
             try:
                 target, followed = os.readlink(path), followed + 1
-            except FileNotFoundError:  # gone just now: it leads nowhere
-                return False
+            except FileNotFoundError:  # gone just now: a check of safety refuses when in doubt
+                return True
             if followed > 40 or os.path.isabs(target):  # the system gives up there too
                 return True
             todo[:0] = target.split("/")
