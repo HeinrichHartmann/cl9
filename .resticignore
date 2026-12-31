@@ -1,0 +1,4 @@
+# What snapshots leave out, in restic's exclude-file syntax. `NAME/*`: all in any folder NAME, no file called so. `!NAME` keeps one; such lines stay last. `$PWD/NAME`: only the one at the top.
+.venv/*
+__pycache__/*
+node_modules/*
