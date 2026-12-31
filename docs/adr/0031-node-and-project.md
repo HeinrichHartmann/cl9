@@ -134,8 +134,11 @@ The registry also keeps, per node, the fact **retired** with its time: the owner
   the agent never holds a key that can delete the bucket or a password that opens it. The single source is `~/box/secrets`; a small wrapper
   there sets the variables and runs `cl9 broadcast snapshot create`. The bucket key reaches the whole bucket, so a copy in a project would let
   one misunderstood "clean up the backups" delete every project's snapshots (principle 10).
-- **A project that snapshots itself** (a cron job on a node) gets the same three as `SNAPSHOT_*` in its own secrets: an explicit grant, used
-  only when the caller's environment has none.
+- **cl9 does not filter the environment**: restic inherits it as it is. A project that snapshots itself (a cron job on a node) holds the three
+  as `SNAPSHOT_*` in its own secrets, an explicit grant, supplied like any secret; the rule is never to have both.
+- **Commands**: `cl9 snapshot create | list | drop`. `restore` replaces the project in place: unpacked into a sister folder and swapped in,
+  the old folder kept beside it under a dated name; refused while the agent runs. Restoring elsewhere is `cl9 import`. There is no
+  `snapshot check` and no `snapshot restic`: for those, restic is used directly.
 - **Considered and rejected**: a bucket per project, so that each project holds its own key and password: losing the project would lose the
   means to restore it.
 - **`.resticignore` is the one list of what is left out** (no `[snapshot] exclude`). Cache folders are each excluded there or kept with a `!`
