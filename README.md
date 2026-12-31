@@ -143,7 +143,12 @@ all run one way, the operator writes `~/.cl9/node.toml`; cl9 only reads it, and 
 default = "unix-user"      # none | nono | unix-user: for a project without [isolation] in cl9.toml
 [projects]
 root = "~/work"            # optional: where projects without a user of their own go
+[snapshot]
+location = "s3:https://ENDPOINT/BUCKET"   # optional: where `cl9 snapshot` puts projects that name no location themselves
 ```
+
+With a `location` here, every project takes part: `cl9 doctor` reminds of the first snapshot and looks for cache folders. One that shall not says
+`[snapshot] provider = "none"`.
 
 A project says `[isolation]` only where it differs. When its `provider` is not the node's default, `cl9 agent start` (also `restart`) asks
 once, "NAME runs with none, this node's default is unix-user. Start it so?", and asks again only when either of the two changes. `--yes`
@@ -257,7 +262,7 @@ them to the agent, and to the screen manager's server where that starts it: star
 - **Left out**: `.cl9/local`, folders that a tool has marked with a `CACHEDIR.TAG`, and what `.resticignore` at the root says. That file is
   the one list (commit it), in [restic's exclude-file syntax](https://restic.readthedocs.io/en/stable/040_backup.html#excluding-files). A name
   (`dist`) counts at any depth, for files too (`dist/*`: only what is in folders called so); a path (`web/dist`) wherever a path ends so; `!web/dist` takes it back; the last line that
-  matches counts. A leading `/` is a path on the disk, so write none. git's own folder stays whole.
+  matches counts. `$PWD/dist` is only the one at the top of the project. A leading `/` is a path on the disk, so write none. git's own folder stays whole.
 - **Cache folders** (`.venv`, `node_modules`, `__pycache__`, `.terraform`, `.cache`, `build`, `dist`) each have to be decided about there:
   excluded, or kept with a `!` line. `cl9 doctor` names the others and `--fix` excludes what is in them (`node_modules/*`, before the `!`
   lines; a file called `build` stays); `create` stops on them, `--force` takes them along. A project without snapshots is asked nothing.

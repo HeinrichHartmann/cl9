@@ -62,7 +62,7 @@ def export(project: Project, store: str | None, delete: bool, force: bool, yes: 
         project = Project(path, replace(project.spec, snapshot="restic", snapshot_location=_store(store)))
     if not project.snapshot.taken:
         raise click.ClickException(f"say where to: `--to STORE`, or set `[snapshot]` in {MANIFEST}")
-    store = project.spec.snapshot_location
+    store = project.snapshot_location
     if (folder := re.sub(r"^local:", "", store)).startswith("/") and Path(folder).resolve().is_relative_to(path.resolve()):
         raise click.ClickException(f"{store} is inside the project: the snapshot has to be elsewhere")
     if delete:

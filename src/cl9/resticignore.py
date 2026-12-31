@@ -3,8 +3,8 @@ usual names of folders that hold what can be built again, and each such folder h
 with a `!NAME` line. Nothing here depends on git, and cl9 writes no CACHEDIR.TAG (those that tools write are honoured).
 
 A pattern matches as restic matches it (the smoke test compares the two): one without "/" that name at any depth, one with
-"/" inside that run of names wherever it ends a path, one that begins with "/" a path on the disk, so nothing can be anchored
-at the project's folder. A `!` pattern takes back what it matches, and the last line that matches counts."""
+"/" inside that run of names wherever it ends a path, one that begins with "/" a path on the disk. restic
+puts in variables, and it runs in the project's folder: `$PWD/NAME` is NAME there and nowhere deeper. A `!` pattern takes back what it matches, and the last line that matches counts."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ TAG, SIGNATURE = "CACHEDIR.TAG", b"Signature: 8a477f597d28d172789f06886806bc55" 
 NAMES = (".venv", "node_modules", "__pycache__", ".terraform", ".cache", "build", "dist")
 # A pattern: is it a negation, and its components; a first component "" anchors it at `/`
 Pattern = tuple[bool, list]
-HEADER = """# What snapshots leave out, in restic's exclude-file syntax. `NAME/*`: all in any folder NAME, no file called so. `!NAME` keeps one; such lines stay last.
+HEADER = """# What snapshots leave out, in restic's exclude-file syntax. `NAME/*`: all in any folder NAME, no file called so. `!NAME` keeps one; such lines stay last. `$PWD/NAME`: only the one at the top.
 """
 
 
@@ -149,7 +149,7 @@ def add(root: Path, lines: Sequence[str]) -> list[str]:
 
 
 def _patterns(root: Path) -> list[Pattern]:
-    return [_pattern(ln) for ln in _lines(root) if not ln.startswith("#")]
+    return [_pattern(ln, os.path.realpath(root)) for ln in _lines(root) if not ln.startswith("#")]
 
 
 def _above(root: Path) -> tuple[str, ...]:
@@ -164,8 +164,9 @@ def _lines(root: Path) -> list[str]:
     return [ln.strip() for ln in text.splitlines() if ln.strip()]
 
 
-def _pattern(line: str) -> Pattern:
-    negated, line = line.startswith("!"), line.removeprefix("!").replace("$$", "$")
+def _pattern(line: str, pwd: str = "$PWD") -> Pattern:
+    negated, line = line.startswith("!"), line.removeprefix("!")
+    line = re.sub(r"\$\$|\$\{PWD\}|\$PWD(?!\w)", lambda m: "$" if m[0] == "$$" else pwd, line)
     return negated, line.rstrip("/").split("/")
 
 

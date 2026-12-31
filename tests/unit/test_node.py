@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from cl9 import cli, index, node
+from cl9 import cli, index, node, resticignore
 from cl9.manifest import Manifest
 from cl9.project import Project
 from cl9.providers import account, nono
@@ -196,3 +196,32 @@ def test_yes_and_no_terminal(make, monkeypatch):
     assert not State.load(p.path).isolation_agreed
     cli._may_start(p, True)
     cli._may_start(make("none"), False)  # kept
+
+
+def test_the_store_of_projects_that_name_none(make):
+    p = make()
+    assert not p.snapshot.taken
+    node.file().write_text('[snapshot]\nlocation = "/srv/store"\n')
+    p = Project.load(p.path)
+    assert p.snapshot.taken and p.snapshot_location == "/srv/store" and "[snapshot]" not in p.spec.to_toml()
+    (p.path / "node_modules").mkdir()
+    assert p.caches().unconsidered == ["node_modules"]
+    text = (p.path / "cl9.toml").read_text()
+    (p.path / "cl9.toml").write_text(text + '\n[snapshot]\nlocation = "/srv/own"\n')
+    assert Project.load(p.path).snapshot_location == "/srv/own"
+    (p.path / "cl9.toml").write_text(text + '\n[snapshot]\nprovider = "none"\n')
+    out = Project.load(p.path)
+    assert not out.snapshot.taken and not out.spec.problems() and 'provider = "none"' in out.spec.to_toml()
+
+
+@pytest.mark.parametrize("value", ['"bucket"', "1"])
+def test_a_store_that_does_not_say_where_it_is(make, value):
+    node.file().write_text(f"[snapshot]\nlocation = {value}\n")
+    assert "snapshot.location" in node.load().problem
+
+
+def test_a_pattern_for_the_top_only(tmp_path):
+    (tmp_path / ".resticignore").write_text("$PWD/src\n${PWD}/dist/*\n!$PWD/src/keep\nprice$$\n$PWDX/lib\n")
+    out = resticignore.excluder(tmp_path)
+    assert out(("src",)) and out(("src", "a")) and not out(("lib", "src")) and not out(("sub", tmp_path.name, "src"))
+    assert out(("dist", "a")) and not out(("web", "dist", "a")) and out(("price$",)) and not out(("lib",))

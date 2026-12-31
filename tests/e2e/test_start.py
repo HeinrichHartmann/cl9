@@ -224,3 +224,17 @@ def test_inside_nono_an_unreadable_node_file_is_no_error(sandbox):
         assert "node.toml" not in inside.stdout + inside.stderr
     finally:
         node.chmod(0o600)
+
+
+def test_without_the_hook_nothing_is_started(sandbox, tmux):
+    """A clone has no `.claude/settings.local.json`: its agent would run and never report."""
+    p = make(sandbox, "a")
+    settings = p / ".claude/settings.local.json"
+    settings.unlink()
+    r = sandbox.cl9("agent", "start", cwd=p, check=False)
+    assert r.returncode == 1 and "not registered" in r.stderr and "cl9 doctor --fix" in r.stderr, r.stdout + r.stderr
+    assert not sessions(tmux)
+    sandbox.cl9("doctor", "--fix", cwd=p, check=False)
+    (p / ".cl9/hooks/status.sh").write_text((p / ".cl9/hooks/status.sh").read_text() + "# older\n")  # outdated is no reason
+    sandbox.cl9("agent", "start", cwd=p)
+    assert sessions(tmux)

@@ -74,7 +74,7 @@ def create(project: Project, force: bool = False, yes: bool = False) -> Snapshot
         paths |= _part(part.export)
 
     def agree(size: int) -> None:
-        click.echo(f"no repository yet at {project.spec.snapshot_location}: the first snapshot, {_size(size)}")
+        click.echo(f"no repository yet at {project.snapshot_location}: the first snapshot, {_size(size)}")
         if yes:
             return
         if not sys.stdin.isatty():

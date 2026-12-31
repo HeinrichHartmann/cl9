@@ -67,7 +67,7 @@ class Manifest:
     secrets: str = "envdir"  # of a new project; a manifest that does not say is `none`
     isolation: str = ""  # empty: not declared, the node's default applies (ADR 0031)
     isolation_preset: str = ""  # the rules to start from, for a provider that has some; what counts afterwards is its file
-    snapshot: str = "none"
+    snapshot: str = ""  # not declared: `restic` where there is a location, the project's own or the node's
     snapshot_location: str = ""
     storage: str = "git"
     visibility: str = ""  # GitHub; empty: not declared, left as it is
@@ -138,7 +138,7 @@ class Manifest:
             secrets=str(data.get("secrets", {}).get("provider", "none")),
             isolation=str(data.get("isolation", {}).get("provider", "")),
             isolation_preset=str(data.get("isolation", {}).get("preset", "")),
-            snapshot=str(snapshot.get("provider", "none")),
+            snapshot=str(snapshot.get("provider", "")),
             snapshot_location=str(snapshot.get("location", "")),
             storage=data.get("storage", {}).get("provider", ""),
             visibility=data.get("storage", {}).get("visibility", ""),
@@ -173,7 +173,7 @@ class Manifest:
             out.append(f"`secrets.provider` must be one of {', '.join(SECRETS_PROVIDERS)}")
         if self.isolation not in ("", *ISOLATION_PROVIDERS):
             out.append(f"`isolation.provider` must be one of {', '.join(ISOLATION_PROVIDERS)}")
-        if self.snapshot not in SNAPSHOT_PROVIDERS:
+        if self.snapshot not in ("", *SNAPSHOT_PROVIDERS):
             out.append(f"`snapshot.provider` must be one of {', '.join(SNAPSHOT_PROVIDERS)}")
         if self.snapshot_location and (problem := location_problem(self.snapshot_location)):
             out.append(problem)
@@ -220,8 +220,8 @@ class Manifest:
             + (f"\n[environment]\nprovider = {q(self.environment)}      # {' | '.join(ENVIRONMENT_PROVIDERS)}\n" if self.environment else "")
             + f"\n[secrets]\nprovider = {q(self.secrets)}      # {' | '.join(SECRETS_PROVIDERS)}; envdir: one file each in secrets/\n"
             + self._isolation_toml(q)
-            + (f"\n[snapshot]\nprovider = {q(self.snapshot)}      # {' | '.join(SNAPSHOT_PROVIDERS)}; `cl9 snapshot`\nlocation = {q(self.snapshot_location)}\n"
-               if self.snapshot != Manifest.snapshot or self.snapshot_location else "")
+            + ("\n[snapshot]\n" + (f"provider = {q(self.snapshot)}      # {' | '.join(SNAPSHOT_PROVIDERS)}; `cl9 snapshot`\n" if self.snapshot else "")
+               + (f"location = {q(self.snapshot_location)}\n" if self.snapshot_location else "") if self.snapshot or self.snapshot_location else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
         )
 

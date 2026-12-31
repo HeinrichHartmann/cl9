@@ -55,6 +55,7 @@ def test_the_preset_is_written_once_and_used(make, preset):
 def test_only_doctor_asks_and_start_only_starts(make, monkeypatch):
     p = make("nono")
     p.isolation.fix()
+    p.agent.fix()
     rules, agreed = p.path / nono.RULES, p.path / nono.AGREED
     before = agreed.read_text()
     rules.write_text(before.replace('"$HOME/.npm"', '"$HOME/.npm", "$HOME/more"'))

@@ -1,7 +1,7 @@
 # ADR 0031: The node gives the default isolation; projects are snapshotted, exported and imported
 
 **Date**: 2026-12-31
-**Status**: Accepted 2026-12-31; built 2026-12-31 (`openspec/changes/archive/2026-12-31-add-snapshot-export`). Not built: a default store in `node.toml` (§6), `--to` on `snapshot create` and git or GitHub as a store (§3); where §3 and §6 differ on the commands, §6 holds
+**Status**: Accepted 2026-12-31; built 2026-12-31 (`openspec/changes/archive/2026-12-31-add-snapshot-export`). Not built: `--to` on `snapshot create` and git or GitHub as a store (§3); where §3 and §6 differ on the commands, §6 holds
 **Changes**: ADR 0025 (§7: the registry's facts, `retire`, `forget`, only `init` and `import` register), ADR 0021 (the node gives the default isolation), 0027 (§4: a move is an export and an import), 0028 (backup becomes `snapshot`)
 **Related**: `docs/principles.md` 1, 4, 7, 10; ADR 0025 (remotes), 0029 (secrets), 0030 (files)
 
@@ -32,6 +32,8 @@ home; nothing in `/etc`, nothing in the projects' homes.
 default = "unix-user"          # none | nono | unix-user; without it the node has no opinion
 [projects]
 root = "~/work"                # optional: where `import` puts projects without a user of their own
+[snapshot]
+location = "s3:https://ENDPOINT/BUCKET"   # optional: the store of projects that name none; `[snapshot] provider = "none"` opts out
 ```
 Without the file there is no default isolation and no `root`: one laptop needs no file (principle 1). cl9 knows no umbrella folder of
 its own; without a `root`, `import` needs `--to DIR`.

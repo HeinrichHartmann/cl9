@@ -120,7 +120,9 @@ class Project:
         self.tasks: Tasks = TASKS.get(str(spec.tasks_provider), NoTasks)(self)
         self.presentations: Presentations = SlidesFolder(self)
         self.screen: Screen = SCREENS.get(str(spec.screen_manager), NoScreen)(self)
-        self.snapshot: Snapshot = SNAPSHOTS.get(spec.snapshot, NoSnapshot)(self)
+        # the project's store, else the node's (ADR 0031 §6); a project that wants no snapshots says `provider = "none"`
+        self.snapshot_location = spec.snapshot_location or self.node.snapshot
+        self.snapshot: Snapshot = SNAPSHOTS.get(spec.snapshot or ("restic" if self.snapshot_location else "none"), NoSnapshot)(self)
         self.agent: Agent = AGENTS.get(spec.agent.provider, UnknownAgent)(self)
         # by name, in the order they are compared and fixed: nothing is written before the isolation agrees, the others need the repository, the agent its screen
         self.parts: dict[str, Part] = {"isolation": self.isolation, "storage": self.storage, "environment": self.environment, "secrets": self.secrets, "wiki": self.wiki, "tasks": self.tasks,

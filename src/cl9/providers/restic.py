@@ -47,6 +47,7 @@ PUT = f'cd -P "$1" || exit 1\n{NO_LINKS}[ ! -L {ALONG} ] && cat > {ALONG}/"$2"'
 # $1 the project's folder; then `NAME PATH` for what comes along, `--` and the command
 # A folder that is copied read-only, as it is in the notes, could not be removed
 STAGE = f'''cd -P "$1" || exit 1
+export PWD  # for `$PWD/NAME` in .resticignore
 shift
 {NO_LINKS}s=.cl9/snapshot
 clear() {{ [ -L "$s" ] || [ ! -d "$s" ] || chmod -R u+w "$s"; rm -rf "$s"; }}
@@ -184,7 +185,7 @@ class Restic(Snapshot):
     def _missing(self) -> list[str]:
         """All that stands between this project and a snapshot, each with what to do. A location that is there and wrong is the
         manifest's own check."""
-        out = [] if self.project.spec.snapshot_location else [f'there is no location: set `snapshot.location` in {MANIFEST}']
+        out = [] if self.project.snapshot_location else [f'there is no location: set `snapshot.location` in {MANIFEST}, or in ~/.cl9/node.toml for all projects']
         if not self.project.environment.has(env.restic()):
             out.append(f"the program `{env.restic()}` is not installed: restic 0.17 or newer")
         elif unfit := self._unfit():
@@ -214,7 +215,7 @@ class Restic(Snapshot):
         return ""
 
     def _ready(self) -> None:
-        location = self.project.spec.snapshot_location
+        location = self.project.snapshot_location
         problem = location_problem(location) if location else ""
         if missing := ([f"{problem}: set it in {MANIFEST}"] if problem else []) + self._missing():
             raise PartError("cannot take a snapshot yet:\n" + "\n".join(f"  {m}" for m in missing))
@@ -231,7 +232,7 @@ class Restic(Snapshot):
         return line if self.project.isolation.trusts_env() else self.project.environment.argv(line)
 
     def _repository(self) -> str:
-        return f"{self.project.spec.snapshot_location.rstrip('/')}/{self.project.spec.uuid}"
+        return f"{self.project.snapshot_location.rstrip('/')}/{self.project.spec.uuid}"
 
     def _capture(self, command: Sequence[str]) -> CompletedProcess[str]:
         try:

@@ -160,7 +160,8 @@ def test_first_run_second_run_list_restore(sandbox):
 
 @pytest.mark.parametrize("lines", ["node_modules\ndist\n!web/dist\n", "web/dist\nnode_modules/*\n/dist\n",
                                    "dist\n!dist\nweb/node_modules\n",
-                                   "build/*\nnode_modules/*\ndist/*\n!web/dist\n", "trash\n!sub/trash\nbuild/*\n"])
+                                   "build/*\nnode_modules/*\ndist/*\n!web/dist\n", "trash\n!sub/trash\nbuild/*\n",
+                                   "$PWD/tree/dist\n${PWD}/tree/trash/*\n$PWD/web/dist\n"])
 def test_cl9_matches_as_restic_does(sandbox, lines):
     """What cl9 takes a `.resticignore` to leave out is what restic leaves out: drift between the two shows here."""
     p = sandbox.project("p")

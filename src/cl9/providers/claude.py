@@ -301,6 +301,7 @@ class ClaudeCode(Agent):
         p = self.project
         self.command()  # refuses without the isolation asked for: before anything is installed
         p.environment.ready()
+        self._heard()
         if p.state.session:
             return self._launch(self.command())
         sid = str(uuid.uuid4())
@@ -313,6 +314,16 @@ class ClaudeCode(Agent):
             p.state.session = ""
             p.state.save(p.path)
             raise
+
+    def _heard(self) -> None:
+        """An agent whose hook is not there never reports, and would be taken for stopped while it runs. An outdated script is no reason."""
+        try:
+            missing = "" if (self.project.path / SCRIPT).is_file() else f"{SCRIPT} missing"
+            missing = missing or settings_problem(self.project.path)
+        except SettingsError as e:
+            missing = str(e)
+        if missing:
+            raise PartError(f"nothing started, cl9 would not hear from the agent: {missing}: `cl9 doctor --fix`")
 
     def here(self) -> str:
         return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
