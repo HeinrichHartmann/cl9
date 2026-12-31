@@ -512,9 +512,9 @@ def register(path: str, uuid: str, target: str, move: str, copy: str) -> dict:
     idx = index.load()
     idx.remote = [r for r in idx.remote if r.uuid != uuid]
     if entry := idx.by_uuid(uuid):
-        entry.path = str(final)
+        entry.path, entry.found, entry.observed = str(final), True, index.now()
     else:
-        idx.register(uuid, final)
+        idx.register(uuid, final, project.spec.name)
     idx.save()
     record.remove(final)
     try:

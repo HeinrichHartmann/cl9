@@ -259,6 +259,11 @@ def fix(d, *args):
     return r
 
 
+def import_(d):
+    r = CliRunner().invoke(main, ["registry", "import", str(d), "--yes"])
+    assert r.exit_code == 0, r.output
+
+
 def test_children_come_from_the_index(tmp_path):
     boss = make(tmp_path, "boss")
     parent_files = {p: p.read_bytes() for p in boss.rglob("*") if p.is_file()}
@@ -283,6 +288,8 @@ def test_unregistered_folder_is_invisible(tmp_path):
     assert [e.uuid for e, _ in projects.registered()] == [Manifest.load(boss).uuid]
     assert "not registered" in texts(kid, "project")
     fix(kid)
+    assert projects.children_of(Manifest.load(boss)) == []  # `doctor` registers nothing
+    import_(kid)
     assert [c.name for c in projects.children_of(Manifest.load(boss))] == ["kid"]
 
 
@@ -301,8 +308,10 @@ def test_doctor_moved_copied_symlinked(tmp_path):
     shutil.rmtree(copy)
     moved = tmp_path / "moved"
     a.rename(moved)
-    assert "moved" in texts(moved)
+    assert "moved" in texts(moved) and "cl9 registry import ." in texts(moved)
     fix(moved)
+    assert [e.path for e in index.load().projects] == [str(a.resolve())]
+    import_(moved)
     e = index.load().by_uuid(uuid)
     assert e.path == str(moved.resolve()) and len(index.load().projects) == 1
 
@@ -525,7 +534,7 @@ def test_migrations_from_standard_1(tmp_path):
     fix(old)
     m = Manifest.load(old)
     assert (m.standard, State.load(old).parent_uuid) == (6, Manifest.load(boss).uuid) and m.uuid
-    assert index.load().by_uuid(m.uuid).path == str(old.resolve())
+    assert index.load().by_uuid(m.uuid) is None
     text = (old / "cl9.toml").read_text()
     assert text.replace(f'uuid = "{m.uuid}"\n', "") \
         == STANDARD1.replace("standard = 1", "standard = 6").replace(
@@ -803,7 +812,9 @@ def test_an_entry_that_is_removed_is_gone(tmp_path):
     idx.projects = [e for e in idx.projects if e.uuid != uuid]
     idx.save()
     assert [m.name for _, m in projects.registered()] == ["kid"]
-    fix(a)  # the returning folder is registered again, under its own uuid
+    fix(a)
+    assert index.load().by_uuid(uuid) is None
+    import_(a)  # the returning folder is registered again, under its own uuid
     assert index.load().by_uuid(uuid).path == str(a.resolve())
 
 
@@ -818,17 +829,14 @@ def test_global_doctor(tmp_path):
     (b / "cl9.toml").unlink()
     before = index.file().read_text()
     r = CliRunner().invoke(main, ["global", "doctor", "--fix"])
-    assert r.exit_code == 1 and "remove" in r.output and index.file().read_text() == before
-    assert not (env.home() / "backups").exists()
-    r = CliRunner().invoke(main, ["global", "doctor", "--fix", "--yes"])
+    assert r.exit_code == 0 and "folder missing" in r.output and "manifest missing" in r.output, r.output
+    assert index.file().read_text() == before and not (env.home() / "backups").exists()
+    r = CliRunner().invoke(main, ["registry", "refresh"])
     assert r.exit_code == 0, r.output
-    (backup,) = (env.home() / "backups").iterdir()
-    assert (backup / "index.toml").read_text() == before
-    assert {e.path for e in index.load().projects} == {str(c.resolve()), str(d.resolve())}
-    r = CliRunner().invoke(main, ["global", "doctor", "--fix", "--yes"])
-    assert r.exit_code == 0 and len(list((env.home() / "backups").iterdir())) == 1
-    with pytest.raises(click.ClickException, match="no project 'a'"):
-        broadcast.named(("a",))
+    assert {e.path for e, _ in projects.registered()} == {str(c.resolve()), str(d.resolve())}
+    assert len(index.load().projects) == 4
+    with pytest.raises(click.ClickException, match="no project 'zzz'"):
+        broadcast.named(("zzz",))
 
 
 def run_hook(root, event, sid="s1"):

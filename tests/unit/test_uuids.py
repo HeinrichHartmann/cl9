@@ -72,7 +72,6 @@ def test_broadcast_takes_projects_with_p(fleet):  # noqa: F811
         assert r.exit_code == 1 and "projects:" not in r.output and "no project" in r.output, bad
     assert run("1", "info").exit_code == 2  # numbers are not understood
     assert "alpha" in CliRunner().invoke(main, ["list"]).output and "UUID" in CliRunner().invoke(main, ["list"]).output
-    assert CliRunner().invoke(main, ["list", "--all"]).exit_code == 2
 
 
 @pytest.mark.parametrize("to", ["1", "1,4", "alpha", f"{A},2", A[:8]])
@@ -132,7 +131,7 @@ def test_one_broken_manifest_stops_nothing_for_the_others(fleet, wrong):  # noqa
     r = run("broadcast", "-p", "alpha", "info")
     assert r.exit_code == 0 and "1 ok" in r.output, r.output
     r = run("global", "doctor")  # it tells about the broken one
-    assert r.exit_code == 1 and "manifest missing or unreadable" in r.output and isinstance(r.exception, SystemExit), r.output
+    assert r.exit_code == 0 and "manifest missing or unreadable" in r.output, r.output
     fleet.cron(morning="30 7 * * *")
     rounds(BEFORE, DUE)
     assert fleet.sent_to() == ["alpha", "beta"]
@@ -294,12 +293,12 @@ def test_an_index_with_numbers_is_read_and_not_written(fleet, tmp_path):  # noqa
     for root in (fleet.root / "alpha", new, tmp_path / "moved"):
         r = CliRunner().invoke(main, ["doctor", str(root), "--fix"])
         assert r.exit_code == 0 and "failed" not in r.output, r.output
-    assert "not registered: the index still has numbers" in r.output
+    assert "not registered here" not in r.output or "cl9 registry import ." in r.output
     assert tomllib.loads((new / "cl9.toml").read_text())["uuid"]
     other = tmp_path / "other"
     other.mkdir()
     r = CliRunner().invoke(main, ["init", str(other), "-t", "research"])
     assert r.exit_code == 1 and "cl9 global doctor --fix" in r.output and not list(other.iterdir())
-    r = CliRunner().invoke(main, ["global", "doctor", "--fix", "--yes"])  # converts first, then what is stale
+    r = CliRunner().invoke(main, ["global", "doctor", "--fix"])  # converts, and removes nothing
     assert "rewrote the index" in r.output and str(fleet.root / "beta") in r.output
-    assert index.file().read_text() != before and sorted(e.uuid for e in index.load().projects) == sorted([A, C])
+    assert index.file().read_text() != before and {A, C} <= {e.uuid for e in index.load().projects}

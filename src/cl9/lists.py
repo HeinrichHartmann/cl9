@@ -53,28 +53,40 @@ def _here(reg: projects.Registered) -> list[dict]:
     return out
 
 
-def everything(as_json: bool, local: bool) -> None:
-    """All projects; with some elsewhere, and not `local`, those too, each with the node it is on."""
+def everything(as_json: bool, local: bool, stopped: bool = False) -> None:
+    """The active and unknown projects; with some elsewhere, and not `local`, those too, each with the node it is on. With
+    `stopped` also the stopped ones, and the state of each."""
     reg = projects.registered()
     out, keys, errors = _here(reg), ("project", "uuid", "agent", "path"), []
-    registry.saw({p["uuid"]: p["project"] for p in out if p["project"] != registry.MISSING})
-    if not local and index.load().remote:
-        rows, errors = registry.view()
+    registry.saw(p["uuid"] for p in out if p["project"] != registry.MISSING)
+    idx = index.load()
+    over = [e for e in (idx.projects if local else idx.entries()) if idx.stopped(e)] if stopped else []
+    elsewhere = not local and any(not idx.stopped(r) for r in idx.remote)
+    if stopped:
+        out = [{**p, "state": "active"} for p in out]
+    if elsewhere or any(isinstance(e, index.RemoteEntry) for e in over):
+        rows, errors = registry.view() if elsewhere else ([], [])
         seen = registry.seen()
-        out = [{**p, "machine": registry.LOCAL, "reached": True, "problem": "", "seen": seen.get(p["uuid"], ("", ""))[0] or None}
-               for p in out]
-        out = sorted(out + rows, key=lambda p: (p["project"].casefold(), p["uuid"]))
+        out = [{**p, "machine": registry.LOCAL, "reached": True, "problem": "", "seen": seen.get(p["uuid"]) or None} for p in out]
+        if stopped:
+            rows = [{**p, "state": "active" if p["reached"] else "unknown"} for p in rows]
+        out = out + rows
         keys = ("project", "uuid", "node", "agent", "path")
+    out += [_stopped(e, "machine" in keys or "node" in keys) for e in over]
+    out = sorted(out, key=lambda p: (p["project"].casefold(), p["uuid"])) if "node" in keys or over else out
     places: dict[str, list[str]] = {}
     for p in out:
-        if not p.get("problem"):
-            places.setdefault(p["uuid"], []).append(p.get("machine", registry.LOCAL))
+        if not p.get("problem") and p.get("state") != "stopped":
+            machine = p.get("machine", registry.LOCAL)
+            places.setdefault(p["uuid"], []).append(p["path"] if machine == registry.LOCAL else f"ssh://{machine}{p['path']}")
+    if stopped:
+        keys = (*keys[:-1], "state", keys[-1])
     _add_moving(out)
     if as_json:
         show(out, keys, True, "")
     else:
         handles = [(p["uuid"], "" if p["project"] == registry.MISSING else p["project"]) for p in out]
-        show([_shown(p, handles) for p in out], keys, False, "no projects yet: `cl9 init`")
+        show([{"state": None, **_shown(p, handles)} for p in out], keys, False, "no projects yet: `cl9 init`")
     for error in errors:
         click.echo(error, err=True)
     for p in out:
@@ -84,7 +96,17 @@ def everything(as_json: bool, local: bool) -> None:
     for uuid, on in places.items():
         if len(on) > 1:
             newer = f"; the newer one is at {begun[uuid]['target']}, where a move that has not finished goes" if uuid in begun else ""
-            click.echo(f"conflict: {uuid} is in several places: {', '.join(on)}{newer}", err=True)
+            click.echo(f"error: {uuid} is active at two locations: {', '.join(on)}; cl9 does not choose{newer}", err=True)
+
+
+def _stopped(e: index.Entry | index.RemoteEntry, nodes: bool) -> dict:
+    """The row of a stopped entry: what the registry has, nobody is asked."""
+    at = registry.located(e) if isinstance(e, index.RemoteEntry) else None
+    row = {"project": e.name or registry.MISSING, "uuid": e.uuid, "agent": None, "outdated": False,
+           "path": at.path if at else e.place, "state": "stopped"}
+    if nodes:
+        row |= {"machine": at.label if at else registry.LOCAL, "reached": False, "problem": "", "seen": registry.seen().get(e.uuid)}
+    return row
 
 
 def _add_moving(rows: list[dict]) -> None:
@@ -111,7 +133,7 @@ def _shown(p: dict, handles: list[tuple[str, str]]) -> dict:
     machine = p.get("machine", registry.LOCAL)
     note = p.get("problem", "")
     if note and p["seen"]:
-        note += f", seen {local_time(p['seen'])}"
+        note += f" since {local_time(p['seen'])}" if note == "not reached" else f", seen {local_time(p['seen'])}"
     agent = f"{p['agent']}, outdated" if p["agent"] and p["outdated"] else p["agent"]
     return {**p, "uuid": projects.shorten(p["uuid"], handles), "node": (registry.node(None) if machine == registry.LOCAL else machine) + (f" ({note})" if note else ""),
             "path": home(p["path"]) if machine == registry.LOCAL else p["path"], "agent": "in migration" if p.get("migration") else agent}

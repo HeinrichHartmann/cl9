@@ -24,13 +24,12 @@ class _Isolation(Migration):
         return Project(self.project.path, replace(self.project.spec, isolation="unix-user"))
 
     def _register(self, path: Path) -> None:
-        """With the switch itself: the index never names a folder that is gone once this is done."""
+        """With the switch itself: the index never names a folder that is gone once this is done. A project that is not registered
+        stays so."""
         idx = index.load()
         if entry := idx.by_uuid(self.project.spec.uuid):
-            entry.path = str(path)
-        else:
-            idx.register(self.project.spec.uuid, path)
-        idx.save()
+            entry.path, entry.found, entry.observed = str(path), True, index.now()
+            idx.save()
 
     def _finding(self, step: Callable[[], Project]) -> Project:
         """A failure after the move leaves the shell in a folder that is gone: say where to go on."""

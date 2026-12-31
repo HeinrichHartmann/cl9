@@ -101,29 +101,25 @@ def test_info_shows_screen_launch_argv(sandbox):
     assert s["launch"][0] == "caffeinate" and s["launch"][-1].endswith("fake-claude")  # direnv in between if installed
 
 
-def test_global_doctor_removes_stale_entries(sandbox):
+def test_global_doctor_keeps_stale_entries_and_refresh_stops_them(sandbox):
     _, kid, _ = portfolio(sandbox)
     gone = uuid(kid)
     shutil.rmtree(kid)
-    r = sandbox.cl9("global", "doctor", check=False)
-    assert r.returncode == 1 and re.search(rf"error\s+{gone[:4]}\s", r.stdout) and str(kid.resolve()) in r.stdout
-    assert sandbox.cl9("global", "doctor", "--fix", check=False).returncode == 1
-    assert not (sandbox.cl9_home / "backups").exists()
-    assert sandbox.cl9("global", "doctor", "--fix", "--yes").returncode == 0
-    assert len(list((sandbox.cl9_home / "backups").iterdir())) == 1
+    r = sandbox.cl9("global", "doctor", "--fix")
+    assert re.search(rf"warn\s+{gone[:4]}\s", r.stdout) and str(kid.resolve()) in r.stdout
+    assert gone in (sandbox.cl9_home / "index.toml").read_text() and not (sandbox.cl9_home / "backups").exists()
+    sandbox.cl9("registry", "refresh")
     assert " kid|" not in sandbox.cl9("broadcast", "info").stdout
     assert [d["project"] for d in json.loads(sandbox.cl9("list", "--json").stdout)] == ["boss", "playground"]
-    assert gone not in (sandbox.cl9_home / "index.toml").read_text()
+    assert gone in (sandbox.cl9_home / "index.toml").read_text()
     r = sandbox.cl9("broadcast", "-p", gone, "info", check=False)
     assert r.returncode != 0 and "no project" in r.stderr
-    sandbox.cl9("global", "doctor", "--fix", "--yes")  # second run: no-op, no new backup
-    assert len(list((sandbox.cl9_home / "backups").iterdir())) == 1
 
 
 def test_global_doctor_uuid_mismatch(sandbox):
     _, kid, _ = portfolio(sandbox)
     m = kid / "cl9.toml"
     m.write_text(re.sub(r'uuid = "[^"]*"', 'uuid = "other"', m.read_text()))
-    assert sandbox.cl9("global", "doctor", check=False).returncode == 1
-    sandbox.cl9("global", "doctor", "--fix", "--yes")
-    assert sandbox.cl9("global", "doctor").returncode == 0
+    assert "holds another project" in sandbox.cl9("global", "doctor").stdout
+    sandbox.cl9("registry", "refresh")
+    assert "holds another" not in sandbox.cl9("global", "doctor").stdout

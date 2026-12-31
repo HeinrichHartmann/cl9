@@ -173,8 +173,8 @@ class Project:
             raise PartError(why)
         self.storage.check()
 
-    def fix(self) -> None:
-        """Create the target state; stops at the first failure.
+    def fix(self, register: bool = False) -> None:
+        """Create the target state; stops at the first failure. `register`: `init` adds it to the registry.
 
         The files at the root come after the parts: `bd init` must find them as the owner left them, and the context
         names what a part has just created. The storage has a second turn at the end, for what others committed."""
@@ -186,7 +186,7 @@ class Project:
             self.state = State.load(self.path)
             self._use(Manifest.load(self.path))
         self.isolation.fix()
-        projects.fix(self)
+        projects.fix(self, register)
         for name, part in self.parts.items():
             if name != "isolation":
                 part.fix()

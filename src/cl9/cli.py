@@ -125,7 +125,7 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
     if found.at is None:
         ctx.meta[CHOSEN] = found.uuid, Path(found.path)
         if projects.holds(found.path, found.uuid):
-            registry.saw({found.uuid: found.name})
+            registry.saw([found.uuid])
         return
     if given.get("file", "-") != "-":
         raise click.UsageError(f"-f names a file on this machine, which {found.at.label} cannot read: pipe it in instead, "
@@ -615,10 +615,11 @@ def _move(target: str | None, handover: bool, force: bool) -> None:
 # ---- not about one project ----------------------------------------------------------------------
 
 @main.command("list")
+@click.option("--all", "stopped", is_flag=True, help="Also the stopped projects, and each one's state")
 @_json
-def list_(as_json: bool) -> None:
-    """List all projects, also those on other machines: what each agent is doing, and the folder."""
-    lists.everything(as_json, click.get_current_context().meta[LOCAL_ONLY])
+def list_(as_json: bool, stopped: bool) -> None:
+    """List the active and unknown projects, also those on other machines: what each agent is doing, and the folder."""
+    lists.everything(as_json, click.get_current_context().meta[LOCAL_ONLY], stopped)
 
 
 @main.command()
@@ -670,13 +671,13 @@ def init(where: str, name: str | None, ptype: str, parent: str, agent: str, agen
             click.echo("dry run: the folder would be made; nothing written")
             return
         root.mkdir()
-    if not dry_run and not doctor.fixed(project):
+    if not dry_run and not doctor.fixed(project, register=True):
         if missing and not any(root.iterdir()):
             root.rmdir()  # made just now, and refused before anything was put in it
         sys.exit(1)
     doctor.show(doctor.look(project))
     if not dry_run:
-        registry.saw({spec.uuid: spec.name})
+        registry.saw([spec.uuid])
     if dry_run:
         click.echo("dry run: nothing written")
 
@@ -723,23 +724,27 @@ def registry_import(locations: tuple[str, ...], yes: bool) -> None:
     if ctx.meta[LOCAL_ONLY] and any(_location(w) for w in locations):
         raise click.UsageError("--local: a location is on another machine")
     found = registry.plan_import(locations)
-    offered = [*found.new, *found.moved]
+    offered = [*found.new, *found.moved, *found.back]
     hs = registry.handles() + [(p.uuid, p.name) for p in found.new]
     for p in offered:
-        click.echo(f"  {projects.shorten(p.uuid, hs)}  {p.name:<24} {p}{'  (new location)' if p in found.moved else ''}")
+        note = "  (new location)" if p in found.moved else "  (there again)" if p in found.back else ""
+        click.echo(f"  {projects.shorten(p.uuid, hs)}  {p.name:<24} {p}{note}")
     if found.passed:
         click.echo(f"passed over {found.passed} folder(s) that are not projects")
     for error in found.errors:
         click.echo(f"Error: {error}", err=True)
+    for warn in found.warns:
+        click.echo(f"Warning: {warn}", err=True)
+    changed = len(found.moved) + len(found.back)
     if not offered:
         if not found.errors:
             click.echo("nothing new")
     elif not yes and not sys.stdin.isatty():
         click.echo("Error: confirm on a terminal or pass --yes; nothing added", err=True)
         ctx.exit(1)
-    elif yes or click.confirm(f"add {len(found.new)}, change {len(found.moved)}?"):
-        registry.apply(offered)
-        click.echo(f"added {len(found.new)}, changed {len(found.moved)}")
+    elif yes or click.confirm(f"add {len(found.new)}, change {changed}?"):
+        registry.apply(offered, found.replaced)
+        click.echo(f"added {len(found.new)}, changed {changed}")
     else:
         click.echo("nothing added")
     ctx.exit(1 if found.errors else 0)
@@ -748,16 +753,17 @@ def registry_import(locations: tuple[str, ...], yes: bool) -> None:
 @registry_.command("list")
 @click.option("--json", "as_json", is_flag=True, help="Print a JSON array")
 def registry_list(as_json: bool) -> None:
-    """What the registry holds, with when each was last reached. Asks nobody."""
+    """What the registry holds, with when each was last reached and its state. Asks nobody."""
     local = click.get_current_context().meta[LOCAL_ONLY]
-    known, idx = registry.seen(), index.load()
-    rows = [(m.name if m else known.get(e.uuid, ("", ""))[1], e.uuid, e.path) for e, m in projects.registered()]
-    if not local:
-        rows += [(known.get(r.uuid, ("", ""))[1], r.uuid, r.location) for r in idx.remote]
+    known, idx, silent = registry.seen(), index.load(), index.unreached()
+    names = {e.path: m.name for e, m in projects.registered(stopped=True) if m}
+    rows = [(names.get(e.place) or e.name, e.uuid, e.place, registry.state_of(idx, e, silent))
+            for e in (idx.projects if local else idx.entries())]
     lines, begun = migration.moving_lines(), migration.moves()
-    rows += [(begun[u]["name"], u, begun[u]["source"]) for u in lines if u not in {r[1] for r in rows}]
+    rows += [(begun[u]["name"], u, begun[u]["source"], "active") for u in lines if u not in {r[1] for r in rows}]
     rows.sort(key=lambda r: (r[0].casefold(), r[1]))
-    data = [{"name": name, "uuid": uuid, "location": at, "seen": known.get(uuid, ("", ""))[0] or None} for name, uuid, at in rows]
+    data = [{"name": name, "uuid": uuid, "location": at, "seen": known.get(uuid) or None, "state": state}
+            for name, uuid, at, state in rows]
     for d in data:  # what a folder here says, unless a move begun here says more
         if line := lines.get(d["uuid"]) or not d["location"].startswith("ssh://") and migration.in_migration(Path(d["location"])):
             d["migration"] = line
@@ -767,7 +773,7 @@ def registry_list(as_json: bool) -> None:
     hs = [(d["uuid"], d["name"]) for d in data]
     shown = [{**d, "uuid": projects.shorten(d["uuid"], hs), "location": lists.home(d["location"]),
               "seen": lists.local_time(d["seen"]) if d["seen"] else None} for d in data]
-    lists.show(shown, ("name", "uuid", "location", "seen"), False, "no projects yet: `cl9 init`")
+    lists.show(shown, ("name", "uuid", "location", "seen", "state"), False, "no projects yet: `cl9 init`")
     for d in data:
         if "migration" in d:
             click.echo(f"{d['name']}: {d['migration']}", err=True)
@@ -775,15 +781,42 @@ def registry_list(as_json: bool) -> None:
 
 @registry_.command("refresh")
 def registry_refresh() -> None:
-    """Go to every project: is its machine reached, is it at its location, can its folder be listed? Notes when it was
-    reached, names what failed, and changes nothing else."""
+    """Look at every project: is it at its location? Only observations are noted: found or not there. A machine that does not
+    answer changes nothing, and no entry is removed."""
     ctx = click.get_current_context()
-    failed = registry.refresh(ctx.meta[LOCAL_ONLY])
+    observed = registry.refresh(ctx.meta[LOCAL_ONLY])
     hs = registry.handles()
-    for which, name, at, why in failed:
-        click.echo(f"  {projects.shorten(which, hs)}  {name or '-':<24} {at}: {why}")
-    click.echo(f"{len(failed)} failed" if failed else "all reached")
+    for o in observed:
+        click.echo(f"  {projects.shorten(o.uuid, hs)}  {o.name or '-':<24} {o.place}: {o.text}")
+    failed = sum(o.failed for o in observed)
+    click.echo(f"{failed} could not be looked at" if failed else "all looked at")
     ctx.exit(1 if failed else 0)
+
+
+@registry_.command("retire")
+@click.argument("node", metavar="ssh://NODE")
+def registry_retire(node: str) -> None:
+    """Note that a machine is gone: its projects read as stopped and stay known, to be imported elsewhere. Changes no files."""
+    at = _location(node)
+    if at is None or at.path:
+        raise click.UsageError("give the machine alone: ssh://[user@]server")
+    try:
+        count = registry.retire(at)
+    except LookupError as e:
+        raise click.ClickException(str(e.args[0])) from None
+    click.echo(f"{at.label} is retired: {count} project(s) stopped")
+
+
+@registry_.command("forget")
+@click.argument("uuid")
+def registry_forget(uuid: str) -> None:
+    """Remove the project with this UUID (or its beginning) from this registry. Its files stay."""
+    try:
+        gone = registry.forget(uuid)
+    except LookupError as e:
+        raise click.ClickException(str(e.args[0])) from None
+    for e in gone:
+        click.echo(f"forgotten: {e.uuid}  {e.name or '-'}  {e.place}")
 
 
 @main.command("_look", hidden=True)
@@ -908,45 +941,29 @@ def global_() -> None:
 
 
 @global_.command("doctor")
-@click.option("--fix", is_flag=True, help="Convert a machine that still has numbers (backed up first); show the plan for stale entries")
-@click.option("--yes", is_flag=True, help="With --fix: also remove the stale entries (index backed up first)")
-def global_doctor_cmd(fix: bool, yes: bool) -> None:
-    """Check the index and cl9d's records. Exit 1 on errors (not converted, stale entries); warnings do not fail."""
+@click.option("--fix", is_flag=True, help="Convert a machine that still has numbers (backed up first)")
+def global_doctor_cmd(fix: bool) -> None:
+    """Check the registry and cl9d's records. Exit 1 on errors (not converted, one uuid active at two locations); warnings do not
+    fail. No entry is removed here."""
     if fix and global_doctor.unconverted():
         for line in global_doctor.convert():
             click.echo(line)
+    elif fix:
+        click.echo("nothing to fix")
     old = global_doctor.unconverted()
     errors, warns = global_doctor.check()
-    reg = projects.registered()
-    gone, unknown = ([], []) if click.get_current_context().meta[LOCAL_ONLY] else registry.gone()
-    warns += unknown
+    if not click.get_current_context().meta[LOCAL_ONLY]:
+        warns += registry.check_elsewhere()
     hs = registry.handles()
     if old:
         click.echo(f"  {click.style('error', fg='red')} this machine still has project numbers (before standard 5): "
                    "stop cl9d, then `cl9 global doctor --fix`")
-    for e, msg in errors:
-        click.echo(f"  {click.style('error', fg='red')} {projects.short(e.uuid, reg)}  {msg}")
-    for r, msg in gone:
-        click.echo(f"  {click.style('error', fg='red')} {projects.shorten(r.uuid, hs)}  {msg}")
+    for which, msg in errors:
+        click.echo(f"  {click.style('error', fg='red')} {projects.shorten(which, hs)}  {msg}")
     for msg in warns:
         click.echo(f"  {click.style('warn ', fg='yellow')} {msg}")
-    if fix and (errors or gone):
-        click.echo("plan:")
-        for e, _ in errors:
-            click.echo(f"  remove  {projects.short(e.uuid, reg)}  {e.path}")
-        for r, _ in gone:
-            click.echo(f"  remove  {projects.shorten(r.uuid, hs)}  {r.location}")
-        if not yes:
-            click.echo("plan only: re-run with --fix --yes to apply")
-            click.echo("result: error (plan not applied)")
-            sys.exit(1)
-        else:
-            click.echo(f"backup: {global_doctor.remove(index.load(), [e for e, _ in errors], [r for r, _ in gone])}")
-            errors, gone = [], []
-    elif fix:
-        click.echo("nothing to fix")
-    click.echo(f"result: {'error' if errors or gone or old else 'warn' if warns else 'ok'}")
-    sys.exit(1 if errors or gone or old else 0)
+    click.echo(f"result: {'error' if errors or old else 'warn' if warns else 'ok'}")
+    sys.exit(1 if errors or old else 0)
 
 
 def _ui_options(f):

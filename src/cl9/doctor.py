@@ -37,10 +37,10 @@ def show(found: Found, verbose: bool = False) -> None:
         click.echo(f"  {click.style(sev.ljust(5), fg=COLORS[sev])} {name:<13} {text}".rstrip())
 
 
-def fixed(project: Project) -> bool:
+def fixed(project: Project, register: bool = False) -> bool:
     """Fix it; False when that failed, which is reported here. What was done before stays."""
     try:
-        project.fix()
+        project.fix(register)
     except (OSError, RuntimeError) as e:
         click.echo(click.style(f"failed: {e}", fg="red"))
         return False

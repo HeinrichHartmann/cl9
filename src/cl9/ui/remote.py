@@ -229,7 +229,7 @@ class RemoteLive(Feed):
 
     def _state(self) -> dict:
         return {"type": "state", "current": self._current, "problem": self._problem, "machine": self.at.label,
-                "seen": registry.seen().get(self.uuid, ("", ""))[0] or None}
+                "seen": registry.seen().get(self.uuid) or None}
 
     # -- the session ---------------------------------------------------------------------------
     def run(self) -> None:
@@ -352,8 +352,8 @@ class RemoteLive(Feed):
 
     def _saw(self) -> None:
         """Note the contact, under the name the registry has: this does not ask for one."""
-        if name := registry.seen().get(self.uuid, ("", ""))[1]:
-            registry.saw({self.uuid: name})
+        if self.uuid in registry.seen():
+            registry.saw([self.uuid])
 
     def _ended(self, problem: str) -> None:
         with self._changed:

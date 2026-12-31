@@ -162,6 +162,7 @@ def test_a_clone_is_set_up_from_its_manifest(sandbox):
     sandbox.run(["git", "clone", "-q", p, clone])
     shutil.rmtree(p)
     sandbox.cl9("doctor", "--fix", cwd=clone, check=False)
+    sandbox.cl9("registry", "import", ".", "--yes", cwd=clone)
     assert (clone / ".cl9/AGENTS.md").is_file() and str(clone.resolve()) in sandbox.cl9("registry", "list", "--json").stdout
 
 

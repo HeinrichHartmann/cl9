@@ -27,12 +27,13 @@ def test_lifecycle(sandbox):
     for _ in range(2):
         for p in portfolio:
             sandbox.cl9("doctor", p, "--fix")
+        sandbox.cl9("registry", "import", old, "--yes")  # `doctor` registers nothing
 
     sandbox.git(old, "add", "cl9.toml")  # the upgrade leaves the commit to the agent
     sandbox.git(old, "commit", "-q", "-m", "manifest")
 
     index = tomllib.loads((sandbox.cl9_home / "index.toml").read_text())["project"]
-    assert all(set(e) == {"uuid", "path", "registered"} for e in index)
+    assert all(set(e) == {"uuid", "name", "path", "found", "observed"} for e in index)
     assert {e["path"] for e in index} == {str(p.resolve()) for p in portfolio}
     problems = []
     for p in portfolio:

@@ -17,7 +17,7 @@ from typing import TextIO
 
 import click
 
-from . import projects, registry
+from . import index, projects, registry
 from .location import Location
 from .manifest import (
     MANIFEST,
@@ -99,16 +99,31 @@ def _picked(path: Path | None) -> Project:
     if root is None:
         raise click.ClickException(f"not in a cl9 project (no {MANIFEST} above here)")
     try:
-        return Project.load(root)
+        project = Project.load(root)
     except ManifestError as e:
         raise click.ClickException(str(e)) from None
+    if path is None:
+        _say_unregistered(project)
+    return project
+
+
+def _say_unregistered(project: Project) -> None:
+    """Only `init` and `import` register (ADR 0031 §7): a command in a folder that is not says so, and goes on."""
+    if project.isolation.inside():
+        return  # the index is the operator's
+    try:
+        state, _ = projects.identity_state(project, index.load())
+    except index.IndexCorrupt:
+        return  # whatever needs the index says so
+    if state != "ok":
+        click.echo(f"{project.spec.name}: {projects.NOT_REGISTERED}", err=True)
 
 
 def _chosen(uuid: str, path: Path) -> Project:
     """The project registered at `path`, and no other: not one that has taken its place, nor one around it."""
     if not manifest_file(path):
         raise click.ClickException(f"{path} has no {MANIFEST}: the project has moved or is gone; nothing ran")
-    project = _picked(path)
+    project = _picked(path)  # with a path: `-p` chose it, from the registry or from another machine's
     if project.spec.uuid not in ("", uuid):
         raise click.ClickException(f"{path} has another project by now; nothing ran")
     return project
@@ -201,12 +216,13 @@ class Target:
 
 
 def select(uuids: list[str], label: tuple[str, str] | None) -> list[Target]:
-    """The projects of the index, or those of them with these uuids, and with this label."""
-    reg = projects.registered()
+    """The projects of the index, or those of them with these uuids, and with this label. Not one that is active at two locations:
+    cl9 does not choose."""
+    reg, twice = projects.registered(), projects.doubled(index.load())
     want = {u.casefold() for u in uuids}
     out = []
     for e, m in reg:
-        if uuids and e.uuid.casefold() not in want:
+        if e.uuid in twice or uuids and e.uuid.casefold() not in want:
             continue
         if label and (m is None or m.selector_labels().get(label[0]) != label[1]):
             continue
@@ -231,7 +247,7 @@ def gather(uuids: list[str], wanted: list[tuple[str, str]], local: bool, changin
         t = Target(uuid, projects.shorten(uuid, handles), name or registry.MISSING, path, None if at else manifests.get(path), node=node, at=at)
         if not at:
             if t.manifest and t.manifest.uuid.casefold() not in ("", key):  # another project lies there now
-                t.name, t.problem = registry.seen().get(uuid, ("", ""))[1] or registry.MISSING, registry.OTHER
+                t.name, t.problem = registry.name_of(uuid) or registry.MISSING, registry.OTHER
             elif t.manifest:
                 t.labels, t.standard = t.manifest.selector_labels(), t.manifest.standard
             elif changing:
@@ -257,7 +273,7 @@ def named(which: tuple[str, ...], local: bool = False) -> list[str]:
     out = []
     for word in (w for value in which for w in value.split(",")):
         try:
-            out.append(registry.find(word.strip(), local).uuid)
+            out.append(registry.find(word.strip(), local, among_stopped=False).uuid)
         except LookupError as e:
             raise click.ClickException(str(e.args[0])) from None
     return out

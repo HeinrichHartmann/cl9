@@ -421,8 +421,9 @@ def test_leftovers_in_two_places_name_the_newer(here, server, monkeypatch):
         assert move(old, THERE).exit_code == 1
     (old / RECORD).unlink()  # by hand: both can start now
     here.cl9("doctor", "--fix", cwd=old, check=False)
+    here.cl9("registry", "import", ".", "--yes", cwd=old)  # the owner takes it back: `doctor` registers nothing
     r = cl9("list")
-    assert "is in several places" in r.output and f"the newer one is at {THERE}" in r.output, r.output
+    assert "is active at two locations" in r.output and f"the newer one is at {THERE}" in r.output, r.output
 
 
 # ---- terminals nobody knows ---------------------------------------------------------------------

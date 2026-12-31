@@ -206,6 +206,9 @@ def test_the_way_back_goes_on_after_any_failure(linux, host, tmp_path, fails):
 
 
 def test_a_failure_between_the_move_and_the_switch(linux, host, tmp_path, monkeypatch):
+    idx = index.load()  # as `init` does
+    idx.register(UUID, linux)
+    idx.save()
     assert migrate("unix-user").exit_code == 0
     new, back = unix_user.HOMES / "cl9-my-app/My App", tmp_path / "back"
     os.chdir(new)

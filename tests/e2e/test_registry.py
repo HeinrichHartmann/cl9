@@ -32,8 +32,8 @@ def seen(sandbox):
 
 def entries(sandbox):
     found = index(sandbox.cl9_home).get("remote", [])
-    assert all(set(r) == {"uuid", "location"} for r in found)
-    return [(seen(sandbox).get(r["uuid"], {}).get("name"), r["location"]) for r in found]
+    assert all(set(r) == {"uuid", "name", "location", "found", "observed"} for r in found)
+    return [(r["name"], r["location"]) for r in found]
 
 
 def age(sandbox):
@@ -43,7 +43,9 @@ def age(sandbox):
 
 
 def times(sandbox):
-    return {row["name"]: row["seen"] for row in seen(sandbox).values()}
+    idx = index(sandbox.cl9_home)
+    names = {r["uuid"]: r["name"] for r in [*idx.get("project", []), *idx.get("remote", [])]}
+    return {names[u]: row["seen"] for u, row in seen(sandbox).items()}
 
 
 def imports(sandbox, *locations, **kw):
@@ -103,9 +105,9 @@ def test_not_a_project(sandbox, what):
 def test_a_copy_is_two_places(sandbox):
     mars = sandbox.project("mars")
     shutil.copytree(mars, sandbox.projects / "copy")
-    r = imports(sandbox, sandbox.projects / "copy", check=False)
-    assert r.returncode == 1 and str(mars) in r.stderr and "copy" in r.stderr
-    assert [p["path"] for p in index(sandbox.cl9_home)["project"]] == [str(mars)]
+    r = imports(sandbox, sandbox.projects / "copy")  # added, and said: the owner knows which is the project
+    assert str(mars) in r.stderr and "two locations" in r.stderr
+    assert [p["path"] for p in index(sandbox.cl9_home)["project"]] == [str(mars), str(sandbox.projects / "copy")]
 
 
 def test_a_machine_twice(sandbox, server):
@@ -160,11 +162,11 @@ def test_a_folder_that_cannot_be_read_is_not_gone(sandbox, server):
     shutil.copytree(mars, copy, symlinks=True)
     mars.chmod(0)
     try:
-        r = imports(sandbox, f"ssh://server{copy}", check=False)
+        r = imports(sandbox, f"ssh://server{copy}")
     finally:
         mars.chmod(0o755)
-    assert r.returncode == 1 and "folder cannot be read" in r.stderr and "is not added" in r.stderr, r.stdout + r.stderr
-    assert [p["path"] for p in index(sandbox.cl9_home)["project"]] == [str(mars)] and not entries(sandbox)
+    assert "added 1" in r.stdout and "folder cannot be read" in r.stderr and "two locations" in r.stderr, r.stdout + r.stderr
+    assert [p["path"] for p in index(sandbox.cl9_home)["project"]] == [str(mars)]  # nothing is taken from it
 
 
 def test_a_secret_is_never_typed_visibly(sandbox, server):
@@ -188,11 +190,11 @@ def test_two_places_on_two_machines(sandbox, server):
     moon = Machine(sandbox, "moon")
     (moon.cl9_home / "index.toml").write_text((server.cl9_home / "index.toml").read_text())
     imports(sandbox, "ssh://server")
-    r = imports(sandbox, "ssh://moon", check=False)
-    assert r.returncode == 1 and f"ssh://server{venus}" in r.stderr and f"ssh://moon{venus}" in r.stderr, r.stderr
+    r = sandbox.cl9("registry", "import", "ssh://moon", check=False)  # not agreed to: nothing is added
+    assert r.returncode == 1 and f"ssh://server{venus}" in r.stderr and f"ssh://moon{venus}" in r.stdout, r.stdout + r.stderr
     server.down()
-    r = imports(sandbox, "ssh://moon", check=False)
-    assert r.returncode == 1 and "not reached" in r.stderr
+    r = sandbox.cl9("registry", "import", "ssh://moon", check=False)
+    assert "not reached" in r.stderr
     server.up()
     shutil.rmtree(venus)  # one folder for both fake machines: the other has it elsewhere
     there = moon.project("venus2")
@@ -258,7 +260,7 @@ def test_one_list(sandbox, server):
     server.project("io")
     for args in (["list"], ["registry", "refresh"]):
         r = sandbox.cl9(*args)
-        assert "io" not in r.stdout + r.stderr and (sandbox.cl9_home / "index.toml").read_text() == before, args
+        assert "io " not in r.stdout + r.stderr and [n for n, _ in entries(sandbox)] == ["venus"], args
     assert calls(sandbox)[-1]["command"].endswith(f"cl9 --local _look --json -- {venus}")  # only what is in the registry
 
 
@@ -288,7 +290,7 @@ def test_not_reached(sandbox, server):
     server.down()
     assert places(sandbox) == [("io", "moon", True), ("mars", "local", True), ("venus", "server", False)]
     r = sandbox.cl9("list")
-    assert "server (not reached, seen 2" in r.stdout and "Connection refused" in r.stderr
+    assert "server (not reached since 2" in r.stdout and "Connection refused" in r.stderr
     server.up()
     server.mode("slow")
     got = rows(sandbox, env={"CL9_SSH_TIMEOUT": "3"})
@@ -311,6 +313,7 @@ def test_what_a_machine_answers_is_data(sandbox, server):
         assert "server: wrong answer" in r.stderr and "io" in r.stdout, wrong[:40]
         assert entries(sandbox) == before
     server.mode("answer", json.dumps([row]))
+    sandbox.cl9("registry", "refresh")
     got = next(r for r in rows(sandbox) if r["machine"] == "server")
     assert (got["project"], got["agent"]) == ("evil[31mname", "idle")
     assert ("evil[31mname", f"ssh://server{venus}") in entries(sandbox)
@@ -405,7 +408,7 @@ def test_imported_by_its_folder_and_not_registered_there(sandbox, server):
     assert sandbox.cl9("-p", "venus", "run", "--", "pwd").stdout.strip() == str(venus)
 
 
-def test_global_doctor(sandbox, server):
+def test_global_doctor_removes_nothing(sandbox, server):
     venus = server.project("venus")
     moon = Machine(sandbox, "moon")
     moon.project("io")
@@ -413,13 +416,10 @@ def test_global_doctor(sandbox, server):
     shutil.rmtree(venus)
     assert "server (nothing at the location" in sandbox.cl9("list").stdout
     moon.down()
-    r = sandbox.cl9("global", "doctor", "--fix", check=False)
-    assert r.returncode == 1 and "gone" in r.stdout and "plan only" in r.stdout and len(entries(sandbox)) == 2
-    assert "moon: not reached" in r.stdout
-    sandbox.cl9("global", "doctor", "--fix", "--yes")
-    assert [n for n, _ in entries(sandbox)] == ["io"]  # the machine that is off keeps its entry
-    moon.up()
-    assert sandbox.cl9("global", "doctor").returncode == 0
+    before = (sandbox.cl9_home / "index.toml").read_text()
+    r = sandbox.cl9("global", "doctor", "--fix")
+    assert f"ssh://server{venus}: nothing at the location" in r.stdout and "moon: not reached" in r.stdout, r.stdout
+    assert (sandbox.cl9_home / "index.toml").read_text() == before
 
 
 # ---- last seen ----------------------------------------------------------------------------------
@@ -442,7 +442,7 @@ def test_registry_list_asks_nobody(sandbox, server):
     assert [e["name"] for e in listed(sandbox, "--local")] == ["mars"]
     assert not calls(sandbox)
     (sandbox.cl9_home / "state/seen.json").write_text("{broken")
-    assert [(e["name"], e["seen"]) for e in listed(sandbox)] == [("", None), ("mars", None)]
+    assert [(e["name"], e["seen"]) for e in listed(sandbox)] == [("mars", None), ("venus", None)]
 
 
 @pytest.mark.parametrize("command", [["-p", "venus", "info"], ["list"], ["registry", "refresh"]])
@@ -466,13 +466,13 @@ def test_refresh_with_a_machine_off(sandbox, server):
     moon = Machine(sandbox, "moon")
     moon.project("io")
     imports(sandbox, "ssh://server", "ssh://moon")
-    before = (sandbox.cl9_home / "index.toml").read_text()
     age(sandbox)
     server.down()
+    venus_before = next(r for r in index(sandbox.cl9_home)["remote"] if r["name"] == "venus")
     r = sandbox.cl9("registry", "refresh", check=False)
-    assert r.returncode == 1 and "venus" in r.stdout and "not reached" in r.stdout and "1 failed" in r.stdout
+    assert r.returncode == 1 and "venus" in r.stdout and "not reached" in r.stdout and "1 could not be looked at" in r.stdout
     assert "io" not in r.stdout and times(sandbox)["venus"] == OLD and OLD not in (times(sandbox)["io"], times(sandbox)["mars"])
-    assert (sandbox.cl9_home / "index.toml").read_text() == before
+    assert next(r for r in index(sandbox.cl9_home)["remote"] if r["name"] == "venus") == venus_before
     server.up()
     server.bare()
     assert "no cl9 there" in sandbox.cl9("registry", "refresh", check=False).stdout
@@ -491,11 +491,11 @@ def test_refresh_says_what_is_wrong_at_the_location(sandbox, server):
     finally:
         venus.chmod(0o755)
         mars.chmod(0o755)
-    assert r.returncode == 1 and r.stdout.count("folder cannot be read") == 2 and "2 failed" in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 1 and r.stdout.count("folder cannot be read") == 2 and "2 could not be looked at" in r.stdout, r.stdout + r.stderr
     assert times(sandbox)["venus"] == OLD and times(sandbox)["io"] != OLD
     shutil.rmtree(io)
-    assert "nothing at the location" in sandbox.cl9("registry", "refresh", check=False).stdout
-    assert "all reached" not in sandbox.cl9("registry", "refresh", check=False).stdout
+    assert "stopped: nothing at the location" in sandbox.cl9("registry", "refresh").stdout
+    assert sandbox.cl9("registry", "refresh").stdout.strip() == "all looked at"
 
 
 def test_several_fit(sandbox, server):
@@ -519,7 +519,7 @@ def test_one_uuid_in_two_places(sandbox, server):
     idx.write_text(idx.read_text().replace(uuid(venus), uuid(mars)))  # by hand
     shutil.copy(mars / "cl9.toml", venus / "cl9.toml")  # as after a copy of the whole folder
     r = sandbox.cl9("list")
-    assert f"conflict: {uuid(mars)} is in several places: local, server" in r.stderr, r.stderr
+    assert f"error: {uuid(mars)} is active at two locations: {mars}, ssh://server{venus}" in r.stderr, r.stderr
     for which in ("mars", uuid(mars)):
         r = sandbox.cl9("-p", which, "run", "--", "touch", "ran.txt", check=False)
         assert r.returncode == 1 and "one uuid is in several places" in r.stderr
@@ -573,3 +573,140 @@ def test_local_commands_stay_local(sandbox, server):
     assert "on 1 projects" in sandbox.cl9("broadcast", "-p", "mars", "info").stdout
     sandbox.cl9("doctor", cwd=sandbox.projects / "mars", check=False)
     assert not calls(sandbox)
+
+
+# ---- facts, and a state read from them (ADR 0031 §7) ---------------------------------------------
+
+def states(sandbox, *args):
+    return {(r["name"], r["location"]): r["state"] for r in listed(sandbox, *args)}
+
+
+def test_a_folder_removed_by_hand(sandbox):
+    mars = sandbox.project("mars")
+    gone = uuid(mars)
+    shutil.rmtree(mars)
+    assert states(sandbox) == {("mars", str(mars)): "active"}  # until it is observed
+    r = sandbox.cl9("registry", "refresh")
+    assert "stopped: nothing at the location" in r.stdout, r.stdout
+    assert rows(sandbox) == []
+    assert [(p["uuid"], p["state"], p["project"]) for p in rows_all(sandbox)] == [(gone, "stopped", "mars")]
+    assert "stopped" in sandbox.cl9("list", "--all").stdout
+    assert states(sandbox) == {("mars", str(mars)): "stopped"}
+    assert sandbox.cl9("registry", "refresh").stdout.strip() == "all looked at"  # nothing new, and nothing is removed
+    assert sandbox.cl9("global", "doctor").returncode == 0 and len(index(sandbox.cl9_home)["project"]) == 1
+    assert "on 0 projects" in sandbox.cl9("broadcast", "info").stdout
+
+
+def rows_all(sandbox):
+    return json.loads(sandbox.cl9("list", "--all", "--json").stdout)
+
+
+def test_a_node_that_does_not_answer_changes_nothing(sandbox, server):
+    venus = server.project("venus")
+    imports(sandbox, "ssh://server")
+    before = (sandbox.cl9_home / "index.toml").read_text()
+    server.down()
+    r = sandbox.cl9("registry", "refresh", check=False)
+    assert r.returncode == 1 and "not reached" in r.stdout
+    assert (sandbox.cl9_home / "index.toml").read_text() == before
+    assert states(sandbox) == {("venus", f"ssh://server{venus}"): "unknown"}
+    assert "not reached since 2" in sandbox.cl9("list").stdout
+    assert [p["state"] for p in rows_all(sandbox)] == ["unknown"]
+    server.up()
+    sandbox.cl9("registry", "refresh")
+    assert list(states(sandbox).values()) == ["active"]
+
+
+def test_a_retired_node_and_a_project_imported_elsewhere(sandbox, server):
+    venus = server.project("venus")
+    io = server.project("io")
+    imports(sandbox, "ssh://server")
+    manifest = (venus / "cl9.toml").read_text()
+    server.down()
+    assert "no project on ssh://moon" in sandbox.cl9("registry", "retire", "ssh://moon", check=False).stderr
+    assert "2 project(s) stopped" in sandbox.cl9("registry", "retire", "ssh://server").stdout
+    assert rows(sandbox) == [] and set(states(sandbox).values()) == {"stopped"}
+    assert venus.exists() and io.exists()
+    here = sandbox.projects / "here"
+    here.mkdir()
+    (here / "cl9.toml").write_text(manifest)
+    r = imports(sandbox, here)
+    assert "changed 1" in r.stdout and not r.stderr, r.stdout + r.stderr
+    assert states(sandbox) == {("venus", str(here)): "active", ("io", f"ssh://server{io}"): "stopped"}
+    server.up()  # it answers again: what is there is shown, and the node stays retired
+    r = sandbox.cl9("registry", "refresh")
+    assert "its node is retired, and it is there" in r.stdout
+    assert states(sandbox)[("io", f"ssh://server{io}")] == "stopped"
+    assert "changed 1" in imports(sandbox, f"ssh://server{io}").stdout  # imported from there: the node is back
+    assert set(states(sandbox).values()) == {"active"} and "node" not in index(sandbox.cl9_home)
+
+
+def test_forget(sandbox):
+    mars = sandbox.project("mars")
+    venus = sandbox.project("venus")
+    r = sandbox.cl9("registry", "forget", uuid(mars)[:8])
+    assert "forgotten" in r.stdout and "mars" in r.stdout
+    assert list(states(sandbox)) == [("venus", str(venus))] and (mars / "cl9.toml").exists()
+    assert sandbox.cl9("registry", "forget", uuid(mars), check=False).returncode == 1
+
+
+def test_two_active_locations(sandbox):
+    mars = sandbox.project("mars")
+    clone = sandbox.projects / "clone"
+    shutil.copytree(mars, clone)
+    r = imports(sandbox, clone)
+    assert "added 1" in r.stdout and "two locations" in r.stderr, r.stdout + r.stderr
+    r = sandbox.cl9("list")
+    assert "active at two locations" in r.stderr and str(clone) in r.stderr and str(mars) in r.stderr
+    for where in (mars, clone):
+        r = sandbox.cl9("doctor", cwd=where, check=False)
+        assert r.returncode == 1 and "active at two locations" in r.stdout, r.stdout
+    r = sandbox.cl9("global", "doctor", check=False)
+    assert r.returncode == 1 and "active at two locations" in r.stdout
+    r = sandbox.cl9("-p", "mars", "run", "--", "true", check=False)
+    assert r.returncode == 1 and "several places" in r.stderr
+    shutil.rmtree(clone)
+    sandbox.cl9("registry", "refresh")
+    assert sandbox.cl9("global", "doctor").returncode == 0
+    assert sandbox.cl9("-p", "mars", "run", "--", "pwd").stdout.strip() == str(mars)
+
+
+def test_a_copy_in_an_archive_is_not_registered(sandbox):
+    mars = sandbox.project("mars")
+    (sandbox.projects / "archive").mkdir()
+    old = sandbox.projects / "archive/mars"
+    shutil.copytree(mars, old)
+    before = (sandbox.cl9_home / "index.toml").read_text()
+    for args in (["doctor"], ["doctor", "--fix"], ["info"]):
+        r = sandbox.cl9(*args, cwd=old, check=False)
+        assert "cl9 registry import ." in r.stdout + r.stderr, args
+        assert (sandbox.cl9_home / "index.toml").read_text() == before, args
+    assert "registry import" not in sandbox.cl9("info", cwd=mars).stderr
+
+
+def test_only_init_and_import_register(sandbox):
+    mars = sandbox.project("mars")
+    (sandbox.cl9_home / "index.toml").write_text("")
+    r = sandbox.cl9("doctor", "--fix", cwd=mars, check=False)
+    assert "not registered here: `cl9 registry import .`" in r.stdout and not (sandbox.cl9_home / "index.toml").read_text()
+    sandbox.cl9("registry", "import", ".", "--yes", cwd=mars)
+    assert [p["path"] for p in index(sandbox.cl9_home)["project"]] == [str(mars)]
+
+
+def test_the_index_of_before_is_converted_once(sandbox):
+    mars = sandbox.project("mars")
+    path = sandbox.cl9_home / "index.toml"
+    before = (f'[[project]]\nuuid = "{uuid(mars)}"\npath = "{mars}"\nregistered = "{OLD}"\n\n'
+              '[[remote]]\nuuid = "25404251-2375-4000-8000-000000000000"\nlocation = "ssh://server/x"\n')
+    path.write_text(before)
+    (sandbox.cl9_home / "state/seen.json").write_text(json.dumps(
+        {"25404251-2375-4000-8000-000000000000": {"seen": OLD, "name": "venus"}}))
+    shutil.rmtree(sandbox.cl9_home / "backups", ignore_errors=True)
+    assert list(states(sandbox)) == [("mars", str(mars)), ("venus", "ssh://server/x")]
+    after = path.read_text()
+    found = tomllib.loads(after)
+    assert found["format"] == 2 and found["remote"][0] == {"uuid": "25404251-2375-4000-8000-000000000000", "name": "venus",
+                                                          "location": "ssh://server/x", "found": True, "observed": OLD}
+    assert [b.read_text() for b in (sandbox.cl9_home / "backups").glob("*/index.toml")] == [before]
+    states(sandbox)
+    assert path.read_text() == after and len(list((sandbox.cl9_home / "backups").iterdir())) == 1

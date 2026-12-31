@@ -159,7 +159,7 @@ def test_shown_as_a_local_one_and_follows(env, server, there, known, web):
     feed.unsubscribe(q)
     assert len(watches(env)) == 1
     seen = json.loads((env.cl9_home / "state/seen.json").read_text())
-    assert seen[known]["name"] == "venus"
+    assert known in seen
 
 
 def test_an_unknown_uuid_starts_nothing(env, known, web):

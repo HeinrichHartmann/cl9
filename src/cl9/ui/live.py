@@ -305,7 +305,7 @@ class Hub:
                 ok = bool(said) and not said["problem"]
                 row |= {"name": said["project"] if ok else p.name, "path": p.at.path, "tasks_provider": "", "tasks_project": "",
                         "master": said.get("agent"), "machine": p.at.label, "problem": said.get("problem", ""),
-                        "seen": seen.get(pid, ("", ""))[0] or None}
+                        "seen": seen.get(pid) or None}
             else:
                 row |= {"name": p.spec.name, "path": str(p.path), "tasks_provider": p.spec.tasks_provider,
                         "tasks_project": p.state.tasks_project, "master": master_state(p.path)}
@@ -346,7 +346,8 @@ class Hub:
 
 def _twice(current: Projects) -> set[str]:
     count = Counter(pid for pid, _ in current)
-    return {pid for pid, p in current if count[pid] > 1 and isinstance(p, Elsewhere)}
+    there = {pid for pid, p in current if isinstance(p, Elsewhere)}
+    return {pid for pid, _ in current if count[pid] > 1 and pid in there}
 
 
 def master_state(root: Path) -> str | None:
@@ -369,8 +370,8 @@ def index_projects(local: bool = False) -> Projects:
             m = m or Manifest(name="", type="", tasks_provider="none")
             out.append((e.uuid, Project(path, replace(m, name=m.name or path.name))))
     if not local:
-        known = registry.seen()
-        for r in index.load().remote:
-            if at := registry.located(r):
-                out.append((r.uuid, Elsewhere(known.get(r.uuid, ("", ""))[1] or at.path.rsplit("/", 1)[-1], at)))
+        idx = index.load()
+        for r in idx.remote:
+            if not idx.stopped(r) and (at := registry.located(r)):
+                out.append((r.uuid, Elsewhere(r.name or at.path.rsplit("/", 1)[-1], at)))
     return sorted(out, key=lambda p: ((p[1].name if isinstance(p[1], Elsewhere) else p[1].spec.name).casefold(), p[0]))

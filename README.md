@@ -29,10 +29,11 @@ secrets `BACKUP_…` to `SNAPSHOT_…`, moves what `[backup] exclude` named to `
 ```bash
 cl9 init [LOCATION] -t <type> [--parent P] [--agent claude|opencode] [--agent-args ARGS] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
-cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates, registers, repairs
-cl9 list [--json]                                              # all projects, also on other machines: name, uuid, what the agent is doing, folder
+cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates and repairs
+cl9 list [--all] [--json]                                      # the projects (--all: stopped ones too), also on other machines: name, uuid, what the agent is doing, folder
 cl9 -p PROJECT COMMAND                                         # run a command for that project from anywhere, wherever it is
-cl9 registry import LOCATION... | list | refresh               # the projects this machine knows, see "Projects on other machines"
+cl9 registry import LOCATION... | list | refresh | retire ssh://NODE | forget UUID
+                                                               # the projects this machine knows, see "Projects on other machines"
 cl9 task|wiki|presentation list [--json]                       # this project's tasks (--all: closed too), wiki pages, presentations
 cl9 task create TITLE [-d TEXT | -f FILE] [--to PROJECT] [--public]
                                                                # add a task here, or leave one for another project (GitHub issues, beads); --public: where everybody can read it
@@ -51,7 +52,7 @@ cl9 migrate location PATH | ssh://SERVER/PATH                # move the project,
 cl9 migrate tasks github [--public]                          # carry all beads tickets over to GitHub issues, closed ones too; asks first
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every project of the registry, project selector on the logo
-cl9 global doctor [--fix --yes]                                 # index health; --fix --yes removes stale entries (index backed up)
+cl9 global doctor [--fix]                                       # registry health; removes nothing
 cl9 daemon run [--host HOST] [--port PORT]                     # cl9d: the UI for all projects (port 8790) and the scheduled prompts
 cl9 daemon install | uninstall | status                        # the same as a launchd agent (macOS): at login, and again when it ends
 cl9 cron list [--json]                                         # each scheduled prompt's next time and last result per project
@@ -90,8 +91,6 @@ cl9 broadcast --yes --keep-going doctor --fix   # each project: removes `id` fro
 cl9 daemon install                 # cl9d does not start on records with numbers
 ```
 
-- `global doctor --fix` can end with `result: error` because of stale entries although the conversion is done: it says
-  `rewrote the index without numbers`. Remove the stale entries with `--fix --yes`.
 - Do not leave cl9d off for more than 3 hours: prompts that wait expire. They also wait until their project is on standard 5.
 - With systemd, stop and start cl9d with `systemctl --user stop cl9d` and `start cl9d`. A cl9 installed from a tag is not moved by
   `uv tool upgrade`: `uv tool install --force git+https://github.com/HeinrichHartmann/cl9@TAG`.
@@ -282,12 +281,15 @@ cl9 registry import 'ssh://server/~/Projects/*'     # or a folder or a pattern, 
 cl9 list                                            # everything in one list
 cl9 -p planets agent start                          # runs there; so does any other command about one project
 cl9 init ssh://server/~/Projects/new -t project     # makes a project there and adds it here
-cl9 registry list                                   # what is registered, and when each was last reached; asks nobody
-cl9 registry refresh                                # goes to every project and says what it could not get to
+cl9 registry list                                   # what is registered, its state and when each was last reached; asks nobody
+cl9 registry refresh                                # looks at every project and notes which are there and which are not
+cl9 registry retire ssh://server                    # that machine is gone: its projects read as stopped, and stay known
+cl9 registry forget UUID                            # stop tracking a project; its files stay
 ```
 - It needs SSH access that works without a question, and cl9 on the other machine (`~/.local/bin` is searched too). Nothing else runs there.
 - Each machine has a registry of its own, and they are never synchronized. A project made elsewhere appears here after an import.
-- If a project has moved, commands for it stop with an error, and importing it again offers the new location. Entries of projects that are gone are removed by `cl9 global doctor --fix --yes`.
+- If a project has moved, commands for it stop with an error, and importing it again offers the new location. Only `cl9 init` and `cl9 registry import` add projects.
+- A project's state is read from what was last observed, never set: active, stopped (not there, or its machine retired; `cl9 list --all` shows them) or unknown (its machine did not answer). One uuid active at two locations is an error that `list` and `doctor` report; cl9 does not choose.
 - `cl9 --local` leaves other machines out. The schedule is about the projects of its own machine.
 - `cl9 migrate location` moves a project to another machine or fetches it, see "Moving a project".
 - `cl9 global ui` and cl9d show these projects too; the selector says the machine, and which are not reached. While a project is open, its machine runs `cl9 _watch`, which

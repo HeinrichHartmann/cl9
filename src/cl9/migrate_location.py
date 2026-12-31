@@ -467,7 +467,7 @@ class _Move:
         if warning := self.dest.call("register", path=path, uuid=uuid, target=self.target, move=move, copy=copy)["warning"]:
             click.echo(warning)
         if self.to:  # the registry here names the new place; one of this machine's, the target has written itself
-            registry.apply([Place(uuid, facts["name"], path, replace(self.to, path=path))])
+            registry.apply([Place(uuid, facts["name"], path, replace(self.to, path=path))], only=True)
         if not os.path.exists(os.curdir):
             os.chdir(Path.home())  # the old folder is gone
         click.echo(f"the project is now at {self.target}")

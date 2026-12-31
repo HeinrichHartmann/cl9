@@ -221,9 +221,9 @@ wiki, git, `[master]`); `--json` status (to add); turf rules in `.cl9/AGENTS.md`
 
 **Step 1 (to build):**
 - Index `$CL9_HOME/index.toml`: the only source of "all projects" and children. A set of entries: `uuid`, resolved
-  `path`, time of registration (ADR 0026); a removed project is deleted from it. `init` registers and refuses on an
-  initialised folder; `doctor` checks (unregistered / moved / copied, by uuid); `doctor --fix`
-  registers, updates moved paths and runs migrations; pruning later. No backward compatibility.
+  location, name and the last observation (ADR 0031 §7). Only `init` (which refuses on an initialised folder) and `import`
+  add an entry; `doctor` checks (unregistered / moved / copied, by uuid); `doctor --fix` runs migrations. No backward
+  compatibility.
 - Identity: `uuid` identifies, the name or the beginning of the uuid selects (exactly one project, else nothing), `path` locates, `name` is a label that may clash (doctor
   warns); the local manifest is authoritative for the name; doctor warns if folder, name and GitHub
   repo differ (never renames).

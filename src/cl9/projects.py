@@ -22,16 +22,20 @@ if TYPE_CHECKING:
 
 Registered = list[tuple[index.Entry, Manifest | None]]
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+NOT_REGISTERED = "not registered here: `cl9 registry import .`"
 SHORT = 4  # characters of a uuid that are shown, and the fewest that select
 # not looked into for a project below another: what can be built or fetched again, and git's and cl9's own folders
 PASSED_OVER = (*tree.REBUILT, ".cache", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", "target", "dist", ".terraform",
                ".git", ".cl9")
 
 
-def registered() -> Registered:
-    """All projects in the index, by name (the order in the index means nothing)."""
+def registered(stopped: bool = False) -> Registered:
+    """The projects here in the index, by name (the order in the index means nothing); with `stopped` also those that are."""
     out: Registered = []
-    for e in index.load().projects:
+    idx = index.load()
+    for e in idx.projects:
+        if not stopped and idx.stopped(e):
+            continue
         try:
             out.append((e, Manifest.load(Path(e.path))))
         except ManifestError:
@@ -43,7 +47,7 @@ def resolve(which: str, reg: Registered) -> index.Entry:
     """The one project that `which` means (ADR 0026 §1): a whole uuid, else a name or the beginning of a uuid, at least
     SHORT characters; upper and lower case do not matter. LookupError says why there is none: it never picks one."""
     found = [reg[n] for n in fitting(which, _handles(reg))]
-    if len(found) == 1 or found and found[0][0].uuid.casefold() == which.casefold():
+    if len(found) == 1:
         return found[0][0]
     if found:
         fits = "".join(f"\n  {short(e.uuid, reg)}  {m.name if m else '(manifest missing)'}  {e.path}" for e, m in found)
@@ -137,12 +141,26 @@ def _nested(project: Path) -> str:
 
 def identity_state(project: Project, idx: index.Index) -> tuple[str, index.Entry | None]:
     """How this folder relates to the index, by uuid: unregistered | ok | moved | copy."""
-    e = idx.by_uuid(project.spec.uuid)
-    if e is None:
+    entries = [e for e in idx.projects if project.spec.uuid and e.uuid == project.spec.uuid]
+    if here := next((e for e in entries if e.path == str(project.path)), None):
+        return "ok", here
+    if not entries:
         return "unregistered", None
-    if e.path == str(project.path):
-        return "ok", e
-    return ("copy" if holds(e.path, project.spec.uuid) else "moved"), e
+    if other := next((e for e in entries if holds(e.path, project.spec.uuid)), None):
+        return "copy", other
+    return "moved", entries[0]
+
+
+def doubled(idx: index.Index) -> dict[str, list[str]]:
+    """The uuids that are active at two locations or more, with those: the one error of the registry (ADR 0031 §7). Entries of a node
+    that did not answer are unknown, and a folder here that is gone says so itself."""
+    silent, places = index.unreached(), {}
+    for e in idx.entries():
+        if idx.stopped(e) or index.node_of(e.place) in silent:
+            continue
+        if isinstance(e, index.RemoteEntry) or holds(e.path, e.uuid):
+            places.setdefault(e.uuid, []).append(e.place)
+    return {uuid: found for uuid, found in places.items() if len(found) > 1}
 
 
 def holds(folder: str, uuid: str) -> bool:
@@ -184,14 +202,18 @@ def diff(project: Project) -> list[Difference]:
     if idx.old:
         out.append(Difference("warn", "the index still has numbers: `cl9 global doctor --fix`"))
     if state == "unregistered":
-        out.append(Difference("warn", "not registered in the index"))
+        out.append(Difference("warn", NOT_REGISTERED))
     elif entry is None:
         pass  # identity_state returns an entry for every other state
     elif state == "moved":
-        out.append(Difference("warn", f"moved: registered at {entry.path}"))
+        out.append(Difference("warn", f"moved: registered at {entry.path}; {NOT_REGISTERED}"))
     elif state == "copy":
-        out.append(Difference("warn", f"duplicate identity: same uuid as the project at {entry.path}: give the copy a new identity "
-                                      "by hand (clear uuid in the manifest)"))
+        out.append(Difference("warn", f"{NOT_REGISTERED}; duplicate identity: same uuid as the project at {entry.path}: give the "
+                                      "copy a new identity by hand (clear uuid in the manifest)"))
+    elif idx.stopped(entry):
+        out.append(Difference("warn", "the registry has it as not there: `cl9 registry refresh`"))
+    if twice := doubled(idx).get(m.uuid):
+        out.append(Difference("error", f"active at two locations: {', '.join(twice)}; cl9 does not choose"))
     reg = registered()
     same = [short(e.uuid, reg) for e, pm in reg if pm and pm.name == m.name and e.uuid != m.uuid]
     if same:
@@ -210,13 +232,13 @@ def diff(project: Project) -> list[Difference]:
     return out
 
 
-def fix(project: Project) -> None:
-    """Register the project, or record its new place; give it a uuid and record `parent_uuid` in its state. A copy is only reported. An
-    index that still has numbers is left as it is."""
+def fix(project: Project, register: bool = False) -> None:
+    """Give the project a uuid and record `parent_uuid` in its state; with `register`, which only `init` says, add it to the
+    registry (ADR 0031 §7). A copy is only reported."""
     if project.isolation.inside():
         return
     m, idx = project.spec, index.load()
-    state, entry = identity_state(project, idx)
+    state, _ = identity_state(project, idx)
     if state == "copy" or hindrance(project.path):
         return
     before = replace(m)
@@ -229,13 +251,10 @@ def fix(project: Project) -> None:
         project.save()  # manifest first: a failure leaves no dangling index entry
     elif found:
         project.state.save(project.path)
-    if entry is None or state == "moved":
+    if register and state == "unregistered":
         if idx.old:
             print("  not registered: the index still has numbers, `cl9 global doctor --fix` first")
             return
         print(f"  register {project.path}")
-        if entry:
-            entry.path = str(project.path)
-        else:
-            idx.register(m.uuid, project.path)
+        idx.register(m.uuid, project.path, m.name)
         idx.save()
