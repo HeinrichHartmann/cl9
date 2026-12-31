@@ -7,6 +7,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import tempfile
@@ -16,7 +17,18 @@ from pathlib import Path
 
 import click
 
-from . import doctor, index, migration, node, privileges, registry, sending, snapshot
+from . import (
+    doctor,
+    index,
+    migration,
+    node,
+    privileges,
+    projects,
+    registry,
+    resticignore,
+    sending,
+    snapshot,
+)
 from .location import Location
 from .manifest import (
     MANIFEST,
@@ -61,8 +73,11 @@ def export(project: Project, store: str | None, delete: bool, force: bool, yes: 
     first = not _part(project.snapshot.list)  # also: the repository is reached and the password opens it
     if first and not yes and not sys.stdin.isatty():
         raise click.ClickException("the first snapshot needs your yes: run it on a terminal, or pass --yes; nothing was done")
+    if delete:
+        click.echo(f"{path} will be removed. Not in the snapshot, and lost with it:")
+        click.echo("\n".join(f"  {ln}" for ln in resticignore.left_out(path)) or "  nothing")
     if delete and not yes:
-        _confirm(f"remove {path} once the snapshot is taken? What .resticignore excludes, and .cl9/local, is not in it",
+        _confirm(f"remove {path} once the snapshot is taken?",
                  "--delete needs your yes: run it on a terminal, or pass --yes; nothing was done")
     if rec:
         _part(project.agent.stop)
@@ -73,7 +88,8 @@ def export(project: Project, store: str | None, delete: bool, force: bool, yes: 
     if not any(s.id == done.id and s.whole for s in _part(project.snapshot.list)):
         raise click.ClickException(f"the snapshot {done.id[:8]} is not listed in {store}: not exported")
     address = f"{store.rstrip('/')}/{ident}"
-    _part(lambda: migration.mark_exported(path, address, done.id))
+    tagged = _part(lambda: project.snapshot.tag_exported(done.id))  # says to `import` that the project has left
+    _part(lambda: migration.mark_exported(path, address, tagged.id))
     registry.gone(ident, str(path.resolve()))
     if delete:
         try:
@@ -116,22 +132,21 @@ def _remove(folder: Path) -> None:
 
 # ---- import -------------------------------------------------------------------------------------
 
-def import_(source: str, to: str | None, yes: bool) -> Project | None:
-    """STORE/UUID unpacked and placed, or the folder `source` registered where it is. The project whose conversation is to be
-    resumed, or None."""
+def import_(source: str, to: str | None, yes: bool, force: bool) -> None:
+    """STORE/UUID unpacked and placed, or the folder `source` registered where it is. Nothing is started."""
     if index.load().old:
         raise index.IndexOld
     folder = Path(os.path.expanduser(source))
     if manifest_file(folder):
         if to:
             raise click.UsageError("a folder is registered where it is: --to goes with STORE/UUID")
-        _in_place(folder.resolve(), yes)
-        return None
+        _in_place(folder.resolve(), yes, force)
+        return
     store, ident = _address(source)
-    return _from_store(_store(store), ident, Path(os.path.expanduser(to)).resolve() if to else None)
+    _from_store(_store(store), ident, Path(os.path.expanduser(to)).resolve() if to else None, force)
 
 
-def import_there(at: Location, source: str, to: str | None, yes: bool) -> None:
+def import_there(at: Location, source: str, to: str | None, yes: bool, force: bool) -> None:
     """`import` on another machine, with its `node.toml`, environment and registry, and the project added here."""
     if index.load().old:
         raise index.IndexOld
@@ -139,7 +154,8 @@ def import_there(at: Location, source: str, to: str | None, yes: bool) -> None:
     idx = index.load()
     _refuse_active(ident, [e.place for e in idx.entries()
                            if e.uuid == ident and not idx.stopped(e) and index.node_of(e.place) != str(at.machine)])
-    if code := registry.attach(at, ["import", source, *(["--to", to] if to else []), *(["--yes"] if yes else [])]):
+    if code := registry.attach(at, ["import", source, *(["--to", to] if to else []), *(["--yes"] if yes else []),
+                                  *(["--force"] if force else [])]):
         sys.exit(code)
     place = registry.imported(at, ident)
     registry.apply([place])
@@ -170,12 +186,15 @@ def _target(target: Path, ident: str) -> None:
     if why := nesting(target):
         raise click.ClickException(f"{why}; nothing imported")
     if target.is_symlink() or target.exists() and (not target.is_dir() or any(target.iterdir())):
+        if not target.is_symlink() and projects.holds(str(target), ident):  # an import that stopped halfway
+            raise click.ClickException(f"{target} holds this project already: run `cl9 import {shlex.quote(str(target))}` to finish; "
+                                       "nothing imported")
         raise click.ClickException(f"{target} is there already and not an empty folder; nothing imported")
     idx = index.load()
     _refuse_active(ident, [e.place for e in idx.entries() if e.uuid == ident and not idx.stopped(e) and e.place != str(target)])
 
 
-def _from_store(store: str, ident: str, to: Path | None) -> Project | None:
+def _from_store(store: str, ident: str, to: Path | None, force: bool) -> None:
     settings = node.load()
     if settings.problem:
         raise click.ClickException(settings.problem)
@@ -192,6 +211,12 @@ def _from_store(store: str, ident: str, to: Path | None) -> Project | None:
         there = _part(source.snapshot.list)
         if not there:
             raise click.ClickException(f"no snapshot of {ident} in {store}")
+        if not there[-1].exported:
+            why = (f"the newest snapshot {there[-1].id[:8]} of {ident} in {store} was not taken by `cl9 export`: "
+                   "the project may still be active elsewhere")
+            if not force:
+                raise click.ClickException(f"{why}. `cl9 export` it there first, or `--force`; nothing imported")
+            click.echo(f"warning: {why}", err=True)
         if not there[-1].whole:
             click.echo(f"warning: the snapshot {there[-1].id[:8]} is incomplete: not all of the project is in it", err=True)
         base = to.parent if to else settings.root or Path.home()
@@ -212,7 +237,7 @@ def _from_store(store: str, ident: str, to: Path | None) -> Project | None:
         finally:
             if os.path.lexists(staging):
                 _remove(staging)
-    return _open(target, said)
+    _open(target, said)
 
 
 def _manifest(folder: Path, ident: str, store: str) -> Manifest:
@@ -245,7 +270,7 @@ def _numbers(version: str) -> tuple[int, ...]:
     return tuple(int(n) for n in found[0].split(".")) if found else ()
 
 
-def _open(target: Path, said: dict[str, str]) -> Project | None:
+def _open(target: Path, said: dict[str, str]) -> None:
     """Set up what was just unpacked in `target`: a user of its own where it needs one, its conversation, the registry."""
     project = Project.load(target)
     project.state.isolation_agreed = project.state.isolation_default = ""  # agreed to on another node
@@ -267,7 +292,7 @@ def _open(target: Path, said: dict[str, str]) -> Project | None:
             project.agent.fix()  # the hooks name the folder
         click.echo("warning: not all is set up: `cl9 doctor` says what is missing", err=True)
     click.echo(f"{project.spec.name}: imported to {project.path}")
-    return project if resume else None
+    click.echo(f"next: `cl9 agent start` in {project.path}" + (" resumes the conversation" if resume else ""))
 
 
 def _own_user(project: Project) -> Project:
@@ -301,7 +326,7 @@ def _conversation(project: Project) -> bool:
     return True
 
 
-def _in_place(folder: Path, yes: bool) -> None:
+def _in_place(folder: Path, yes: bool, force: bool) -> None:
     """Register a folder that has the manifest, such as a clone (ADR 0031 §3)."""
     if why := nesting(folder):
         raise click.ClickException(why)
@@ -317,6 +342,7 @@ def _in_place(folder: Path, yes: bool) -> None:
     was = None
     if gone := migration.exported(folder):
         click.echo(gone)
+        _unused_since_export(Project(folder, spec), force)
         if not yes:
             _confirm("open it here again? If it was imported elsewhere, there will be two",
                      "opening an exported folder needs your yes: run it on a terminal, or pass --yes")
@@ -341,6 +367,31 @@ def _in_place(folder: Path, yes: bool) -> None:
     there = files.get(f"{session}.jsonl")
     if session and there and (folder / RESTORED / snapshot.CONVERSATION / f"{session}.jsonl").is_file() and not there.exists():
         _conversation(project)
+
+
+def _unused_since_export(project: Project, force: bool) -> None:
+    """An exported folder is opened again only while its store has nothing newer: else the project was imported and worked on
+    elsewhere, and this folder is behind."""
+    try:
+        said = json.loads((project.path / migration.EXPORTED).read_text())
+        store, ident = _address(str(said["to"]))
+        exported = str(said["snapshot"])
+        spec = replace(project.spec, uuid=ident, snapshot="restic", snapshot_location=store)
+        there = Project(project.path, spec).snapshot.list()
+    except (OSError, ValueError, KeyError, TypeError, PartError, click.ClickException) as e:
+        why = f"cannot tell whether the project was used elsewhere since: {e}"
+    else:
+        ids = [s.id for s in there]
+        if exported not in ids:
+            why = f"the exported snapshot {exported[:8]} is not in {store}: cannot tell whether the project was used elsewhere since"
+        elif since := there[ids.index(exported) + 1:]:
+            why = (f"{store} has a newer snapshot {since[-1].id[:8]} than the exported one: the project was imported and worked on "
+                   f"elsewhere. `cl9 import {store}/{ident}` brings that here")
+        else:
+            return
+    if not force:
+        raise click.ClickException(f"{why}\n`--force` opens this folder nevertheless; nothing done")
+    click.echo(f"warning: {why}", err=True)
 
 
 # ---- both ---------------------------------------------------------------------------------------

@@ -46,7 +46,7 @@ cl9 run -- <cmd> [args]                                        # run a command i
 cl9 snapshot create | list                                   # the whole project, with restic and the password and key of whoever runs it; see Snapshots
 cl9 snapshot restore [ID] | drop SNAPSHOT-ID
 cl9 export [--to STORE] [--delete] [--force] [--yes]           # take the project off this machine, see "Moving a project"
-cl9 import STORE/UUID [ssh://NODE] [--to DIR] [--yes] | DIR    # open it here or there; or register a folder with cl9.toml, such as a clone
+cl9 import STORE/UUID [ssh://NODE] [--to DIR] [--yes] [--force] | DIR    # open it here or there; or register a folder with cl9.toml, such as a clone
 cl9 broadcast [-p PROJECTS] [-l key=value]... [--local] [--yes] [--keep-going] [--json] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt), see "Broadcast"
 cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
@@ -356,12 +356,14 @@ cl9-store import s3:https://s3.example.com/my-backups/UUID              # here, 
 
 - **Export** stops the agent (`--force` when it is working or waits), takes a snapshot (`--to`, else the project's `snapshot.location`),
   notes the project as not there in the registry and marks the folder (`.cl9/exported.json`): cl9 starts nothing in it, and `cl9 doctor`
-  says where it went. `--delete` removes the folder, once the snapshot is listed; what `.resticignore` excludes and `.cl9/local` are lost
-  with it. `cl9 import DIR` opens an exported folder again, after a yes.
+  says where it went. The snapshot is tagged `exported`. `--delete` removes the folder, once the snapshot is listed; what `.resticignore`
+  excludes and `.cl9/local` are lost with it, and are printed. `cl9 import DIR` opens an exported folder again, after a yes; it refuses when
+  the store has a newer snapshot (the project was imported and worked on elsewhere) or cannot be read (`--force`).
 - **Import** unpacks the latest snapshot and places the project by that machine's `~/.cl9/node.toml`: `--to DIR`, else `projects.root`/NAME;
   where projects have a user of their own, it makes the user as `cl9 migrate isolation unix-user` does (the commands as root are shown and
-  asked). It puts the conversation where Claude Code looks for the new folder, registers the project and starts the agent, which resumes it.
-  It refuses while the uuid is active elsewhere (`cl9 registry refresh` notes what is gone), inside or around a cl9 project, and with a
+  asked). It puts the conversation where Claude Code looks for the new folder and registers the project; it starts nothing, `cl9 agent start`
+  does that and resumes the conversation. It refuses when the newest snapshot is not one of `export` (the project may still be active
+  elsewhere; `--force`), and while the uuid is active elsewhere (`cl9 registry refresh` notes what is gone), inside or around a cl9 project, and with a
   harness older than the one that wrote the conversation.
 - Over `ssh://`, the other machine's own environment has to have the credentials: yours are not sent.
 - A clone or a copy of a project is registered with `cl9 import DIR`.

@@ -575,26 +575,21 @@ def export_(store: str | None, delete: bool, force: bool, yes: bool) -> None:
 @click.argument("source", metavar="STORE/UUID|DIR")
 @click.argument("node", required=False, metavar="[ssh://NODE]")
 @click.option("--to", metavar="DIR", help="Where to put it; default: the folder NAME in `projects.root` of node.toml")
-@click.option("--yes", is_flag=True, help="Start the agent although its isolation differs from the node's default, and open an "
-              "exported folder again, without asking. Commands as root are asked nevertheless")
-def import_(source: str, node: str | None, to: str | None, yes: bool) -> None:
-    """Open a project here or on NODE: STORE/UUID unpacks its latest snapshot, registers it and resumes its conversation; DIR, a
-    folder with cl9.toml such as a clone, is registered where it is."""
+@click.option("--yes", is_flag=True, help="Open an exported folder again without asking. Commands as root are asked nevertheless")
+@click.option("--force", is_flag=True, help="Also when the newest snapshot is no export, and an exported folder when the store has "
+              "a newer one or cannot be reached")
+def import_(source: str, node: str | None, to: str | None, yes: bool, force: bool) -> None:
+    """Open a project here or on NODE: STORE/UUID unpacks its latest snapshot, with its conversation, and registers it; DIR, a
+    folder with cl9.toml such as a clone, is registered where it is. The agent is not started: `cl9 agent start` does that."""
     if node is not None:
         at = _location(node)
         if at is None or at.path:
             raise click.UsageError("give the machine alone, ssh://[user@]server; the folder there with --to")
         if click.get_current_context().meta[LOCAL_ONLY]:
             raise click.UsageError("--local: the node is another machine")
-        transfer.import_there(at, source, to, yes)
+        transfer.import_there(at, source, to, yes, force)
         return
-    if (project := transfer.import_(source, to, yes)) is None:
-        return
-    try:
-        _may_start(project, yes)
-        _start(project)
-    except click.ClickException as e:
-        click.echo(f"warning: not started: {e.format_message()}\n`cl9 agent start` in {project.path} resumes the conversation", err=True)
+    transfer.import_(source, to, yes, force)
 
 
 command(group(BOTH, "wiki", "This project's knowledge, in wiki/."), "list", changes=False)(_json(lists.pages))

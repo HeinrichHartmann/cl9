@@ -46,6 +46,9 @@ class NoSnapshot(Snapshot):
     def list(self) -> Sequence[SnapshotRow]:
         raise PartError(NO_SNAPSHOT)
 
+    def tag_exported(self, id: str) -> SnapshotRow:
+        raise PartError(NO_SNAPSHOT)
+
     def restore(self, id: str, target: Path) -> None:
         raise PartError(NO_SNAPSHOT)
 

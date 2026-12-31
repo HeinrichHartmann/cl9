@@ -79,17 +79,21 @@ def test_a_conversation_moves_to_another_folder_and_is_resumed(sandbox, tmux):
     assert entries(sandbox) == [(str(p), False)]
     there = sandbox.root / "elsewhere" / "penny2"
     r = sandbox.cl9("import", address, "--to", there, cwd=sandbox.root)
-    assert "imported to" in r.stdout and "started" in r.stdout, r.stdout + r.stderr
+    assert "imported to" in r.stdout and "resumes the conversation" in r.stdout and "started" not in r.stdout, r.stdout + r.stderr
     assert (there / "work.txt").read_text() == "not committed\n"
     home = encoded(sandbox, there)
     assert (home / f"{SESSION}.jsonl").read_text() == '{"said":"remember me"}\n' and (home / "memory/MEMORY.md").read_text() == "noted\n"
     assert (home / SESSION / "subagents/one.jsonl").is_file()
     assert (Path(sandbox.env["CLAUDE_CONFIG_DIR"]) / "file-history" / SESSION / "checkpoint").is_file()
     assert not (there / ".cl9/restored/conversation").exists() and not (there / ".cl9/exported.json").exists()
-    assert f"--resume {SESSION}" in running(sandbox, there)
     assert str(there / ".cl9/hooks/status.sh") in (there / ".claude/settings.local.json").read_text()
     assert entries(sandbox) == [(str(there), True)]
     assert not list(there.parent.glob(".*cl9-importing*"))
+    sandbox.cl9("agent", "start", cwd=there)
+    assert f"--resume {SESSION}" in running(sandbox, there)
+    sandbox.cl9("agent", "stop", cwd=there)
+    r = sandbox.cl9("import", address, "--to", there, check=False)  # as after an import that stopped halfway
+    assert r.returncode == 1 and f"run `cl9 import {there}` to finish" in r.stderr, r.stderr
 
 
 def test_the_folder_left_behind(sandbox, tmux):
@@ -178,7 +182,7 @@ def test_where_an_import_goes_and_what_refuses_it(sandbox, tmux):
     assert r.returncode == 1 and "STORE/UUID" in r.stderr
     (sandbox.cl9_home / "node.toml").write_text(f'[projects]\nroot = "{sandbox.root / "root"}"\n')
     r = sandbox.cl9("import", address, cwd=sandbox.root)
-    assert (sandbox.root / "root/penny/work.txt").is_file() and "started" in r.stdout, r.stdout + r.stderr
+    assert (sandbox.root / "root/penny/work.txt").is_file() and "next: `cl9 agent start`" in r.stdout, r.stdout + r.stderr
 
 
 def test_without_a_conversation_a_new_one_begins(sandbox):
@@ -188,8 +192,64 @@ def test_without_a_conversation_a_new_one_begins(sandbox):
     assert "the conversation is not in it" in r.stderr
     there = sandbox.root / "there"
     r = sandbox.cl9("import", f"{store(sandbox)}/{uuid_of(p)}", "--to", there)
-    assert "did not come along" in r.stderr and "started" not in r.stdout
+    assert "did not come along" in r.stderr and "resumes" not in r.stdout
     assert json.loads((there / ".cl9/state.json").read_text())["agent"]["session"] == ""
+
+
+def test_a_snapshot_that_is_no_export_needs_force(sandbox):
+    p = project(sandbox)
+    address = f"{store(sandbox)}/{uuid_of(p)}"
+    there = sandbox.root / "there"
+    with (p / "cl9.toml").open("a") as f:
+        f.write(f'\n[snapshot]\nprovider = "restic"\nlocation = "{store(sandbox)}"\n')
+    sandbox.cl9("snapshot", "create", "--yes", cwd=p)
+    sandbox.cl9("registry", "forget", uuid_of(p))  # as on a machine that does not know where it is
+    r = sandbox.cl9("import", address, "--to", there, "--yes", check=False)
+    assert r.returncode == 1 and "may still be active elsewhere" in r.stderr and not there.exists(), r.stderr
+    r = sandbox.cl9("import", address, "--to", there, "--force")
+    assert "warning:" in r.stderr and (there / "work.txt").is_file(), r.stderr
+
+
+def test_an_exported_folder_that_is_behind_needs_force(sandbox):
+    p = project(sandbox)
+    address = f"{store(sandbox)}/{uuid_of(p)}"
+    export(sandbox, p)
+    there = sandbox.root / "there"
+    sandbox.cl9("import", address, "--to", there)
+    export(sandbox, there)
+    r = sandbox.cl9("import", ".", "--yes", cwd=p, check=False)  # the yes does not answer this
+    assert r.returncode == 1 and "newer snapshot" in r.stderr and (p / ".cl9/exported.json").exists(), r.stderr
+    r = sandbox.cl9("import", ".", "--force", cwd=p, check=False)  # nor does force answer the question
+    assert r.returncode == 1 and "needs your yes" in r.stderr and (p / ".cl9/exported.json").exists(), r.stderr
+    sandbox.cl9("import", ".", "--force", "--yes", cwd=p)
+    assert not (p / ".cl9/exported.json").exists()
+
+
+def test_an_exported_folder_whose_store_is_not_there_needs_force(sandbox):
+    p = project(sandbox)
+    export(sandbox, p)
+    (sandbox.root / "restic").rename(sandbox.root / "away")
+    r = sandbox.cl9("import", ".", "--yes", cwd=p, check=False)
+    assert r.returncode == 1 and "is not in" in r.stderr and (p / ".cl9/exported.json").exists(), r.stderr
+    (sandbox.root / "restic").mkdir(exist_ok=True)
+    (sandbox.root / "restic/exit-snapshots").write_text("1")
+    r = sandbox.cl9("import", ".", "--yes", cwd=p, check=False)
+    assert r.returncode == 1 and "cannot tell" in r.stderr, r.stderr
+    sandbox.cl9("import", ".", "--yes", "--force", cwd=p)
+    assert not (p / ".cl9/exported.json").exists()
+
+
+def test_delete_says_what_is_lost(sandbox):
+    p = project(sandbox)
+    (p / ".resticignore").write_text("*.log\nnode_modules/*\n")
+    for name in ("sub/a.log", "sub/kept", "node_modules/x/y", ".cl9/local/scratch", "c/CACHEDIR.TAG", "c/data"):
+        (p / name).parent.mkdir(parents=True, exist_ok=True)
+        (p / name).write_text("x")
+    (p / "c/CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
+    r = export(sandbox, p, "--delete")
+    lost = [ln.strip() for ln in r.stdout.split("lost with it:\n")[1].splitlines() if ln.startswith("  ")]
+    assert {".cl9/local/", "c/data", "node_modules/", "sub/a.log"} <= set(lost) and "work.txt" not in lost, r.stdout
+    assert not p.exists()
 
 
 def test_a_node_that_differs_asks_before_the_start(sandbox, tmux):
@@ -198,12 +258,11 @@ def test_a_node_that_differs_asks_before_the_start(sandbox, tmux):
         f.write('\n[isolation]\nprovider = "none"\n')
     export(sandbox, p)
     (sandbox.cl9_home / "node.toml").write_text('[isolation]\ndefault = "nono"\n')
-    address = f"{store(sandbox)}/{uuid_of(p)}"
-    r = sandbox.cl9("import", address, "--to", sandbox.root / "there")
-    assert "not started" in r.stderr and "cl9 agent start" in r.stderr
-    sandbox.cl9("export", "--to", store(sandbox), cwd=sandbox.root / "there")
-    r = sandbox.cl9("import", address, "--to", sandbox.root / "again", "--yes")
-    assert "started" in r.stdout, r.stdout + r.stderr
+    there = sandbox.root / "there"
+    sandbox.cl9("import", f"{store(sandbox)}/{uuid_of(p)}", "--to", there, "--yes")  # --yes agrees to no start
+    r = sandbox.cl9("agent", "start", cwd=there, check=False)
+    assert r.returncode == 1 and "Start it so?" in r.stderr, r.stderr
+    sandbox.cl9("agent", "start", "--yes", cwd=there)
 
 
 def test_a_clone_is_registered_where_it_is(sandbox):

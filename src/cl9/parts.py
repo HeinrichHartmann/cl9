@@ -225,6 +225,7 @@ class SnapshotRow:
     new: int = 0
     changed: int = 0
     added: int = 0
+    exported: bool = False  # taken by `cl9 export`: the project had left
 
 
 class Snapshot(Part):
@@ -242,6 +243,10 @@ class Snapshot(Part):
     @abstractmethod
     def list(self) -> Sequence[SnapshotRow]:
         """The oldest first; empty before the first snapshot."""
+
+    @abstractmethod
+    def tag_exported(self, id: str) -> SnapshotRow:
+        """Mark the snapshot with this whole id as the one an export took. Returns it as it is listed now: the id may be another."""
 
     @abstractmethod
     def restore(self, id: str, target: Path) -> None:

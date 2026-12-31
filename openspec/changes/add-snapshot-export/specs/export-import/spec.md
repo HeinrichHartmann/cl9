@@ -5,7 +5,9 @@
 registry as not there (the entry stays), and mark its folder in `.cl9/exported.json` with STORE/UUID and the snapshot. cl9 SHALL start
 nothing in a marked folder, and `refresh` SHALL read it as not there. It SHALL refuse from inside the project's agent or isolation, a store
 inside the folder, and undecided cache folders without `--force`, all before the agent is stopped. With `--delete` it SHALL remove the folder
-only after the snapshot is listed, after a yes or `--yes`.
+only after the snapshot is listed, after a yes or `--yes`, and before that it SHALL print what the snapshot does not hold and is lost with the
+folder (what `.resticignore` excludes, folders with a `CACHEDIR.TAG`, `.cl9/local`), also with `--yes`. It SHALL tag its snapshot `exported`,
+once the snapshot is listed; a snapshot that cannot be tagged is no export.
 
 #### Scenario: Exported
 - **WHEN** `cl9 -p penny export --to s3:…` succeeds
@@ -15,21 +17,36 @@ only after the snapshot is listed, after a yes or `--yes`.
 - **WHEN** the snapshot fails or is incomplete
 - **THEN** nothing is marked, recorded or removed
 
+#### Scenario: A file cannot be read
+- **WHEN** `cl9 export --delete` meets a file it cannot read
+- **THEN** the folder stays, unmarked
+
 ### Requirement: Import opens a project on a node
 `cl9 import STORE/UUID [ssh://NODE] [--to DIR]` SHALL unpack the latest snapshot and place it at DIR, else `projects.root`/NAME of the node,
 making the project's user where it is to have one (root commands shown and asked; `--yes` does not answer). It SHALL put the conversation where
-the harness looks for the new folder, register the project, and start the agent, which resumes it (the isolation question is asked, or `--yes`
-answers; a start that fails leaves the import done). It SHALL refuse when the registry has the uuid active elsewhere, when the folder would lie
-inside or around a cl9 project or is not empty, and when the target's harness is older than the one that wrote the conversation.
+the harness looks for the new folder, register the project, and name `cl9 agent start` as the next step; it SHALL NOT start the agent. It
+SHALL refuse when the newest snapshot is not tagged `exported` (the project may still be active elsewhere) unless `--force`. It SHALL refuse
+when the registry has the uuid active elsewhere, when the folder would lie inside or around a cl9 project or is not empty (naming
+`cl9 import DIR` when it holds this project), and when the target's harness is older than the one that wrote the conversation.
 
 #### Scenario: Back with its conversation
-- **WHEN** penny is exported on one node and imported on another
+- **WHEN** penny is exported on one node, imported on another and started there
 - **THEN** the agent resumes the same conversation
+
+#### Scenario: A snapshot of a running project
+- **WHEN** the newest snapshot was taken by `cl9 snapshot create`
+- **THEN** nothing is imported without `--force`
 
 ### Requirement: A folder is registered where it is
 `cl9 import DIR` on a folder with `cl9.toml` SHALL register it after the nesting check, and refuse when the project is at another place as
-well. A folder marked as exported SHALL be opened only after a yes or `--yes`.
+well. A folder marked as exported SHALL be opened only after a yes or `--yes`, and only while the store named in the mark has no snapshot
+newer than the exported one; when there is one, or the store cannot be read or does not have the exported one, it SHALL refuse unless
+`--force`. `--yes` SHALL NOT skip this check.
 
 #### Scenario: A plain clone
 - **WHEN** `cl9 import .` runs in a clone of a project the registry does not know as active elsewhere
 - **THEN** the clone is registered
+
+#### Scenario: Worked on elsewhere
+- **WHEN** penny was exported, imported elsewhere and snapshotted there, and `cl9 import .` runs in the old folder
+- **THEN** nothing is registered without `--force`

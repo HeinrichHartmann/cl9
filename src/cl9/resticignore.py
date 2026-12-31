@@ -18,6 +18,7 @@ from . import textfile
 from .manifest import LOCAL_DIR
 
 FILE = ".resticignore"
+TAG, SIGNATURE = "CACHEDIR.TAG", b"Signature: 8a477f597d28d172789f06886806bc55"  # what `--exclude-caches` honours
 NAMES = (".venv", "node_modules", "__pycache__", ".terraform", ".cache", "build", "dist")
 # A pattern: is it a negation, and its components; a first component "" anchors it at `/`
 Pattern = tuple[bool, list]
@@ -59,6 +60,46 @@ def scan(root: Path) -> Caches:
                 found.unconsidered.append("/".join(parts))
             names.remove(name)
     return Caches(sorted(found.unconsidered), sorted(found.excluded))
+
+
+def left_out(root: Path) -> list[str]:
+    """What a snapshot does not hold of the folder: what `.resticignore` excludes, what is in a folder with a CACHEDIR.TAG, and
+    `.cl9/local`. A folder of which nothing is taken stands for all in it, with a "/". No link is followed."""
+    excluded = excluder(root)
+
+    def walk(parts: tuple[str, ...]) -> tuple[list[str], bool]:
+        try:
+            entries = sorted(os.scandir(root.joinpath(*parts)), key=lambda e: e.name)
+        except OSError:
+            return [], False
+        tagged = any(e.name == TAG and _is_tag(e) for e in entries)
+        found, all_out = [], bool(entries)
+        for e in entries:
+            at = (*parts, e.name)
+            folder = e.is_dir(follow_symlinks=False)
+            name = "/".join(at) + ("/" if folder else "")
+            # git's folder stays whole
+            if at == LOCAL_DIR.parts or (tagged and e.name != TAG) or (".git" not in at and excluded(at)):
+                found.append(name)
+            elif folder:
+                below, whole = walk(at)
+                found += [name] if whole else below
+                all_out &= whole
+            else:
+                all_out = False
+        return found, all_out
+
+    return walk(())[0]
+
+
+def _is_tag(entry: os.DirEntry) -> bool:
+    if not entry.is_file(follow_symlinks=False):
+        return False
+    try:
+        with open(entry.path, "rb") as f:
+            return f.read(len(SIGNATURE)) == SIGNATURE
+    except OSError:
+        return False
 
 
 def lines_for(folders: Sequence[str]) -> list[str]:

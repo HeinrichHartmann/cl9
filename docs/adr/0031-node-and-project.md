@@ -58,7 +58,7 @@ code path; `export` is a snapshot that ends with the project leaving.
 cl9 snapshot [--to STORE]               # a copy of everything, the project keeps running (replaces `cl9 backup create`)
 cl9 snapshot list | restore | check | drop
 cl9 export   [--to STORE] [--delete]    # close the agent's sessions, snapshot, leave the index; --delete removes the folder after
-cl9 import   STORE/UUID [ssh://NODE] [--to DIR]  # unpack, place by the target node's policy, register, resume the conversation
+cl9 import   STORE/UUID [ssh://NODE] [--to DIR]  # unpack, place by the target node's policy, register; `agent start` resumes the conversation
 ```
 - **They are the operator's commands**, typed outside the project, not by its agent.
 - **The store** decides what comes along:

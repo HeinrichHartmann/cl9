@@ -17,9 +17,10 @@ Each step: a Sonnet subagent in a worktree of its own, on main, `make test` befo
 
 ## 4. Export and import
 - [x] 4.1 `cl9 export [--to STORE] [--delete]`: close the sessions, snapshot, record the observation "not there" in the registry (the entry stays, ADR 0031 §7), mark the folder; with `--delete` remove it after the snapshot was checked; it refuses on undecided cache folders unless `--force` (reuses `snapshot.undecided_caches`)
-- [x] 4.2 `cl9 import STORE/UUID [ssh://NODE] [--to DIR]`: unpack, place (`none`/`nono`: `--to` or `ROOT/NAME`; `unix-user`: the user and its home), register, resume
+- [x] 4.2 `cl9 import STORE/UUID [ssh://NODE] [--to DIR]`: unpack, place (`none`/`nono`: `--to` or `ROOT/NAME`; `unix-user`: the user and its home), register, put the conversation in place (no start)
 - [x] 4.3 `cl9 import DIR`: a plain clone registered in place
 - [x] 4.4 A CI test moves a Claude conversation to another folder and resumes it (fake claude), and the import refuses an older harness
+- [x] 4.5 Review fixes: `export` tags its snapshot `exported`; `import` refuses an untagged newest one, and `import DIR` an exported folder that is behind (`--force`); `--delete` says what is lost; real restic tests for the unreadable file and the round trip
 
 ## 4b. Registry (ADR 0031 §7)
 - [x] 4b.1 Entries keep facts: uuid, name, location, last observation (found / not there, time); nodes keep `retired` with its time; state is derived (active, stopped, unknown), never set

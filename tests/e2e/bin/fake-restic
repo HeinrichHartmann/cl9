@@ -66,8 +66,11 @@ if command == "backup":
         sys.exit(3)
 elif command == "tag":
     for s in snapshots:
-        if s["id"] == words[-1]:
-            s["tags"] = [args[args.index("--add") + 1]]
+        if s["id"] == words[-1]:  # as restic does: written anew, under another id
+            tag = args[args.index("--add") + 1]
+            s["id"] = hashlib.sha256((s["id"] + tag).encode()).hexdigest()
+            s["tags"] = [*s.get("tags", []), tag]
+            (repo / words[-1]).rename(repo / s["id"])
 elif command == "snapshots":
     print(json.dumps(snapshots))
 elif command == "restore":

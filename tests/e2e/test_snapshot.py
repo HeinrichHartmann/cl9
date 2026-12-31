@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from conftest import DEV_CL9, FAKE_SSH
 from machines import Machine
+from test_export import SESSION, encoded, entries, project, running
 
 from cl9 import env, resticignore
 
@@ -384,3 +385,47 @@ def test_export_and_import(sandbox):
     there = sandbox.root / "there"
     r = sandbox.cl9("import", f"{sandbox.root / 'backups'}/{ident}", "--to", there, env=key)
     assert "imported to" in r.stdout and (there / "draft.txt").read_text() == "not committed\n" and not p.exists()
+
+
+def operators(sandbox):
+    """The password as the operator gives it: `import` has only the store."""
+    sandbox.env["RESTIC_PASSWORD"] = PASSWORD
+    return str(sandbox.root / "backups")
+
+
+def tags(sandbox, path, store):
+    r = sandbox.run([env.restic(), "-r", f"{store}/{uuid_of(path)}", "snapshots", "--json"])
+    return [s.get("tags") or [] for s in json.loads(r.stdout)]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_export_delete_keeps_the_folder_when_a_file_cannot_be_read(sandbox):
+    p = project(sandbox)
+    store = operators(sandbox)
+    (p / "locked").write_text("only here\n")
+    (p / "locked").chmod(0)
+    r = sandbox.cl9("export", "--to", store, "--delete", "--yes", cwd=p, check=False)
+    assert r.returncode == 1 and "not whole" in r.stderr, r.stdout + r.stderr
+    assert (p / "locked").exists() and not (p / ".cl9/exported.json").exists() and entries(sandbox) == [(str(p), True)]
+    assert tags(sandbox, p, store) == [["incomplete"]]
+
+
+def test_export_and_import_with_the_exported_tag(sandbox, tmux):
+    p = project(sandbox)
+    store = operators(sandbox)
+    address = f"{store}/{uuid_of(p)}"
+    sandbox.cl9("export", "--to", store, "--yes", cwd=p)
+    assert tags(sandbox, p, store) == [["exported"]]
+    listed = json.loads(sandbox.run([env.restic(), "-r", address, "snapshots", "--json"]).stdout)
+    assert json.loads((p / ".cl9/exported.json").read_text())["snapshot"] == listed[0]["id"]  # tagging gives another id
+    there = sandbox.root / "there"
+    sandbox.cl9("import", address, "--to", there)
+    assert (there / "work.txt").read_text() == "not committed\n" and not (there / ".cl9/exported.json").exists()
+    assert (encoded(sandbox, there) / f"{SESSION}.jsonl").read_text() == '{"said":"remember me"}\n'
+    sandbox.cl9("agent", "start", cwd=there)
+    assert f"--resume {SESSION}" in running(sandbox, there)
+    sandbox.cl9("agent", "stop", cwd=there)
+    sandbox.cl9("export", "--to", store, "--delete", "--yes", cwd=there)
+    assert not there.exists() and tags(sandbox, p, store) == [["exported"], ["exported"]]
+    r = sandbox.cl9("import", ".", "--yes", cwd=p, check=False)  # the first folder is behind now
+    assert r.returncode == 1 and "newer snapshot" in r.stderr, r.stderr

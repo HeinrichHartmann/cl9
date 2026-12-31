@@ -27,6 +27,7 @@ RECORD = LOCAL_DIR / "snapshot.json"  # the last run, for `diff`: {time, error, 
 OLD = 8  # days
 NO_REPOSITORY, WRONG_PASSWORD, INCOMPLETE = 10, 12, 3  # exit codes of restic, the first two since 0.17
 PARTIAL = "incomplete"  # the tag of a snapshot that lacks files
+EXPORTED = "exported"  # the tag of a snapshot that `cl9 export` took
 NO_PASSWORD = "an empty password"  # what restic says when nothing gave it one and it could not ask
 SKIPPED = "cl9: warning: "  # how a line of STAGE begins that is to be shown
 # $1 the repository; then the names of the SNAPSHOT_ variables, `--` and the command
@@ -145,11 +146,20 @@ class Restic(Snapshot):
             return []
         self._ok(r)
         try:
-            found = [SnapshotRow(s["id"], s["time"], s.get("summary", {}).get("total_bytes_processed", 0), PARTIAL not in (s.get("tags") or []))
+            found = [SnapshotRow(s["id"], s["time"], s.get("summary", {}).get("total_bytes_processed", 0), PARTIAL not in (s.get("tags") or []),
+                                 exported=EXPORTED in (s.get("tags") or []))
                      for s in json.loads(r.stdout) or []]
         except (ValueError, KeyError, TypeError, AttributeError):
             raise PartError("restic did not list the snapshots as expected") from None
         return sorted(found, key=lambda s: dt.datetime.fromisoformat(s.time))
+
+    def tag_exported(self, id: str) -> SnapshotRow:
+        # restic writes a tagged snapshot anew, under another id and with the same time
+        time = next((s.time for s in self.list() if s.id == id), "")
+        self._ok(self._capture([env.restic(), "tag", "--add", EXPORTED, id]))
+        if tagged := next((s for s in self.list() if s.exported and s.time == time), None):
+            return tagged
+        raise PartError(f"the snapshot {id[:8]} could not be marked as exported")
 
     def restore(self, id: str, target: Path) -> None:
         self._ready()

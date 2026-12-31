@@ -72,7 +72,7 @@ def snapshot_of_penny(tmp_path):
     repo = tmp_path / "restic" / hashlib.sha256(f"{location}/{UUID}".encode()).hexdigest()[:16]
     repo.mkdir(parents=True)
     (repo / "password").write_text("p")
-    (repo / "snapshots.json").write_text(json.dumps([{"id": "a" * 64, "time": "2026-01-01T00:00:00+01:00"}]))
+    (repo / "snapshots.json").write_text(json.dumps([{"id": "a" * 64, "time": "2026-01-01T00:00:00+01:00", "tags": ["exported"]}]))
     folder.rename(repo / ("a" * 64))
     return f"{location}/{UUID}"
 

@@ -24,7 +24,7 @@ PARTS = {
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
     "Tasks": ({"list", "get", "comments", "create", "check_take", "take"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
-    "Snapshot": ({"create", "list", "restore", "drop"}, {"Restic", "NoSnapshot"}),
+    "Snapshot": ({"create", "list", "tag_exported", "restore", "drop"}, {"Restic", "NoSnapshot"}),
     "Screen": ({"run", "send", "close", "terminals"}, {"Herdr", "Tmux", "NoScreen"}),
     "Agent": ({"status", "start", "stop", "outdated", "here", "memory", "place", "command"}, {"ClaudeCode", "OpenCode", "UnknownAgent"}),
 }
