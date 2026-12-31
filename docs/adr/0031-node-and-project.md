@@ -155,5 +155,8 @@ The registry also keeps, per node, the fact **retired** with its time: the owner
 - **Registering on any command in a project's folder**: copies get registered by accident, each with an identity of its own.
 
 ## Open
+- **Several stores per project**: a local snapshot, one on a file server, one remote. restic keeps one repository per store and copies
+  between them (`restic copy`); `[snapshot]` would become a list of stores. Not built; nothing should rule it out.
+- **Large data** (an image archive) belongs in a bucket, not in git or every snapshot (ADR 0030 §5).
 - What `cl9 list` shows of a node: its default isolation, its exported projects.
 - How long snapshots are kept, and who drops old ones.
