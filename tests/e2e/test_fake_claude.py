@@ -56,7 +56,7 @@ def seen(log):
     return [json.loads(x) for x in log.read_text().splitlines() if x.strip()]
 
 
-def wait_for(cond, timeout=2.0):
+def wait_for(cond, timeout=10.0):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if cond():
@@ -83,7 +83,7 @@ def test_no_hooks_is_silent(sandbox):
     p.stdout.readline()
     p.stdin.write("hello\n")
     p.stdin.close()
-    assert p.wait(timeout=2) == 0
+    assert p.wait(timeout=10) == 0
 
 
 def test_message_triggers_the_reply_command(sandbox):

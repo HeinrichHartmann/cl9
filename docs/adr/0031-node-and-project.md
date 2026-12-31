@@ -31,9 +31,10 @@ home; nothing in `/etc`, nothing in the projects' homes.
 [isolation]
 default = "unix-user"          # none | nono | unix-user; without it the node has no opinion
 [projects]
-root = "~/Projects"            # where projects live without a user of their own
+root = "~/work"                # optional: where `import` puts projects without a user of their own
 ```
-Without the file there is no default and `root` is `~/Projects`: one laptop needs no file (principle 1).
+Without the file there is no default isolation and no `root`: one laptop needs no file (principle 1). cl9 knows no umbrella folder of
+its own; without a `root`, `import` needs `--to DIR`.
 
 ### 2. A project may override the default; starting it then asks once
 Some projects must not run like the others, such as an admin agent that looks after its node with sudo, or an assistant with more rights than
@@ -57,7 +58,7 @@ code path; `export` is a snapshot that ends with the project leaving.
 cl9 snapshot [--to STORE]               # a copy of everything, the project keeps running (replaces `cl9 backup create`)
 cl9 snapshot list | restore | check | drop
 cl9 export   [--to STORE] [--delete]    # close the agent's sessions, snapshot, leave the index; --delete removes the folder after
-cl9 import   STORE/UUID [ssh://NODE]    # unpack, place by the target node's policy, register, resume the conversation
+cl9 import   STORE/UUID [ssh://NODE] [--to DIR]  # unpack, place by the target node's policy, register, resume the conversation
 ```
 - **They are the operator's commands**, typed outside the project, not by its agent.
 - **The store** decides what comes along:
@@ -72,7 +73,7 @@ cl9 import   STORE/UUID [ssh://NODE]    # unpack, place by the target node's pol
   taken when its provider can (§4); otherwise the snapshot says it is missing, and the import starts a new conversation.
 - **Snapshots while the agent runs** are fine: conversations and tickets change slowly, and beads' export is taken as well (0028). Export
   closes the sessions first, so its state is clean.
-- **Import** places the project by the target node's policy: `ROOT/NAME`, or a user of its own with its home (0021 §2, 0022; root commands
+- **Import** places the project by the target node's policy: `--to DIR` or `ROOT/NAME`, or a user of its own with its home (0021 §2, 0022; root commands
   shown and asked once). If an index knows the uuid elsewhere as not exported, it refuses (principle 7).
 - **From a plain git clone**: `cl9 import` of a folder registers it in place, as `init` cannot (it refuses a cl9 project).
 

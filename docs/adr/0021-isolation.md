@@ -91,6 +91,8 @@ preset = "global-read"     # optional: the rules to start from
 after that `.cl9/nono.json` alone says what is allowed, so no name in the manifest can be wrong about it. For another preset, delete
 the file and run `cl9 doctor --fix`.
 
+The host provides `nono` on PATH, as it does `sudo`: cl9 does not install it, mise neither, and without it nothing starts.
+
 | Preset | `project` (default) | `global-read` |
 |---|---|---|
 | Writes | the project | the project |

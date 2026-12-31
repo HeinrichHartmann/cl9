@@ -36,6 +36,7 @@ project's own folder, and after the owner has seen it in the list.
 git, Claude Code for all users (ADR 0023), sudo, `acl`, mise, a screen manager (Herdr or tmux) and cl9 for the operator. With Herdr also `Defaults:OPERATOR !use_pty` for
 sudo, or Herdr does not recognise the agents. mise has no git. Whatever mise cannot supply cleanly is
 documented as a need of the host and left to its provisioning.
+The host also provides `nono` for projects that use it: it never comes from mise, and without it on PATH nothing starts.
 
 ### 5. The login of Claude may live in memory only
 cl9 passes `CLAUDE_CODE_OAUTH_TOKEN` on by name from the terminal it starts the agent in. It stores nothing.

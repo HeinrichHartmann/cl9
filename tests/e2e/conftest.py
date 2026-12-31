@@ -16,6 +16,7 @@ HERE = Path(__file__).parent
 FAKE_CLAUDE = HERE / "bin" / "fake-claude"
 FAKE_BD = HERE / "bin" / "fake-bd"
 FAKE_HC = HERE / "bin" / "fake-hc"  # always fails: no test reaches a real Herdr
+FAKE_NONO = HERE / "bin" / "fake-nono"  # isolates nothing; a test asks for it with CL9_NONO
 FAKE_GH = HERE / "bin" / "fake-gh"  # GitHub is a folder in the sandbox
 FAKE_TD = HERE / "bin" / "fake-td"  # and so is Todoist
 FAKE_LINEAR = HERE / "bin" / "fake-linear"  # and Linear

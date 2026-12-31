@@ -77,7 +77,8 @@ password from it to act as a project user, setup SHALL offer, among the commands
 ### Requirement: nono limits writing to the project
 With `nono` the agent and `cl9 run` SHALL run inside nono. Both presets SHALL give write access to the project and to what nono's profile
 for Claude Code opens; `project` (default) SHALL read the project and installed tools, `global-read` everything. When no rules were
-agreed to, or a dry run of nono refuses them on this system, nothing SHALL start and cl9 SHALL pass on what nono says.
+agreed to, or a dry run of nono refuses them on this system, nothing SHALL start and cl9 SHALL pass on what nono says. The host
+provides `nono` on PATH; cl9 SHALL NOT install it, and without it nothing SHALL start and cl9 SHALL say that the host has to provide it.
 
 #### Scenario: Not possible on this system
 - **WHEN** a project with the preset `global-read` is started on Linux

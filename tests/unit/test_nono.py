@@ -122,6 +122,14 @@ def test_nono_says_what_is_wrong_and_nothing_starts(make, monkeypatch, tmp_path)
         p.agent.command()
 
 
+def test_a_host_without_nono_is_told_first(make, monkeypatch):
+    p = make("nono")  # no rules yet: what is missing on the host comes first
+    monkeypatch.setenv("CL9_NONO", "/nonexistent/nono")
+    with pytest.raises(PartError, match="host has to provide `nono`"):
+        p.agent.command()
+    assert [d.severity for d in p.isolation.diff()] == ["error"]
+
+
 def test_the_owner_gets_what_was_shown(make):
     p = make("nono")
     p.isolation.fix()

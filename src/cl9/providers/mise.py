@@ -83,8 +83,9 @@ class Mise(Supplied):
         return [env.mise(), "exec", "--", *command]
 
     def run(self, command: Sequence[str]) -> int:
+        isolated = self.project.isolation.argv(self.supply(command))  # refuses before anything is installed
         self._install()
-        return attach(self.project.isolation.argv(self.supply(command)), self.project.path, os.environ)
+        return attach(isolated, self.project.path, os.environ)
 
     @staticmethod
     def _said(err: str) -> str:

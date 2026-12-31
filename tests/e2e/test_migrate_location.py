@@ -8,7 +8,7 @@ import tomllib
 
 import pytest
 from click.testing import CliRunner
-from conftest import FAKE_CLAUDE
+from conftest import FAKE_CLAUDE, FAKE_NONO
 from machines import Machine, uuid
 
 from cl9 import migrate_location, moving, privileges, tree
@@ -542,7 +542,8 @@ def test_worktrees_and_a_user_of_its_own_are_refused(here, server):
     assert r.exit_code == 1 and "a Linux user of its own" in r.output and not (old / RECORD).exists(), r.output
 
 
-def test_never_with_less_isolation(here, server):
+def test_never_with_less_isolation(here, server, monkeypatch):
+    monkeypatch.setenv("CL9_NONO", str(FAKE_NONO))  # both machines have nono, so it is the isolation that refuses
     old = here.project("math")
     f = old / ".cl9/project.toml"
     f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "nono"'))

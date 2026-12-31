@@ -36,6 +36,8 @@ class Nono(Isolation):
     def diff(self) -> list[Difference]:
         if self.inside():
             return []
+        if why := self._missing():
+            return [Difference("error", why)]
         rules = self.project.path / RULES
         if not rules.exists():
             return [Difference("warn", f"{RULES} missing")]
@@ -63,6 +65,8 @@ class Nono(Isolation):
     def argv(self, command: Sequence[str]) -> list[str]:
         if self.inside():
             return [*command]
+        if why := self._missing():
+            raise PartError(why)
         agreed = self.project.path / AGREED
         if not agreed.exists():
             raise PartError(f"no rules for nono were agreed to yet: `cl9 doctor --fix --yes` ({RULES})")
@@ -112,10 +116,13 @@ class Nono(Isolation):
     def _nono(rules: Path, *options: str) -> list[str]:
         return [env.nono(), "-s", "run", *options, "--profile", str(rules), "--allow-cwd"]
 
+    @staticmethod
+    def _missing() -> str:
+        """The host provides nono on PATH; cl9 does not install it, and mise is not asked for it."""
+        return "" if found(env.nono(), os.environ) else "nono is not installed: the host has to provide `nono` on PATH (https://nono.sh)"
+
     def _refused(self, rules: Path) -> str:
         """Why nono would not start with these rules here; empty when it would."""
-        if not found(env.nono(), os.environ):
-            return "nono is not installed: https://nono.sh"
         r = capture([*self._nono(rules, "--dry-run"), "--", "true"], cwd=self.project.path)
         if r.returncode == 0:
             return ""

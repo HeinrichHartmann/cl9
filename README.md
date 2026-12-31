@@ -130,7 +130,8 @@ cl9 agent reset                # forget the conversation; the next start begins 
 | `nono` with `preset = "global-read"` | the project | everything, also secrets | macOS |
 | `unix-user` | its own home | what is open to all users | Linux |
 
-**nono** ([nono.sh](https://nono.sh)) prevents accidents, not sabotage. It needs `nono` and `nono pull nolabs-ai/claude`. Then
+**nono** ([nono.sh](https://nono.sh)) prevents accidents, not sabotage. The host provides `nono` on PATH: cl9 does not install it, also not through mise, and nothing starts without it.
+It needs `nono pull nolabs-ai/claude`. Then
 `cl9 doctor --fix` writes `.cl9/nono.json`, a plain nono file that is yours to edit; after a change,
 `cl9 doctor --fix --yes` shows it and asks, and the next `cl9 agent start` uses it.
 `preset` only chooses the file to start from; for another one, delete `.cl9/nono.json` and run `cl9 doctor --fix` again.

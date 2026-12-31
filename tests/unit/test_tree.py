@@ -2,6 +2,7 @@
 
 import io
 import os
+import sys
 import tarfile
 
 import pytest
@@ -94,12 +95,16 @@ def test_a_header_that_claims_too_much_is_not_read_into_memory(tmp_path):
         unpack(tmp_path, data)
 
 
-def test_what_is_packed_arrives(tmp_path):
+@pytest.mark.parametrize("odd", [
+    "odd-ü",
+    pytest.param(os.fsdecode(b"odd-\xff"), marks=pytest.mark.skipif(sys.platform == "darwin", reason="APFS takes only UTF-8 file names")),
+], ids=["utf-8", "not-utf-8"])
+def test_what_is_packed_arrives(tmp_path, odd):
     src = tmp_path / "src"
     (src / "d").mkdir(parents=True)
     (src / "d/f").write_text("x")
     (src / "up").symlink_to("d/f")
-    (src / os.fsdecode(b"odd-\xff")).write_text("y")
+    (src / odd).write_text("y")
     items = tree.walk(src).items
     data = io.BytesIO()
     tree.pack(items, data)
