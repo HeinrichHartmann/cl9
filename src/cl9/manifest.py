@@ -241,8 +241,9 @@ class Manifest:
 
 
 def worktree(folder: Path) -> bool:
-    """Whether this is a git worktree: its `.git` is a file that points into a repository's `.git/worktrees/`. It has the
-    committed manifest of a project and is not one. A submodule, which points into `.git/modules/`, is not meant."""
+    """Whether this is a linked git worktree: its `.git` is a file that points to a folder git made for it, with a `commondir`
+    (also for bare repositories and separate git folders). It has the committed manifest of a project and is not one. A
+    submodule's git folder has no `commondir`, so a submodule is not meant."""
     git = os.path.join(folder, ".git")
     if not os.path.isfile(git):
         return False
@@ -254,7 +255,7 @@ def worktree(folder: Path) -> bool:
     if not text.startswith("gitdir:"):
         return False
     gitdir = Path(os.path.normpath(os.path.join(folder, text.removeprefix("gitdir:").strip())))  # may be relative
-    return gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git"
+    return gitdir.parent.name == "worktrees" and (gitdir / "commondir").is_file()
 
 
 def manifest_file(root: Path) -> Path | None:
