@@ -134,7 +134,7 @@ The registry also keeps, per node, the fact **retired** with its time: the owner
 - **The snapshot's credentials come from outside** (2026-12-31, replaces the `SNAPSHOT_*` names below as the default): the bucket key
   (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) and the restic password (`RESTIC_PASSWORD_COMMAND`, `RESTIC_PASSWORD_FILE`, or restic's
   prompt) are read from the caller's environment and passed through to restic. Snapshots are started by the operator, outside any sandbox;
-  the agent never holds a key that can delete the bucket or a password that opens it. The single source is `~/box/secrets`; a small wrapper
+  the agent never holds a key that can delete the bucket or a password that opens it. The single source is the owner's own secret store; a small wrapper
   there sets the variables and runs `cl9 broadcast snapshot create`. The bucket key reaches the whole bucket, so a copy in a project would let
   one misunderstood "clean up the backups" delete every project's snapshots (principle 10).
 - **cl9 does not filter the environment**: restic inherits it as it is. A project that snapshots itself (a cron job on a node) holds the three
