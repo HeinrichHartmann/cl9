@@ -1,17 +1,21 @@
 """The files of a project that move (ADR 0027 §4): which there are, their checksums, and a tar stream of them.
 
 A stream may come from a machine that is not to be trusted: `unpack` writes files, folders and links that stay below the folder
-it was given, and no more of them than it was told to expect."""
+it was given, and no more of them than it was told to expect.
+
+A project is not still while it is read: git's maintenance, for one, makes and removes files. What is gone by the time it is
+looked at is left out, as there is nothing to carry; the source folder itself being gone is an error."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import shutil
 import stat
 import tarfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
@@ -37,14 +41,26 @@ class Found:
     size: int = 0
 
 
+@contextlib.contextmanager
+def unless_gone(name: str) -> Iterator[None]:
+    """Leave out what has vanished since it was listed: `name` in the stream. Not the folder that holds it all."""
+    try:
+        yield
+    except FileNotFoundError:
+        if name in (TREE, NOTES):
+            raise
+
+
 def walk(root: Path, prefix: str = TREE) -> Found:
     """All that moves below `root`, sorted. OSError when a folder cannot be read: nothing is left out in silence."""
     found = Found(items=[(prefix, "d", str(root))])
 
     def visit(folder: Path, rel: str) -> None:
         with os.scandir(folder) as entries:
-            for e in sorted(entries, key=lambda e: e.name):
-                name = f"{rel}{e.name}"
+            listed = sorted(entries, key=lambda e: e.name)
+        for e in listed:
+            name = f"{rel}{e.name}"
+            with unless_gone(name):
                 mode = e.stat(follow_symlinks=False).st_mode
                 if name in PROCESS_STATE or name.startswith(".cl9/.migration.json."):
                     continue
@@ -56,8 +72,13 @@ def walk(root: Path, prefix: str = TREE) -> Found:
                     else:
                         found.items.append((f"{prefix}/{name}", "l", e.path))
                 elif stat.S_ISDIR(mode):
+                    at = len(found.items)
                     found.items.append((f"{prefix}/{name}", "d", e.path))
-                    visit(Path(e.path), f"{name}/")
+                    try:
+                        visit(Path(e.path), f"{name}/")
+                    except FileNotFoundError:
+                        del found.items[at:]
+                        raise
                 elif stat.S_ISREG(mode):
                     found.items.append((f"{prefix}/{name}", "f", e.path))
                     found.size += e.stat(follow_symlinks=False).st_size
@@ -84,10 +105,11 @@ def snapshot(items: Iterable[Item]) -> tuple[str, int]:
     And the newest change there is (ctime, ns), after which `changed` looks."""
     out, newest = [], 0
     for name, kind, path in items:
-        st = os.lstat(path)
-        of_file = [st.st_size, st.st_mtime_ns, st.st_ctime_ns] if kind == "f" else [os.readlink(path) if kind == "l" else ""]
-        out.append([name, kind, st.st_mode, *of_file])
-        newest = max(newest, st.st_ctime_ns)
+        with unless_gone(name):
+            st = os.lstat(path)
+            of_file = [st.st_size, st.st_mtime_ns, st.st_ctime_ns] if kind == "f" else [os.readlink(path) if kind == "l" else ""]
+            out.append([name, kind, st.st_mode, *of_file])
+            newest = max(newest, st.st_ctime_ns)
     return hashlib.sha256(json.dumps(out).encode()).hexdigest(), newest
 
 
@@ -95,9 +117,10 @@ def changed(items: Iterable[Item], since: int) -> list[str]:
     """The names of the files that changed after `since`, and of the folders where one came or went."""
     out = []
     for name, kind, path in items:
-        st = os.lstat(path)
-        if (st.st_mtime_ns if kind == "d" else st.st_ctime_ns) > since and not name.endswith("/.cl9"):  # our record is in there
-            out.append(name.partition("/")[2] or ".")
+        with unless_gone(name):  # its folder has changed with that, and is named
+            st = os.lstat(path)
+            if (st.st_mtime_ns if kind == "d" else st.st_ctime_ns) > since and not name.endswith("/.cl9"):  # our record is in there
+                out.append(name.partition("/")[2] or ".")
     return out
 
 
@@ -110,13 +133,14 @@ def listing(items: Iterable[Item]) -> list[list]:
     """[name, kind, mode, size, checksum or link target] of each."""
     out = []
     for name, kind, path in items:
-        st = os.lstat(path)
-        if kind == "f":
-            out.append([name, kind, st.st_mode & 0o777, st.st_size, digest(path)])
-        elif kind == "d":
-            out.append([name, kind, 0 if name == NOTES else st.st_mode & 0o777, 0, ""])
-        else:
-            out.append([name, kind, 0, 0, os.readlink(path)])
+        with unless_gone(name):
+            st = os.lstat(path)
+            if kind == "f":
+                out.append([name, kind, st.st_mode & 0o777, st.st_size, digest(path)])
+            elif kind == "d":
+                out.append([name, kind, 0 if name == NOTES else st.st_mode & 0o777, 0, ""])
+            else:
+                out.append([name, kind, 0, 0, os.readlink(path)])
     return out
 
 
@@ -129,17 +153,18 @@ def differences(sent: Sequence[list], there: Sequence[list]) -> list[str]:
 def pack(items: Iterable[Item], out: IO[bytes]) -> None:
     with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT, errors="surrogateescape") as tar:
         for name, kind, path in items:
-            st = os.lstat(path)
-            info = tarfile.TarInfo(name)
-            info.mode, info.mtime = st.st_mode & 0o777, st.st_mtime
-            if kind == "f":
-                info.size = st.st_size
-                with open(path, "rb") as f:
-                    tar.addfile(info, f)
-                continue
-            info.type = tarfile.DIRTYPE if kind == "d" else tarfile.SYMTYPE
-            info.linkname = os.readlink(path) if kind == "l" else ""
-            tar.addfile(info)
+            with unless_gone(name):  # all that can be gone is asked before anything of it is written
+                st = os.lstat(path)
+                info = tarfile.TarInfo(name)
+                info.mode, info.mtime = st.st_mode & 0o777, st.st_mtime
+                if kind == "f":
+                    info.size = st.st_size
+                    with open(path, "rb") as f:
+                        tar.addfile(info, f)
+                    continue
+                info.type = tarfile.DIRTYPE if kind == "d" else tarfile.SYMTYPE
+                info.linkname = os.readlink(path) if kind == "l" else ""
+                tar.addfile(info)
 
 
 HEADER_LIMIT = 1024 * 1024  # bytes of one extended header: tarfile holds it in memory
@@ -255,7 +280,10 @@ def leads_out(root: str, name: str) -> bool:
             if not os.path.islink(path):
                 at.append(part)
                 continue
-            target, followed = os.readlink(path), followed + 1
+            try:
+                target, followed = os.readlink(path), followed + 1
+            except FileNotFoundError:  # gone just now: a check of safety refuses when in doubt
+                return True
             if followed > 40 or os.path.isabs(target):  # the system gives up there too
                 return True
             todo[:0] = target.split("/")
@@ -268,5 +296,6 @@ def remove(folder: Path) -> None:
         for name in names:
             path = os.path.join(at, name)
             if not os.path.islink(path):
-                os.chmod(path, 0o700)
+                with contextlib.suppress(FileNotFoundError):
+                    os.chmod(path, 0o700)
     shutil.rmtree(folder)

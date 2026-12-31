@@ -11,7 +11,7 @@ from click.testing import CliRunner
 from conftest import FAKE_CLAUDE
 from machines import Machine, uuid
 
-from cl9 import migrate_location, moving, privileges
+from cl9 import migrate_location, moving, privileges, tree
 from cl9.cli import main
 from cl9.migration import RECORD, hindrance
 from cl9.parts import PartError
@@ -74,6 +74,27 @@ def filled(sandbox, project):
     notes = memory(sandbox.root / "claude-config", project)
     notes.mkdir(parents=True)
     (notes / "MEMORY.md").write_text("remember 7")
+
+
+def test_a_file_that_vanishes_after_every_listing(here, server, monkeypatch):
+    """git's maintenance makes and removes its lock while the folder is read."""
+    old = here.project("math")
+    lock, real = old.resolve() / ".git/objects/maintenance.lock", tree.walk
+
+    def walk(root, *a):
+        here_now = root == old.resolve()
+        if here_now:
+            lock.write_text("")
+        found = real(root, *a)
+        if here_now:
+            assert any(path == str(lock) for _, _, path in found.items)
+            lock.unlink()
+        return found
+
+    monkeypatch.setattr(tree, "walk", walk)
+    r = move(old, "ssh://server/~/Projects/math")
+    assert r.exit_code == 0, r.output
+    assert (server.home / "Projects/math/.git").is_dir() and not (server.home / "Projects/math/.git/objects/maintenance.lock").exists()
 
 
 def test_a_rename_on_the_same_disk(here):
