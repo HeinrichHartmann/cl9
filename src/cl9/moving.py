@@ -51,18 +51,23 @@ def facts(path: str, uuid: str, target: str, move: str) -> dict:
     except PartError as e:
         tasks, _ = -1, problems.append(f"the tickets cannot be counted: {e}")
     found, notes = tree.walk(root), tree.notes(project.agent.memory())
-    if unreadable := [name.partition("/")[2] for name, kind, f in [*found.items, *notes.items] if kind == "f" and not os.access(f, os.R_OK)]:
+    if unreadable := [name.partition("/")[2] for name, kind, f in [*found.items, *notes.items] if kind == "f" and not os.access(f, os.R_OK) and os.path.lexists(f)]:
         problems.append(f"files that cannot be read: {', '.join(_some(unreadable))}")
     borrowed = root / ".git/objects/info/alternates"
     if borrowed.is_file() and borrowed.read_text().strip():
         problems.append("git borrows objects from another repository (.git/objects/info/alternates): `git repack -a -d`, then remove that file")
+    digests = []
+    for name, _, f in notes.items:
+        if os.access(f, os.R_OK):
+            with tree.unless_gone(name):
+                digests.append([name, tree.digest(f)])
     rec = project.agent.status()
     terminals, blind = ([], "") if moved else _terminals(project)
     return {"terminals": terminals, "blind": blind, "name": spec.name, "uuid": spec.uuid, "spec": (root / MANIFEST).read_text(), "problems": problems,
             "size": found.size + notes.size, "entries": len(found.items) + len(notes.items), "tasks": tasks,
             "left": _some(found.left), "links": _some(found.links), "special": _some(found.special),
             "unnoted": _some([*notes.links, *notes.special]), "needs": project.needs(), "tools": project.tools(),
-            "schedules": _schedules(spec.uuid), "notes": [[name, tree.digest(f)] for name, _, f in notes.items if os.access(f, os.R_OK)],
+            "schedules": _schedules(spec.uuid), "notes": digests,
             "agent": rec.state if rec else "", "own": bool(rec and project.agent.here() == rec.session), "session": project.state.session,
             "ran": record.ran if record else rec is not None, "moved": moved,
             "finished": bool(record and "finished" in record.done)}
@@ -457,14 +462,15 @@ def _take_notes(folder: Path, memory: Path | None) -> None:
         return
     for name, _, path in tree.notes(folder).items:
         file = memory.joinpath(*name.split("/")[1:])
-        if os.path.lexists(file):
-            if not (file.is_file() and tree.digest(file) == tree.digest(path)):
-                raise PartError(f"{file} is there already with other content: move it away, then run the command again")
-            continue
-        file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = file.with_name(f".{file.name}.{os.getpid()}.tmp")
-        shutil.copyfile(path, tmp)
-        os.replace(tmp, file)
+        with tree.unless_gone(name):
+            if os.path.lexists(file):
+                if not (file.is_file() and tree.digest(file) == tree.digest(path)):
+                    raise PartError(f"{file} is there already with other content: move it away, then run the command again")
+                continue
+            file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = file.with_name(f".{file.name}.{os.getpid()}.tmp")
+            shutil.copyfile(path, tmp)
+            os.replace(tmp, file)
 
 
 def rename(path: str, target: str, move: str) -> None:
