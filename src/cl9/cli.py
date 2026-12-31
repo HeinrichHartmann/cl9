@@ -526,14 +526,15 @@ def secrets_list(project: Project) -> None:
         click.echo(name)
 
 
-SNAPSHOT = group(BOTH, "snapshot", "Snapshots of the whole project with restic, with the password the owner has given as a secret.")
+SNAPSHOT = group(BOTH, "snapshot", "Snapshots of the whole project with restic, with the password and keys of whoever runs it.")
 
 
 @command(SNAPSHOT, "create", changes=True)
 @click.option("--force", is_flag=True, help="Take the snapshot although .resticignore says nothing about some cache folders")
-def snapshot_create(project: Project, force: bool) -> None:
+@click.option("--yes", is_flag=True, help="Make the repository for the first snapshot without asking")
+def snapshot_create(project: Project, force: bool, yes: bool) -> None:
     """Take a snapshot of the whole project now. The first one shows the size and asks."""
-    snapshot.create(project, force)
+    snapshot.create(project, force, yes)
 
 
 command(SNAPSHOT, "list", changes=False)(snapshot.snapshots)
@@ -543,8 +544,8 @@ command(SNAPSHOT, "check", changes=False)(snapshot.check)
 @SNAPSHOT[0].command("restore", cls=OneProject)
 @click.argument("id", default="latest")
 @click.option("--to", required=True, metavar="DIR", help="A new or empty folder")
-@click.option("--from", "source", metavar="LOCATION/UUID", help="Without the project: its repository. Asks for the password and keys, "
-              "or takes them from SNAPSHOT_… variables")
+@click.option("--from", "source", metavar="LOCATION/UUID", help="Without the project: its repository. Takes the password and keys "
+              "from the environment, or asks")
 def snapshot_restore(id: str, to: str, source: str | None) -> None:
     """Unpack the latest snapshot, or ID, into a folder. Never over anything; registers nothing."""
     if source is None:

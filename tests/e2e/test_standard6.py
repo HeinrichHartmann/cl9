@@ -75,6 +75,9 @@ def test_a_project_with_everything(sandbox):
     p = standard5(sandbox, tasks='provider = "todoist"\nproject = "123"      # id of the project there', more=BACKUP,
                   parent_uuid=PARENT)
     give_secrets(p)
+    for name in ("trash/x", "sub/trash/kept"):
+        (p / name).parent.mkdir(parents=True, exist_ok=True)
+        (p / name).write_text(name)
     (p / ".cl9/state.json").write_text(json.dumps({"agent": {"session": "S"}, "other": 1}))
     before = (p / ".cl9/project.toml").read_text()
 
@@ -84,7 +87,9 @@ def test_a_project_with_everything(sandbox):
     assert r.returncode == 1 and "cl9 doctor --fix" in r.stderr
     assert (p / ".cl9/project.toml").read_text() == before
 
-    sandbox.cl9("doctor", "--fix", cwd=p, check=False)
+    r = sandbox.cl9("doctor", "--fix", cwd=p, check=False)
+    assert "moved from `exclude` to .resticignore: trash" in r.stdout
+    assert "`trash` now leaves out more than trash in the project's folder, also: sub/trash; " in r.stderr, r.stderr
     text = (p / "cl9.toml").read_text()
     data = tomllib.loads(text)
     assert not (p / ".cl9/project.toml").exists() and data["standard"] == 6 and "parent_uuid" not in data
@@ -279,6 +284,22 @@ def test_the_excludes_move_into_resticignore_once(tmp_path, written):
     m0006.run(tmp_path)
     assert tomllib.loads((tmp_path / "cl9.toml").read_text())["snapshot"] == {"provider": "restic", "location": "/srv/b"}
     assert (tmp_path / ".resticignore").read_text() == "trash\na]b\n!dist\n"
+
+
+def test_the_move_warns_where_a_line_now_matches_deeper(tmp_path, capsys):
+    (tmp_path / ".cl9").mkdir()
+    excluded = '["trash", "web/out", "*.log", "tmp", "gone"]'
+    (tmp_path / ".cl9/project.toml").write_text(f'standard = 5\nname = "p"\n\n[backup]\nprovider = "restic"\nexclude = {excluded}\n')
+    (tmp_path / ".resticignore").write_text("!keep/tmp\n")
+    for name in ("trash/trash/x", "sub/trash/kept", "web/out/a", "apps/web/out/b", "a.log", "deep/er/b.log", "tmp/t", "keep/tmp/t",
+                 ".git/trash/x", ".cl9/local/trash/x", "lib/gone"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(name)
+    m0006.run(tmp_path)
+    said = capsys.readouterr()
+    assert [ln.rsplit(": ", 1)[1] for ln in said.out.splitlines()] == ["trash", "web/out", "*.log", "tmp", "gone"]
+    warned = {ln.split("`")[1]: ln.split("also: ")[1].split(";")[0] for ln in said.err.splitlines()}
+    assert warned == {"trash": "sub/trash", "web/out": "apps/web/out", "*.log": "deep/er/b.log", "gone": "lib/gone"}
 
 
 def test_a_snapshot_is_not_restored_into_a_project(sandbox):

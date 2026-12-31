@@ -30,6 +30,8 @@ NO_SNAPSHOT = ('this project has no snapshots: add [snapshot] with provider = "r
 
 
 class NoSnapshot(Snapshot):
+    taken = False
+
     def diff(self) -> list[Difference]:
         return []
 

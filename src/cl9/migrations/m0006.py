@@ -12,6 +12,7 @@ import os
 import posixpath
 import re
 import shutil
+import sys
 import tomllib
 from pathlib import Path
 
@@ -21,6 +22,7 @@ OLD = Path(".cl9") / "project.toml"
 NEW = Path("cl9.toml")
 STATE = Path(".cl9") / "state.json"
 FROM = 5
+SHOWN = 20  # deeper paths named for one line
 SECRETS = ("RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
 WHAT = "standard 5 -> 6: the manifest is cl9.toml at the root, [backup] is [snapshot], its exclude is .resticignore, ids move to .cl9/state.json"
 
@@ -63,13 +65,25 @@ def _expected(data: dict) -> dict:
 
 
 def _excluded(data: dict) -> list[str]:
-    """The lines of `.resticignore` for what the manifest left out."""
+    """What the manifest left out, each a path from the project's folder."""
     table = data.get("backup") or data.get("snapshot") or {}
     there = table.get("exclude", [])
     if not isinstance(there, list) or not all(isinstance(x, str) for x in there):
         raise RuntimeError("`exclude` under [backup] is not a list of names: correct it, then again")
-    lines = [posixpath.normpath(x.strip("/")) for x in there if x.strip("./")]
-    return [f"**/{x}" if x.startswith(("#", "!")) else x for x in lines]
+    return list(dict.fromkeys(posixpath.normpath(x.strip("/")) for x in there if x.strip("./")))
+
+
+def _move(root: Path, excluded: list[str]) -> None:
+    """Into `.resticignore`, as plain patterns: one from `/` would break when the project moves. So a line may now leave out
+    more than it did, which is said."""
+    lines = {x: f"**/{x}" if x.startswith(("#", "!")) else x for x in excluded}
+    resticignore.add(root, list(lines.values()))
+    for line in lines.values():
+        print(f"  moved from `exclude` to {resticignore.FILE}: {line}")
+    for name, paths in resticignore.deeper(root, excluded).items():
+        more = f" and {len(paths) - SHOWN} more" if len(paths) > SHOWN else ""
+        print(f"warning: {resticignore.FILE}: `{lines[name]}` now leaves out more than {name} in the project's folder, also: "
+              f"{', '.join(paths[:SHOWN])}{more}; to keep one, add a line `!PATH` at the end, such as `!{paths[0]}`", file=sys.stderr)
 
 
 def _secrets(root: Path, data: dict) -> list[tuple[Path, Path]]:
@@ -123,7 +137,7 @@ def run(root: Path) -> None:
         raise RuntimeError(f"cannot rewrite {path}: rename [backup] to [snapshot] there, and write its tables as cl9 does, then again")
     moves, state, excluded = _secrets(root, data), _state(root, data), _excluded(data)  # all that can refuse, before anything is changed
     if excluded:
-        resticignore.add(root, excluded)
+        _move(root, excluded)
     for a, b in moves:
         os.rename(a, b)  # contents, owner and mode go with it
     if state is not None:

@@ -22,6 +22,8 @@ LOCATION = "s3:https://storage.invalid/backups"
 @pytest.fixture(autouse=True)
 def standin(sandbox):
     sandbox.env.update(CL9_RESTIC=str(HERE / "bin" / "fake-restic"), FAKE_RESTIC_DIR=str(sandbox.root / "restic"))
+    for name in [n for n in sandbox.env if n.startswith(("RESTIC_", "AWS_", "SNAPSHOT_"))]:
+        del sandbox.env[name]  # not the operator's
 
 
 def calls(sandbox):
@@ -45,7 +47,7 @@ def fail(sandbox, command, code):
 
 def test_what_restic_is_given(sandbox):
     p = project(sandbox)
-    inherited = {"RESTIC_PASSWORD_COMMAND": "echo nothing", "AWS_SESSION_TOKEN": "of-somebody-else", "RESTIC_REPOSITORY": "/elsewhere"}
+    inherited = {"RESTIC_KEY_HINT": "of-somebody-else", "AWS_SESSION_TOKEN": "of-somebody-else", "RESTIC_REPOSITORY": "/elsewhere"}
     sandbox.env.update(inherited)
     out = first(sandbox, p)
     assert "4.2 KiB" in out
@@ -56,7 +58,7 @@ def test_what_restic_is_given(sandbox):
         env = c["env"]
         assert env["RESTIC_PASSWORD"] == PASSWORD and env["AWS_ACCESS_KEY_ID"] == "the-key-id"
         assert env["AWS_SECRET_ACCESS_KEY"] == "the-secret-key" and env["RESTIC_CACERT"] == "/ca"
-        assert not set(env) & {"OTHER", "RESTIC_PASSWORD_COMMAND", "AWS_SESSION_TOKEN"} and not [n for n in env if n.startswith("SNAPSHOT_")]
+        assert not set(env) & {"OTHER", "RESTIC_KEY_HINT", "AWS_SESSION_TOKEN"} and not [n for n in env if n.startswith("SNAPSHOT_")]
         assert not [v for v in (PASSWORD, "the-key-id", "the-secret-key") if v in " ".join(c["args"])]
     assert done[4]["env"]["RESTIC_REPOSITORY"] == f"{LOCATION}/{uuid_of(p)}"
     args = done[4]["args"]
@@ -147,12 +149,67 @@ def test_the_first_run_without_a_terminal(sandbox):
     assert ["init"] not in [c["args"] for c in calls(sandbox)] and not (p / ".cl9/local/snapshot.json").exists()
 
 
+ENV = {"AWS_ACCESS_KEY_ID": "callers-id", "AWS_SECRET_ACCESS_KEY": "callers-key", "RESTIC_PASSWORD": "callers-password"}
+
+
+def bare(sandbox):
+    """A project that holds no credentials."""
+    p = sandbox.project("p")
+    return with_snapshot(sandbox, p, password="", location=LOCATION)
+
+
+def test_the_callers_environment_is_passed_through_and_nothing_else_of_it(sandbox):
+    p = bare(sandbox)
+    other = {"AWS_SESSION_TOKEN": "t", "AWS_PROFILE": "x", "RESTIC_REPOSITORY": "/elsewhere", "RESTIC_KEY_HINT": "h", "RESTIC_COMPRESSION": "max"}
+    r = sandbox.cl9("snapshot", "create", "--yes", cwd=p, env={**ENV, **other})
+    assert "snapshot taken" in r.stdout and not [v for v in ENV.values() if v in r.stdout + r.stderr]
+    for c in calls(sandbox):
+        assert {k: c["env"].get(k) for k in ENV} == ENV and not set(c["env"]) & (set(other) - {"RESTIC_REPOSITORY"}), c["env"]
+        assert c["env"]["RESTIC_REPOSITORY"] != "/elsewhere" and not [v for v in ENV.values() if v in " ".join(c["args"])]
+
+
+@pytest.mark.parametrize("name", ["RESTIC_PASSWORD_FILE", "RESTIC_PASSWORD_COMMAND"])
+def test_the_callers_password_replaces_the_projects(sandbox, name):
+    p = project(sandbox)
+    r = sandbox.cl9("snapshot", "list", cwd=p, env={name: "/the/callers", "AWS_ACCESS_KEY_ID": "callers-id"})
+    env = calls(sandbox)[-1]["env"]
+    assert r.returncode == 0 and env[name] == "/the/callers" and "RESTIC_PASSWORD" not in env
+    assert env["AWS_ACCESS_KEY_ID"] == "callers-id" and env["AWS_SECRET_ACCESS_KEY"] == "the-secret-key"  # each on its own
+
+
+def test_the_projects_secrets_are_the_fallback(sandbox):
+    p = project(sandbox)
+    sandbox.cl9("snapshot", "list", cwd=p, env={"AWS_ACCESS_KEY_ID": ""})
+    env = calls(sandbox)[-1]["env"]
+    assert env["RESTIC_PASSWORD"] == PASSWORD and env["AWS_ACCESS_KEY_ID"] == "the-key-id"
+
+
+@pytest.mark.parametrize("command", [("create",), ("create", "--yes"), ("list",), ("check",), ("restore", "--to", "../out"), ("restic", "snapshots")])
+def test_no_password_and_no_terminal(sandbox, command):
+    p = bare(sandbox)
+    r = sandbox.cl9("snapshot", *command, cwd=p, env={k: v for k, v in ENV.items() if k.startswith("AWS")}, check=False)
+    assert r.returncode == 1 and "RESTIC_PASSWORD_COMMAND or RESTIC_PASSWORD_FILE" in r.stderr and not calls(sandbox), r.stderr
+
+
+def test_without_a_password_it_is_asked_for_and_twice_for_a_new_repository(sandbox):
+    p = bare(sandbox)
+    keys = {k: v for k, v in ENV.items() if k.startswith("AWS")}
+    code, out = tty(sandbox, p, ["snapshot", "create", "--yes"], "typed-password", env=keys)
+    assert code == 0 and "snapshot taken" in out and "again" in out and "typed-password" not in out, out
+    assert calls(sandbox)[-1]["env"]["RESTIC_PASSWORD"] == "typed-password"
+
+
+def test_doctor_asks_for_no_secret(sandbox):
+    p = bare(sandbox)
+    r = sandbox.cl9("doctor", cwd=p, check=False)
+    assert "come from whoever runs" in r.stdout and "SNAPSHOT_" not in r.stdout and "cannot take a snapshot" not in r.stdout, r.stdout
+
+
 def test_what_is_missing_without_the_program(sandbox):
     p = sandbox.project("p")
     with_snapshot(sandbox, p, password="", location=LOCATION)
     r = sandbox.cl9("snapshot", "create", cwd=p, env={"CL9_RESTIC": "restic-not-there"}, check=False)
     assert r.returncode == 1 and "`restic-not-there` is not installed" in r.stderr
-    assert all(f"cl9 -p p secrets set SNAPSHOT_{n}" in r.stderr for n in ("RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"))
 
 
 def test_a_manifest_without_the_section(sandbox):
@@ -175,7 +232,7 @@ def test_from_without_the_project(sandbox):
     out = sandbox.root / "out"
     given = {"SNAPSHOT_RESTIC_PASSWORD": PASSWORD, "SNAPSHOT_AWS_ACCESS_KEY_ID": "a"}
     r = sandbox.cl9("snapshot", "restore", "--from", source, "--to", out, cwd=sandbox.root, env=given, check=False)
-    assert r.returncode == 1 and "set SNAPSHOT_AWS_SECRET_ACCESS_KEY in the environment" in r.stderr
+    assert r.returncode == 1 and "set AWS_SECRET_ACCESS_KEY in the environment" in r.stderr
     for wrong in ("b2:bucket/x", f"{LOCATION}/not-a-uuid", uuid_of(p)):
         r = sandbox.cl9("snapshot", "restore", "--from", wrong, "--to", out, cwd=sandbox.root, env=given, check=False)
         assert r.returncode == 1 and not out.exists(), wrong
@@ -380,7 +437,7 @@ def cache_folders(p):
 
 UNDECIDED = ("cache folders that .resticignore says nothing about: apps/web/dist, apps/web/node_modules, dist, node_modules, "
              "packages/ui/node_modules")
-FIXED = "# mine\n.venv\ndist\nnode_modules\n# written by hand\n!build\n"
+FIXED = "# mine\n.venv\ndist/*\nnode_modules/*\n# written by hand\n!build\n"
 
 
 def backups(sandbox):
@@ -401,12 +458,22 @@ def test_doctor_warns_and_fix_appends_whatever_git_says(sandbox):
     assert not list(p.rglob("CACHEDIR.TAG"))
 
 
+def test_a_project_without_snapshots_is_asked_nothing(sandbox):
+    p = sandbox.project("p")
+    (p / "dist").mkdir()
+    assert "says nothing about" not in sandbox.cl9("doctor", cwd=p, check=False).stdout
+    sandbox.cl9("doctor", "--fix", cwd=p, check=False)
+    assert not (p / ".resticignore").exists()
+    r = sandbox.cl9("snapshot", "create", cwd=p, check=False)
+    assert r.returncode == 1 and "cache folders" not in r.stderr, r.stderr
+
+
 def test_the_file_is_made_when_there_is_none(sandbox):
     p = project(sandbox)
     (p / "dist").mkdir()
     sandbox.cl9("doctor", "--fix", cwd=p, check=False)
     lines = (p / ".resticignore").read_text().splitlines()
-    assert lines[0].startswith("#") and lines[1:] == ["dist"]
+    assert lines[0].startswith("#") and lines[1:] == ["dist/*"]
 
 
 def test_an_undecided_cache_folder_stops_before_restic_runs(sandbox):
@@ -503,6 +570,23 @@ def test_a_conversation_that_is_not_there_is_named(sandbox):
     r = sandbox.cl9("snapshot", "create", cwd=p)
     assert "no name of a conversation" in r.stderr
     assert not list((sandbox.root / "restic").glob("*/*/.cl9/snapshot/conversation/*.jsonl"))
+
+
+def test_a_folder_of_the_conversation_that_is_a_link_is_not_copied(sandbox):
+    p = project(sandbox)
+    session = "0f8b6c1e-1111-2222-3333-444455556666"
+    (p / ".cl9/state.json").write_text(json.dumps({"agent": {"session": session}}))
+    at = claude_folder(sandbox, p)
+    at.mkdir(parents=True)
+    (at / f"{session}.jsonl").write_text("said")
+    elsewhere = sandbox.root / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "private").write_text("private")
+    (at / "memory").symlink_to(elsewhere)
+    said = first(sandbox, p)
+    assert f"warning: {at / 'memory'} is a link" in said, said
+    copied = stored(sandbox) / ".cl9/snapshot/conversation"
+    assert (copied / f"{session}.jsonl").exists() and not (copied / "memory").exists()
 
 
 def test_opencode_says_that_it_cannot_take_its_conversation(sandbox):

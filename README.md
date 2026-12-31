@@ -22,7 +22,7 @@ v1 (the session manager) lives on the `v1` branch.
 A folder is a cl9 project if it has `cl9.toml`. Projects are not nested: `cl9 init` refuses inside a project and around one. A git worktree has the committed `cl9.toml` but is no project of its own: commands in it act on the project around it.
 
 **To standard 6**, `cl9 doctor --fix` in each project moves `.cl9/project.toml` to `cl9.toml`, renames `[backup]` to `[snapshot]` and the
-secrets `BACKUP_…` to `SNAPSHOT_…`, moves what `[backup] exclude` named to `.resticignore`, and moves `tasks.project` and `parent_uuid` to `.cl9/state.json`. Commit `cl9.toml` afterwards.
+secrets `BACKUP_…` to `SNAPSHOT_…`, moves what `[backup] exclude` named to `.resticignore` (it prints each line, and warns where one now also matches deeper in the tree), and moves `tasks.project` and `parent_uuid` to `.cl9/state.json`. Commit `cl9.toml` afterwards.
 
 ## Commands
 
@@ -43,7 +43,7 @@ cl9 agent start|stop|restart|pin|reset                         # the project's a
 cl9 send [--force] "<text>"                                    # type text + a reply instruction into the master session (refused while it is working/blocked); prints the msg id
 cl9 msg ls|show <id> [--json]                                  # messages sent to this project and their replies; `msg reply <id> [-f FILE] [--status done|partial|declined]` writes one
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
-cl9 snapshot create | list | check                           # the whole project, with restic and the password the owner gave; see Snapshots
+cl9 snapshot create | list | check                           # the whole project, with restic and the password and key of whoever runs it; see Snapshots
 cl9 snapshot restore [ID] --to DIR [--from LOCATION/UUID] | drop SNAPSHOT-ID | restic ARGS...
 cl9 broadcast [-p PROJECTS] [-l key=value]... [--local] [--yes] [--keep-going] [--json] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt), see "Broadcast"
@@ -214,21 +214,30 @@ provider = "restic"                                   # none | restic (default n
 location = "s3:https://s3.example.com/my-backups"     # full restic URL: s3:, rest:, sftp: or an absolute path
 ```
 
-The password is **the owner's**: cl9 never makes one. It and the keys are [secrets](#secrets) of the project; `SNAPSHOT_X` reaches restic as `X`.
+The password and the bucket key are **the owner's** (cl9 never makes one) and come **from outside**: from the environment of whoever
+runs `cl9 snapshot`, so the project and its agent need not hold them
+([ADR 0031](docs/adr/0031-node-and-project.md) §6).
 
 ```bash
-cl9 -p planets secrets set SNAPSHOT_RESTIC_PASSWORD         # from your password manager; without it nobody can restore
-cl9 -p planets secrets set SNAPSHOT_AWS_ACCESS_KEY_ID       # these two for s3:
-cl9 -p planets secrets set SNAPSHOT_AWS_SECRET_ACCESS_KEY
-cl9 -p planets snapshot create                              # the first time: shows the size and asks
+export RESTIC_PASSWORD_COMMAND='pass show restic'            # or RESTIC_PASSWORD_FILE, or RESTIC_PASSWORD; without it nobody can restore
+export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…           # these two for s3:
+cl9 -p planets snapshot create                               # the first time: shows the size and asks
 ```
+
+- restic gets these five variables of yours and no other `RESTIC_*` or `AWS_*` (but `RESTIC_CACHE_DIR`).
+- A project that is to snapshot itself (a scheduled run on a node) gets its own as [secrets](#secrets), an explicit grant:
+  `cl9 -p planets secrets set SNAPSHOT_RESTIC_PASSWORD` (and `SNAPSHOT_AWS_ACCESS_KEY_ID`, `SNAPSHOT_AWS_SECRET_ACCESS_KEY`);
+  `SNAPSHOT_X` reaches restic as `X`. Each is used only when your environment has none.
+- Without a password from either, you are asked on the terminal; without a terminal the command stops.
+- A project with a user of its own (`unix-user`) is not given yours, because whatever runs as that user could read them: it needs the secrets.
+- On another node, the environment there counts.
 
 | Command | Does |
 |---|---|
-| `cl9 snapshot create [--force]` | take one now, into `<location>/<uuid>`; the first run makes the repository, after a yes on a terminal |
+| `cl9 snapshot create [--force] [--yes]` | take one now, into `<location>/<uuid>`; the first run shows the size and makes the repository after a yes on a terminal, or with `--yes` |
 | `cl9 snapshot list` | the snapshots: ID, time, size |
 | `cl9 snapshot restore [ID] --to DIR` | unpack the latest, or ID, into a new or empty folder; registers nothing |
-| `cl9 snapshot restore [ID] --from LOCATION/UUID --to DIR` | the same without the project: asks for password and keys, or takes the `SNAPSHOT_…` variables |
+| `cl9 snapshot restore [ID] --from LOCATION/UUID --to DIR` | the same without the project: takes password and keys from the environment, or asks |
 | `cl9 snapshot check` | is the repository intact, with 5% of the data read |
 | `cl9 snapshot drop SNAPSHOT-ID` | delete one snapshot and what only it needed; asks on a terminal |
 | `cl9 snapshot restic ARGS…` | restic with location and secrets set, e.g. `forget --keep-monthly 24 --prune` |
@@ -238,11 +247,12 @@ cl9 -p planets snapshot create                              # the first time: sh
   OpenCode's conversation cannot be taken; `create` says so.
 - **Left out**: `.cl9/local`, folders that a tool has marked with a `CACHEDIR.TAG`, and what `.resticignore` at the root says. That file is
   the one list (commit it), in [restic's exclude-file syntax](https://restic.readthedocs.io/en/stable/040_backup.html#excluding-files). A name
-  (`dist`) counts at any depth, for files too; a path (`web/dist`) wherever a path ends so; `!web/dist` takes it back; the last line that
+  (`dist`) counts at any depth, for files too (`dist/*`: only what is in folders called so); a path (`web/dist`) wherever a path ends so; `!web/dist` takes it back; the last line that
   matches counts. A leading `/` is a path on the disk, so write none. git's own folder stays whole.
 - **Cache folders** (`.venv`, `node_modules`, `__pycache__`, `.terraform`, `.cache`, `build`, `dist`) each have to be decided about there:
-  excluded, or kept with a `!` line. `cl9 doctor` names the others and `--fix` excludes them by name (`node_modules`, before the `!` lines);
-  `create` stops on them, `--force` takes them along.
+  excluded, or kept with a `!` line. `cl9 doctor` names the others and `--fix` excludes what is in them (`node_modules/*`, before the `!`
+  lines; a file called `build` stays); `create` stops on them, `--force` takes them along. A project without snapshots is asked nothing.
+- A folder of the conversation or notes that is itself a symbolic link is not copied, and `create` warns.
 - `create` ends with the files that were new or changed, the bytes added, the total size and the cache folders left out.
 - When some files could not be read, the run fails and its snapshot is marked `incomplete`; `list` shows that and `restore` says it.
 - restic runs as the user the project runs as; for a project with a user of its own, DIR has to be writable by that user. A new DIR is for that

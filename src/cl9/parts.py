@@ -197,6 +197,8 @@ NO_SECRETS = 'this project keeps no secrets: set [secrets] provider = "envdir" i
 class Secrets(Part):
     """Keeps the project's secrets, each under a name. It does not know what they are for."""
 
+    settable: bool = True  # is there a project whose secrets the owner could set
+
     @abstractmethod
     def names(self) -> list[str] | None:
         """The names there are; None: the project keeps no secrets. PartError when it cannot look."""
@@ -229,6 +231,8 @@ class SnapshotRow:
 
 class Snapshot(Part):
     """Keeps copies of the whole project elsewhere (ADR 0028, 0031). cl9 decides what goes in, the provider how it is stored."""
+
+    taken: bool = True  # are there snapshots at all
 
     @abstractmethod
     def create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> SnapshotRow:

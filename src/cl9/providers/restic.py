@@ -1,8 +1,10 @@
 """Snapshots with restic (ADR 0028, 0031): one repository for each project, `<location>/<uuid>`.
 
 restic runs as the user the project runs as, so it reads all of the project and needs no new rights. It gets everything secret by
-its environment: the secret `SNAPSHOT_X` becomes `X`, the other secrets are taken away, and so is what the environment would say
-about restic's repository, its password or a key. Nothing secret is on a command line or in what cl9 writes.
+its environment (ADR 0031 §6): the bucket key and the password from whoever runs cl9, and only what that one does not give from
+the project's secrets, where `SNAPSHOT_X` becomes `X`. The other secrets are taken away, and so is all else that the environment
+says to restic or about AWS. Nothing secret is on a command line or in what cl9 writes. A project with a user of its own is not
+given what the caller has: whatever runs as that user could read it.
 
 The paths in a snapshot are relative to the project's folder, because restic runs in it and stores `.`: a restore puts the files
 right into the target. What is outside of the folder comes along in `.cl9/snapshot/`, which is there for the run only."""
@@ -10,16 +12,18 @@ right into the target. What is outside of the folder comes along in `.cl9/snapsh
 from __future__ import annotations
 
 import datetime as dt
+import getpass
 import json
 import os
 import re
 import shlex
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from .. import env, migration, resticignore
-from ..manifest import LOCAL_DIR, MANIFEST, location_problem, snapshot_secrets
-from ..parts import NO_SECRETS, Difference, PartError, Snapshot, SnapshotRow
+from ..manifest import LOCAL_DIR, MANIFEST, location_problem, snapshot_keys
+from ..parts import Difference, PartError, Snapshot, SnapshotRow
 from . import account
 from .process import CompletedProcess, attach, capture
 
@@ -27,13 +31,26 @@ RECORD = LOCAL_DIR / "snapshot.json"  # the last run, for `diff`: {time, error, 
 OLD = 8  # days
 NO_REPOSITORY, WRONG_PASSWORD, INCOMPLETE = 10, 12, 3  # exit codes of restic, the first two since 0.17
 PARTIAL = "incomplete"  # the tag of a snapshot that lacks files
-UNSET = ("RESTIC_REPOSITORY", "RESTIC_REPOSITORY_FILE", "RESTIC_PASSWORD", "RESTIC_PASSWORD_FILE", "RESTIC_PASSWORD_COMMAND", "RESTIC_KEY_HINT",
-         "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE")
-# $1 the repository; then the names to remove, `--`, the names of the SNAPSHOT_ variables, `--` and the command
+SKIPPED = "cl9: warning: "  # how a line of STAGE begins that is to be shown
+# what restic gets of the environment of whoever runs cl9; nothing else of RESTIC_* and AWS_*
+PASSWORDS = ("RESTIC_PASSWORD_FILE", "RESTIC_PASSWORD_COMMAND", "RESTIC_PASSWORD")
+KEYS = ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
+HANDED = "CL9_CALLER_"  # their names on the way, so that the project's environment and secrets do not replace them
+# $1 the repository; then the names to remove, `--`, the names of the SNAPSHOT_ variables, `--` and the command.
+# RESTIC_CACHE_DIR is a place, no credential, and stays
 MAP = f'''r=$1; shift
-unset {" ".join(UNSET)}
+for v in $(env | sed -n 's/^\\(RESTIC_[A-Za-z0-9_]*\\)=.*/\\1/p; s/^\\(AWS_[A-Za-z0-9_]*\\)=.*/\\1/p'); do
+  [ "$v" = RESTIC_CACHE_DIR ] || unset "$v"
+done
 while [ "$1" != -- ]; do unset "$1"; shift; done; shift
 while [ "$1" != -- ]; do eval "export ${{1#SNAPSHOT_}}=\\"\\$$1\\""; unset "$1"; shift; done; shift
+# one source for the password: the caller's, when there is one
+[ -z "{"".join("${" + HANDED + n + "-}" for n in PASSWORDS)}" ] || unset {" ".join(PASSWORDS)}
+for n in {" ".join((*KEYS, *PASSWORDS))}; do
+  eval "v=\\${{{HANDED}$n-}}"
+  [ -z "$v" ] || export "$n=$v"
+  unset "{HANDED}$n"
+done
 export RESTIC_REPOSITORY="$r"
 exec "$@"'''
 # cl9 writes below these with the rights of whoever runs it, and the agent can put links there
@@ -55,7 +72,9 @@ clear && mkdir -p "$s" || exit 1
 trap clear EXIT
 trap 'exit 130' HUP INT TERM
 while [ "$1" != -- ]; do
-  if [ -d "$2" ]; then mkdir -p "$s/$1" && cp -Rp "$2/." "$s/$1/" || exit 1
+  # a folder that is a link may lead anywhere: it is not copied
+  if [ -L "$2" ] && [ -d "$2" ]; then echo "{SKIPPED}$2 is a link: what it leads to is not in the snapshot" >&2
+  elif [ -d "$2" ]; then mkdir -p "$s/$1" && cp -Rp "$2/." "$s/$1/" || exit 1
   elif [ -e "$2" ]; then mkdir -p "$(dirname "$s/$1")" && cp -p "$2" "$s/$1" || exit 1
   fi
   shift 2
@@ -98,8 +117,12 @@ OLDEST = (0, 17)  # the first restic with the exit codes above
 
 
 class Restic(Snapshot):
+    _typed = ""  # the password cl9 had to ask for, for this run only
+
     def diff(self) -> list[Difference]:
         out = [Difference("error", f"cannot take a snapshot: {text}") for text in self._missing()]
+        if not out and self._ungranted():
+            out.append(Difference("info", "the snapshot's password and keys come from whoever runs `cl9 snapshot`"))
         last = self._last()
         if last.get("error"):
             out.append(Difference("warn", f"the last snapshot failed ({last.get('time', '')[:16]}): {last['error']}"))
@@ -110,11 +133,11 @@ class Restic(Snapshot):
         return out
 
     def fix(self) -> None:
-        """Nothing: the secrets are the owner's to give, and a snapshot is taken when somebody asks for it."""
+        """Nothing: the credentials are the owner's to give, and a snapshot is taken when somebody asks for it."""
 
     def help(self) -> str:
-        return ("- Snapshots: `cl9 snapshot create | list | check` (restic): the whole project, with its secrets and conversation. Its password and keys are the owner's (`SNAPSHOT_…` secrets): "
-                "when one is missing, ask. Deleting snapshots is the owner's.")
+        return ("- Snapshots: `cl9 snapshot create | list | check` (restic): the whole project, with its secrets and conversation. Its password and keys are the owner's, "
+                "given by whoever runs the command: when they are missing, ask the owner to take it; do not look for them. Deleting snapshots is the owner's.")
 
     def needs(self) -> list[str]:
         return [env.restic()]
@@ -156,7 +179,7 @@ class Restic(Snapshot):
         self._shown(["sh", "-c", RESTORE, "sh", str(target), env.restic(), "restore", id], "restore")
 
     def check(self) -> None:
-        self._ready()
+        self._ready(ask=False)
         self._shown([env.restic(), "check", "--read-data-subset=5%"], "check")
 
     def drop(self, id: str) -> None:
@@ -164,7 +187,7 @@ class Restic(Snapshot):
         self._shown([env.restic(), "forget", "--prune", id], "drop")
 
     def run(self, args: Sequence[str]) -> int:
-        self._ready()
+        self._ready(ask=False)
         return self._attach([env.restic(), *args])
 
     # ---- what it needs ----------------------------------------------------------------------------
@@ -178,15 +201,10 @@ class Restic(Snapshot):
         elif unfit := self._unfit():
             out.append(unfit)
         try:
-            there = self.project.secrets.names()
+            self.project.secrets.names()
         except PartError as e:
-            return [*out, f"the secrets cannot be listed: {e}"]
-        if there is None:
-            out.append(NO_SECRETS)
-        name = shlex.quote(self.project.spec.name)
-        return out + [f"the secret {s} is missing; the owner sets it: cl9 -p {name} secrets set {s}"
-                      + ("   # from your password manager; without it nobody can restore" if s == "SNAPSHOT_RESTIC_PASSWORD" else "")
-                      for s in snapshot_secrets(self.project.spec.snapshot_location) if s not in (there or [])]
+            out.append(f"the secrets cannot be listed: {e}")
+        return out
 
     def _unfit(self) -> str:
         """Why the restic that is there cannot be used, or nothing. It is run for this, without the secrets: a program can be on
@@ -206,13 +224,65 @@ class Restic(Snapshot):
             return f"restic {there[0]}.{there[1]} is too old, {OLDEST[0]}.{OLDEST[1]} or newer is needed"
         return ""
 
-    def _ready(self) -> None:
+    def _ready(self, ask: bool = True) -> None:
+        """`ask`: restic runs where it cannot ask for the password itself."""
         location = self.project.spec.snapshot_location
         problem = location_problem(location) if location else ""
         if missing := ([f"{problem}: set it in {MANIFEST}"] if problem else []) + self._missing():
             raise PartError("cannot take a snapshot yet:\n" + "\n".join(f"  {m}" for m in missing))
         if not re.fullmatch(r"[0-9a-fA-F-]{36}", self.project.spec.uuid):
             raise PartError("the project has no uuid: `cl9 doctor --fix`")
+        self._unlock(ask)
+
+    # ---- the credentials --------------------------------------------------------------------------
+
+    def _caller(self) -> dict[str, str]:
+        """What whoever runs cl9 gives restic: nothing where restic runs as another user."""
+        if account.other(self.project.path):
+            return {}
+        found = {n: os.environ[n] for n in (*KEYS, *PASSWORDS) if os.environ.get(n)}
+        if "RESTIC_PASSWORD_FILE" in found:  # restic runs in the project's folder
+            found["RESTIC_PASSWORD_FILE"] = os.path.abspath(found["RESTIC_PASSWORD_FILE"])
+        if self._typed:
+            found["RESTIC_PASSWORD"] = self._typed
+        return found
+
+    def _granted(self) -> set[str]:
+        """What the project's own secrets give, by restic's names."""
+        return {n.removeprefix("SNAPSHOT_") for n in self.project.secrets.names() or [] if n.startswith("SNAPSHOT_")}
+
+    def _ungranted(self) -> bool:
+        granted = self._granted()
+        return not granted.intersection(PASSWORDS) or not granted.issuperset(snapshot_keys(self.project.spec.snapshot_location))
+
+    def _grant(self, name: str) -> str:
+        """How the project is given one of its own; empty where there is no project."""
+        if not self.project.secrets.settable:
+            return ""
+        return f", or grant the project its own: cl9 -p {shlex.quote(self.project.spec.name)} secrets set SNAPSHOT_{name}"
+
+    def _unlock(self, ask: bool) -> None:
+        """PartError when there is no way into the repository; asks for the password on a terminal."""
+        caller, granted = self._caller(), self._granted()
+        own = account.other(self.project.path)
+        where = f"the project runs as the user {own}, which is not given your password and keys" if own else ""
+        if absent := [k for k in snapshot_keys(self.project.spec.snapshot_location) if k not in caller and k not in granted]:
+            how = where or f"set {' and '.join(absent)} in the environment cl9 is run in"
+            raise PartError(f"no key for the bucket: {how}{self._grant(absent[0])}")
+        if any(n in caller or n in granted for n in PASSWORDS):
+            return
+        if own:
+            raise PartError(f"no password for the repository: {where}{self._grant('RESTIC_PASSWORD')}")
+        if not sys.stdin.isatty():
+            raise PartError("no password for the repository and no terminal to ask on: set RESTIC_PASSWORD_COMMAND or RESTIC_PASSWORD_FILE "
+                            f"in the environment cl9 is run in{self._grant('RESTIC_PASSWORD')}")
+        if ask:
+            self._typed = self._ask("restic password")
+
+    def _ask(self, what: str) -> str:
+        if not (value := getpass.getpass(f"{what} for {self._repository()} (not shown): ")):
+            raise PartError("empty password, nothing done")
+        return value
 
     # ---- restic -----------------------------------------------------------------------------------
 
@@ -220,14 +290,20 @@ class Restic(Snapshot):
         names = self.project.secrets.names() or []
         ours = [n for n in names if re.fullmatch(r"SNAPSHOT_[A-Za-z_]\w*", n, re.ASCII)]
         rest = [n for n in names if n not in ours and re.fullmatch(r"[A-Za-z_]\w*", n, re.ASCII)]
-        repository = f"{self.project.spec.snapshot_location.rstrip('/')}/{self.project.spec.uuid}"
-        line = self.project.secrets.argv(["sh", "-c", MAP, "sh", repository, *rest, "--", *ours, "--", *command])
+        line = self.project.secrets.argv(["sh", "-c", MAP, "sh", self._repository(), *rest, "--", *ours, "--", *command])
         # as for any program of a part: in the project's environment, which cl9 may not always load itself
         return line if self.project.isolation.trusts_env() else self.project.environment.argv(line)
 
+    def _repository(self) -> str:
+        return f"{self.project.spec.snapshot_location.rstrip('/')}/{self.project.spec.uuid}"
+
+    def _env(self) -> dict[str, str]:
+        there = {k: v for k, v in self.project.environment.vars().items() if not k.startswith(HANDED)}
+        return there | {HANDED + k: v for k, v in self._caller().items()}
+
     def _capture(self, command: Sequence[str]) -> CompletedProcess[str]:
         try:
-            return capture(self._line(command), cwd=self.project.path, env=self.project.environment.vars(), input="")
+            return capture(self._line(command), cwd=self.project.path, env=self._env(), input="")
         except OSError as e:
             raise PartError(f"cannot run restic: {e}") from None
 
@@ -236,7 +312,7 @@ class Restic(Snapshot):
         if user := account.other(path):
             line = account.argv(user, path, line)
         try:
-            return attach(line, path, self.project.environment.vars())
+            return attach(line, path, self._env())
         except OSError as e:
             raise PartError(f"cannot run restic: {e}") from None
 
@@ -248,7 +324,7 @@ class Restic(Snapshot):
 
     def _ok(self, r: CompletedProcess[str]) -> None:
         if r.returncode == WRONG_PASSWORD:
-            raise PartError("wrong password: SNAPSHOT_RESTIC_PASSWORD does not open the repository")
+            raise PartError("wrong password: it does not open the repository")
         if r.returncode != 0:
             raise PartError(f"restic failed (exit {r.returncode}): {_said(r.stderr)}")
 
@@ -278,8 +354,13 @@ class Restic(Snapshot):
             if r.returncode != INCOMPLETE:  # the size will do; the backup says what could not be read
                 self._ok(r)
             agree(self._summary(r)["total_bytes_processed"])
+            if self._typed and self._ask("the same password again, for the new repository,") != self._typed:
+                raise PartError("the two passwords differ; nothing was made")
             self._ok(self._capture([env.restic(), "init"]))
         r = self._capture([*stage, *backup])
+        for line in r.stderr.splitlines():
+            if line.startswith(SKIPPED):
+                print(line.removeprefix("cl9: "), file=sys.stderr)
         if r.returncode == INCOMPLETE:
             raise PartError(self._partial(r))
         self._ok(r)
@@ -289,7 +370,7 @@ class Restic(Snapshot):
 
     def _partial(self, r: CompletedProcess[str]) -> str:
         """restic has kept a snapshot that lacks files: mark it, so that nobody takes it for a whole one."""
-        unread = " ".join([ln for ln in r.stderr.splitlines() if ln.strip()][:3])
+        unread = " ".join([ln for ln in r.stderr.splitlines() if ln.strip() and not ln.startswith(SKIPPED)][:3])
         why = f"the snapshot is not whole, not all of it could be read: {unread}"
         try:
             ident = self._summary(r)["snapshot_id"]

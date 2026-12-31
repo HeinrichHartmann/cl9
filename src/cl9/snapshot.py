@@ -22,7 +22,7 @@ from .manifest import (
     MANIFEST,
     ManifestError,
     location_problem,
-    snapshot_secrets,
+    snapshot_keys,
 )
 from .parts import PartError, SnapshotRow
 from .project import Project, listed
@@ -56,9 +56,9 @@ def _part(do: Callable[[], T]) -> T:
         raise click.ClickException(str(e)) from None
 
 
-def create(project: Project, force: bool = False) -> None:
+def create(project: Project, force: bool = False, yes: bool = False) -> None:
     """Take a snapshot of the whole project now: the folder with uncommitted work and its secrets, its tickets, and the
-    agent's conversation and notes. The first time shows the size and asks. A cache folder that nobody has decided about stops it,
+    agent's conversation and notes. The first time shows the size and asks, which `yes` answers. A cache folder that nobody has decided about stops it,
     unless `force`."""
     if why := migration.hindrance(project.path) or migration.moving_lines().get(project.spec.uuid):
         raise click.ClickException(f"no snapshot, the project is in migration: {why}")
@@ -74,8 +74,10 @@ def create(project: Project, force: bool = False) -> None:
 
     def agree(size: int) -> None:
         click.echo(f"no repository yet at {project.spec.snapshot_location}: the first snapshot, {_size(size)}")
+        if yes:
+            return
         if not sys.stdin.isatty():
-            raise click.ClickException("the first snapshot needs your yes: run it on a terminal; nothing was made")
+            raise click.ClickException("the first snapshot needs your yes: run it on a terminal, or pass --yes; nothing was made")
         if not click.confirm("make the repository and take the snapshot?"):
             raise click.ClickException("nothing made")
 
@@ -147,7 +149,7 @@ def restore(project: Project, id: str, to: str) -> None:
 
 
 def restore_from(source: str, id: str, to: str, ask: Callable[[str], str]) -> None:
-    """Without the project: LOCATION/UUID says where, and the secrets come from the environment or the terminal."""
+    """Without the project: LOCATION/UUID says where, and the password and keys come from the environment or the terminal."""
     location, _, uuid = source.rstrip("/").rpartition("/")
     if not projects.UUID.fullmatch(uuid):
         raise click.ClickException(f"--from takes LOCATION/UUID, the project's uuid last (got {source!r})")
@@ -161,7 +163,7 @@ def restore_from(source: str, id: str, to: str, ask: Callable[[str], str]) -> No
     if taken:
         raise click.ClickException(f"{target} is not a new or empty folder")
     _outside(target)
-    missing = [n for n in snapshot_secrets(location) if not os.environ.get(n)]
+    missing = [n for n in snapshot_keys(location) if not (os.environ.get(n) or os.environ.get(f"SNAPSHOT_{n}"))]
     if missing and not sys.stdin.isatty():
         raise click.ClickException(f"set {', '.join(missing)} in the environment, or run it on a terminal to be asked")
     for name in missing:

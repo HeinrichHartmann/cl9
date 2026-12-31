@@ -43,10 +43,9 @@ def location_problem(location: str) -> str:
                             f"(got {location!r})")
 
 
-def snapshot_secrets(location: str) -> tuple[str, ...]:
-    """The secrets without which there is no way into a repository there."""
-    keys = ("SNAPSHOT_AWS_ACCESS_KEY_ID", "SNAPSHOT_AWS_SECRET_ACCESS_KEY") if location.startswith("s3:") else ()
-    return ("SNAPSHOT_RESTIC_PASSWORD", *keys)
+def snapshot_keys(location: str) -> tuple[str, ...]:
+    """The variables without which there is no way to a repository there, besides its password."""
+    return ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY") if location.startswith("s3:") else ()
 
 
 @dataclass

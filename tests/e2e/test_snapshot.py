@@ -35,6 +35,8 @@ PASSWORD = "correct-horse-battery-staple"
 
 @pytest.fixture(autouse=True)
 def cache(sandbox):
+    for name in [n for n in sandbox.env if n.startswith(("RESTIC_", "AWS_", "SNAPSHOT_"))]:
+        del sandbox.env[name]  # not the operator's
     sandbox.env["RESTIC_CACHE_DIR"] = str(sandbox.root / "restic-cache")  # not the operator's
 
 
@@ -67,7 +69,7 @@ def tty(sandbox, cwd, args, answer=None, env=None):
         if not chunk:
             break
         out += chunk
-        if answer is not None and (asked := len(re.findall(rb"\]: |not shown[^\n]*\): ", out))) > seen:
+        if answer is not None and (asked := len(re.findall(rb"\]: |not shown[^\n]*\): |password for repository: ", out))) > seen:
             time.sleep(0.1)
             os.write(fd, answer.encode() + b"\n")
             seen = asked
@@ -101,7 +103,7 @@ def test_first_run_second_run_list_check_restore(sandbox):
     for name in ("apps/web/node_modules/x", "scripts/build", "web/dist/kept"):
         (p / name).parent.mkdir(parents=True, exist_ok=True)
         (p / name).write_text(name)
-    (p / ".resticignore").write_text("/nowhere\ntrash\n!build\n!web/dist\n")
+    (p / ".resticignore").write_text("/nowhere\ntrash\n!build\n!web/dist\n!sub/trash\n")  # the last: as m0006's warning says
     (p / "build").mkdir(exist_ok=True)
     sandbox.cl9("doctor", "--fix", cwd=p, check=False)  # excludes the cache folders, not those a `!` line keeps
     memory = Path(sandbox.env["CLAUDE_CONFIG_DIR"]) / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(p)) / "memory"
@@ -133,11 +135,11 @@ def test_first_run_second_run_list_check_restore(sandbox):
     assert (out / "data.txt").read_text() == "changed, not committed\n"
     there = files(out)
     assert {".git/HEAD", "cl9.toml", ".cl9/restored/conversation/memory/MEMORY.md", ".cl9/restored/harness.json", "secrets/OTHER"} <= there
-    gone = {"trash/x", "sub/trash/kept", ".cl9/local", ".cl9/snapshot", "c/.cache", "node_modules/m", "sub/.venv/v", "dist/d",
+    gone = {"trash/x", ".cl9/local", ".cl9/snapshot", "c/.cache", "node_modules/m", "sub/.venv/v", "dist/d",
             "apps/web/node_modules/x"}
     assert not there & gone, there & gone
     # what is kept, a file that is merely called like a cache, and git's branches
-    assert {"build/kept", "web/dist/kept", "scripts/build", ".git/refs/heads/dist", ".git/refs/heads/build/x"} <= there
+    assert {"sub/trash/kept", "build/kept", "web/dist/kept", "scripts/build", ".git/refs/heads/dist", ".git/refs/heads/build/x"} <= there
     assert (out / "secrets/OTHER").read_text() == "not-for-restic" and (out / "secrets/OTHER").stat().st_mode & 0o777 == 0o600
     assert str(out / "secrets") in r.stdout and str(out / ".cl9/restored/conversation") in r.stdout and "not registered" in r.stdout
     assert str(out) not in sandbox.cl9("registry", "list").stdout
@@ -156,13 +158,15 @@ def test_first_run_second_run_list_check_restore(sandbox):
 
 
 @pytest.mark.parametrize("lines", ["node_modules\ndist\n!web/dist\n", "web/dist\nnode_modules/*\n/dist\n",
-                                   "dist\n!dist\nweb/node_modules\n"])
+                                   "dist\n!dist\nweb/node_modules\n",
+                                   "build/*\nnode_modules/*\ndist/*\n!web/dist\n", "trash\n!sub/trash\nbuild/*\n"])
 def test_cl9_matches_as_restic_does(sandbox, lines):
     """What cl9 takes a `.resticignore` to leave out is what restic leaves out: drift between the two shows here."""
     p = sandbox.project("p")
     with_snapshot(sandbox, p)
     names = ["node_modules/1", "a/node_modules/2", "a/b/c/node_modules/3", "web/node_modules/4", "web/dist/5", "other/web/dist/6",
-             "docs/dist/7", "dist/8", "a/keep.txt"]
+             "docs/dist/7", "dist/8", "a/keep.txt",
+             "build/9", "a/build/10", "scripts/build", "trash/11", "sub/trash/12"]
     for name in names:
         (p / "tree" / name).parent.mkdir(parents=True, exist_ok=True)
         (p / "tree" / name).write_text(name)
@@ -175,6 +179,7 @@ def test_cl9_matches_as_restic_does(sandbox, lines):
     there = sandbox.root / "out/tree"
     assert {f.relative_to(there).as_posix() for f in there.rglob("*") if f.is_file()} == wanted
     assert "a/keep.txt" in wanted and len(wanted) < len(names)
+    assert "scripts/build" in wanted  # a file that `build/*` leaves
 
 
 def test_a_folder_with_a_name_like_a_pattern(sandbox):
@@ -203,7 +208,7 @@ def test_the_project_is_gone(sandbox):
     out = sandbox.root / "back"
     args = ["snapshot", "restore", "--from", source, "--to", out]
     r = sandbox.cl9(*args, cwd=sandbox.root, check=False)
-    assert r.returncode == 1 and "set SNAPSHOT_RESTIC_PASSWORD" in r.stderr and not out.exists()
+    assert r.returncode == 1 and "set RESTIC_PASSWORD_COMMAND or RESTIC_PASSWORD_FILE" in r.stderr and not out.exists()
     r = sandbox.cl9(*args, cwd=sandbox.root, env={"SNAPSHOT_RESTIC_PASSWORD": "wrong"}, check=False)
     assert r.returncode == 1 and "wrong password" in r.stderr.lower() and not (out / "draft.txt").exists(), r.stderr
     shutil.rmtree(out, ignore_errors=True)
@@ -251,21 +256,32 @@ def test_tickets_written_during_the_snapshot(sandbox):
         assert {i["title"] for i in there} >= {i["title"] for i in exported if i.get("title", "").startswith(("before", "during"))}
 
 
-def test_what_is_missing_is_named_at_once(sandbox):
+def test_what_is_missing_is_named(sandbox):
     p = sandbox.project("p")
     with (p / "cl9.toml").open("a") as f:
         f.write('\n[snapshot]\nprovider = "restic"\nlocation = "s3:http://127.0.0.1:1/bucket"\n')
-    wanted = [f"cl9 -p p secrets set SNAPSHOT_{n}" for n in ("RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")]
-    for args in (("snapshot", "create"), ("doctor",)):
-        r = sandbox.cl9(*args, cwd=p, check=False)
-        assert r.returncode == 1 and all(w in r.stdout + r.stderr for w in wanted), r.stdout + r.stderr
+    r = sandbox.cl9("snapshot", "create", cwd=p, check=False)
+    assert r.returncode == 1 and "set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY" in r.stderr, r.stderr
+    assert "SNAPSHOT_" not in sandbox.cl9("doctor", cwd=p, check=False).stdout
     assert not (p / ".cl9/local/snapshot.json").exists()
     text = (p / "cl9.toml").read_text()
-    (p / "cl9.toml").write_text(text.replace('[secrets]\nprovider = "envdir"', '[secrets]\nprovider = "none"')
-                                         .replace("s3:http://127.0.0.1:1/bucket", "b2:bucket"))
-    r = sandbox.cl9("snapshot", "create", cwd=p, env={"SNAPSHOT_RESTIC_PASSWORD": "x"}, check=False)
-    assert r.returncode == 1 and 'provider = "envdir"' in r.stderr and "full restic URL" in r.stderr and "SNAPSHOT_RESTIC_PASSWORD" in r.stderr
+    (p / "cl9.toml").write_text(text.replace("s3:http://127.0.0.1:1/bucket", "b2:bucket"))
+    r = sandbox.cl9("snapshot", "create", cwd=p, check=False)
+    assert r.returncode == 1 and "full restic URL" in r.stderr
     assert "full restic URL" in sandbox.cl9("doctor", cwd=p, check=False).stdout
+
+
+def test_the_password_from_outside(sandbox):
+    """A project with no secret of its own: the caller's file and command open the repository."""
+    p = sandbox.project("p")
+    with_snapshot(sandbox, p, password="")
+    (sandbox.root / "password").write_text(PASSWORD)
+    sandbox.cl9("snapshot", "create", "--yes", cwd=p, env={"RESTIC_PASSWORD_FILE": str(sandbox.root / "password")})
+    command = {"RESTIC_PASSWORD_COMMAND": f"cat {sandbox.root / 'password'}"}
+    assert len(sandbox.cl9("snapshot", "list", cwd=p, env=command).stdout.splitlines()) == 1
+    assert "no errors were found" in sandbox.cl9("snapshot", "check", cwd=p, env=command).stdout
+    code, out = tty(sandbox, p, ["snapshot", "check"], PASSWORD)  # restic asks itself
+    assert code == 0 and "no errors were found" in out, out
 
 
 def test_a_wrong_password_and_no_repository_are_told_apart(sandbox):

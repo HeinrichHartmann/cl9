@@ -148,8 +148,9 @@ class Project:
             shutil.copy2(mf, copy)
 
     def caches(self) -> resticignore.Caches:
-        """The folders of what can be built again: those snapshots leave out, and those nobody has decided about."""
-        return resticignore.scan(self.path)
+        """The folders of what can be built again: those snapshots leave out, and those nobody has decided about. None for a
+        project that takes no snapshots: it needs no list of what they leave out."""
+        return resticignore.scan(self.path) if self.snapshot.taken else resticignore.Caches()
 
     def screen_at(self, terminal: str) -> tuple[Screen, str] | None:
         """The screen a running agent is on and the id it has there, from `tmux:<pane>` or `herdr:<id>`: not always the one

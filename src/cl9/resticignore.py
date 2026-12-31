@@ -15,12 +15,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import textfile
+from .manifest import LOCAL_DIR
 
 FILE = ".resticignore"
 NAMES = (".venv", "node_modules", "__pycache__", ".terraform", ".cache", "build", "dist")
 # A pattern: is it a negation, and its components; a first component "" anchors it at `/`
 Pattern = tuple[bool, list]
-HEADER = """# What snapshots leave out, in restic's exclude-file syntax. A `!NAME` line keeps a folder; such lines stay last.
+HEADER = """# What snapshots leave out, in restic's exclude-file syntax. `NAME/*`: all in any folder NAME, no file called so. `!NAME` keeps one; such lines stay last.
 """
 
 
@@ -61,8 +62,29 @@ def scan(root: Path) -> Caches:
 
 
 def lines_for(folders: Sequence[str]) -> list[str]:
-    """What excludes these folders, and every other one of their names."""
-    return sorted({f.rsplit("/", 1)[-1] for f in folders})
+    """What excludes what is in these folders, and in every other one of their names; a file of such a name stays."""
+    return sorted({f"{f.rsplit('/', 1)[-1]}/*" for f in folders})
+
+
+def deeper(root: Path, names: Sequence[str]) -> dict[str, list[str]]:
+    """For names that were meant from the project's folder only: what else each, written as a pattern, leaves out further down,
+    as the file now stands. git's folder stays whole, `.cl9/local` is never in a snapshot, and links are not followed."""
+    excluded, found = excluder(root), {name: [] for name in names}
+    wanted = [(name, _pattern(name)[1]) for name in names]
+    for at, folders, files in os.walk(root):
+        rel = Path(at).relative_to(root).parts
+        folders.sort()
+        for entry in sorted([*folders, *files]):
+            parts = (*rel, entry)
+            # what was left out before, and all below it, is as it was
+            old = entry == ".git" or parts == LOCAL_DIR.parts or any(_match(p, parts) for _, p in wanted)
+            new = [] if old else [name for name, p in wanted if any(_match(p, parts[start:]) for start in range(1, len(parts)))]
+            if new and excluded(parts):
+                for name in new:
+                    found[name].append("/".join(parts))
+            if (old or (new and excluded(parts))) and entry in folders:
+                folders.remove(entry)
+    return {name: paths for name, paths in found.items() if paths}
 
 
 def add(root: Path, lines: Sequence[str]) -> list[str]:
