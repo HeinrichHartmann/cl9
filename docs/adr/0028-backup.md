@@ -42,7 +42,7 @@ What depends on the environment to say where it points (`b2:BUCKET`, a bare buck
 ### 3. One repository for each project
 - `<location>/<uuid>`: the uuid, not the name, so renaming or moving a project changes nothing.
 - **In it**: the project's folder with uncommitted work, its tickets, what the agent noted for itself outside the folder, and the names of the secrets.
-- **Not in it**: the secrets themselves (one gets new ones), also those of registered projects that lie inside this one; `exclude`, `.cl9/local`, what can be built again (`node_modules`, `.venv`, `__pycache__`), caches.
+- **Not in it**: the secrets themselves (one gets new ones); `exclude`, `.cl9/local`, what can be built again (`node_modules`, `.venv`, `__pycache__`), caches.
 
 ### 4. Commands
 | Command | Does |

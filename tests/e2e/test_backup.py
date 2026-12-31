@@ -314,12 +314,9 @@ def test_on_another_machine_and_under_broadcast(sandbox):
     assert r.returncode != 0 and "no -p" in r.stderr
 
 
-def test_links_modes_and_projects_inside(sandbox):
+def test_links_and_modes(sandbox):
     p = sandbox.project("p")
     with_backup(sandbox, p)
-    sandbox.inner(p / "sub/inner", "-t", "development", "--tasks", "none")
-    (p / "sub/inner/secrets/KEY").write_text("of-the-inner-project")
-    (p / "sub/inner/.cl9/local/state").write_text("local")
     (p / "data/secrets").mkdir(parents=True)
     (p / "data/secrets/content").write_text("content")
     outside = sandbox.root / "outside"
@@ -330,8 +327,7 @@ def test_links_modes_and_projects_inside(sandbox):
     out = sandbox.root / "out"
     sandbox.cl9("backup", "restore", "--to", out, cwd=p)
     there = files(out)
-    assert {"data/secrets/content", "sub/inner/.cl9/project.toml", ".cl9/restored/secrets.txt"} <= there
-    assert not there & {"sub/inner/secrets", "sub/inner/.cl9/local"}, there
+    assert {"data/secrets/content", ".cl9/restored/secrets.txt"} <= there
     assert not (out / ".cl9/restored").is_symlink() and not list(outside.iterdir())
     assert out.stat().st_mode & 0o777 == 0o700
 

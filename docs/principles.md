@@ -106,4 +106,4 @@ machines nothing promises to be atomic; a step is marked so that the next try kn
 
 ## 13. Explicit paths
 Every part declares the paths it uses, and gives them to its tool. No tool is left to search upward through parent folders,
-so a project inside another one never uses its parent's tasks, settings or secrets.
+so what happens to lie above a project is never taken for its own. Nested projects are not supported.

@@ -52,22 +52,6 @@ def _part(do: Callable[[], T]) -> T:
         raise click.ClickException(str(e)) from None
 
 
-def _inside(project: Project) -> list[str]:
-    """What is never in a backup of the registered projects that lie in this one: their secrets and their machine-local state."""
-    root, out = project.path.resolve(), []
-    for entry, spec in projects.registered():
-        inner = Path(entry.path).resolve()
-        if root not in inner.parents:
-            continue
-        try:
-            keeps = spec is None or Project(inner, spec).secrets.names() is not None
-        except (OSError, PartError):
-            keeps = True
-        folder = re.sub(r"([*?\[\\])", r"\\\1", inner.relative_to(root).as_posix())  # a name is no pattern
-        out += [f"{folder}/{name}" for name in (str(LOCAL_DIR), *(["secrets"] if keeps else []))]
-    return out
-
-
 def create(project: Project) -> None:
     """Back up now: the folder with uncommitted work, its tickets, the agent's notes and the names of the secrets. The first
     time shows the size and asks."""
@@ -90,7 +74,7 @@ def create(project: Project) -> None:
         if not click.confirm("make the repository and back up?"):
             raise click.ClickException("nothing made")
 
-    exclude = [*LEFT_OUT, *_part(lambda: _inside(project)), *project.spec.backup_exclude]
+    exclude = [*LEFT_OUT, *project.spec.backup_exclude]
     done = _part(lambda: project.backup.create(paths, exclude, agree))
     click.echo(f"{project.spec.name}: backed up, {_line(done)}")
 

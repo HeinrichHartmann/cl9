@@ -110,14 +110,6 @@ class Sandbox:
         ident = ["-c", "user.name=cl9 test", "-c", "user.email=test@cl9.invalid"]  # per command; git config untouched
         return self.run(["git", "-C", path, *ident, *args], **kw)
 
-    def inner(self, path: Path, *args: str) -> None:
-        """A project inside another one, which `init` refuses to make: made outside and moved there, as one can be found."""
-        made = self.root / "made-outside"
-        self.cl9("init", made, "-n", path.name, *args)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        made.rename(path)
-        self.cl9("registry", "import", path, "--yes")  # backup asks the registry what is inside
-
     def project(self, name: str, type: str = "development", parent: str = "", upstream: bool = False,
                 envrc: bool = False, tasks_provider: str = "none", env: dict | None = None) -> Path:
         """A git repo with an initial commit, an optional bare `origin` and `.envrc` (never allowed),
