@@ -2,12 +2,19 @@
 // server's Server-Sent Events (/api/events). Views render synchronously from here, so swipes never
 // wait on the network; only task comments are fetched per task, cached and prefetched.
 import { reactive, ref } from 'vue'
+import { createLink } from './link.js'
 
+const TIMEOUT = 60000   // a request of a sleeping phone may otherwise never end, and hold up what waits for it
 const raw = async (p) => {
-  const r = await fetch('/api/' + p, { cache: 'no-store' })
-  const j = await r.json()
-  if (!r.ok) throw new Error(j.error || r.status)
-  return j
+  const stop = new AbortController()
+  const timer = setTimeout(() => stop.abort(), TIMEOUT)
+  try {
+    const r = await fetch('/api/' + p, { cache: 'no-store', signal: stop.signal })
+    const j = await r.json()
+    heard()
+    if (!r.ok) throw new Error(j.error || r.status)
+    return j
+  } finally { clearTimeout(timer) }
 }
 // Project-scoped API: /api/p/<uuid>/... in global mode, /api/... for `cl9 ui` in one project.
 const prefix = () => (mode.value === 'global' ? 'p/' + encodeURIComponent(route.value.pid) + '/' : '')
@@ -23,9 +30,13 @@ export const store = reactive({
   decks: {},              // deck -> { slides: [...] }
   comments: {},           // task id -> [comment], or { error }
   live: false,            // event stream connected
-  lastEvent: null,        // { type, at } for the "updated" flash
+  since: Date.now(),      // connected, or offline, since then
+  heard: null,            // when the server last answered or sent anything
+  reloads: 0,             // bumps with the refresh button, for what fetches itself
   stale: null,            // a project on another machine that is not up to date: { machine, problem, seen }
 })
+
+function heard() { store.heard = Date.now() }
 
 // UI state that should survive navigation (filters, folded columns, card order).
 export const ui = reactive({ q: { tasks: '', wiki: '' }, fold: { closed: true }, order: { tasks: [], wiki: [] } })
@@ -54,15 +65,18 @@ export const fp = (path) => (mode.value === 'global' ? '/p/' + encodeURIComponen
 // ---- loading ----------------------------------------------------------------------------------
 let pending = {}
 let gen = 0   // bumps on project switch; late answers for the previous project are dropped
+const newest = {}   // kind -> number of the last request or event: an older answer does not replace it
 export function load(kind) {
   if (store[kind] || pending[kind]) return pending[kind]
   return fetchKind(kind)
 }
 function fetchKind(kind) {
-  const g = gen
-  return (pending[kind] = api(kind).then((d) => { if (g === gen) store[kind] = d }).catch((e) => {
-    if (kind === 'tasks' && g === gen) store.tasks = { state: 'error', hint: String(e.message || e), issues: [] }
-  }).finally(() => { pending[kind] = null }))
+  const g = gen, n = (newest[kind] = (newest[kind] || 0) + 1)
+  const current = () => g === gen && n === newest[kind]
+  return (pending[kind] = api(kind).then((d) => { if (current()) store[kind] = d }).catch((e) => {
+    // a list already shown stays: the top bar says how old it is
+    if (kind === 'tasks' && current() && store.tasks?.state !== 'ok') store.tasks = { state: 'error', hint: String(e.message || e), issues: [] }
+  }).finally(() => { if (current()) pending[kind] = null }))
 }
 export function loadDeck(deck) {
   if (store.decks[deck] || pending['deck:' + deck]) return
@@ -100,35 +114,59 @@ export function prefetch(list, cur) {   // next, next+1, prev
 }
 
 // ---- live updates -----------------------------------------------------------------------------
-let es = null
-function subscribe() {
-  if (es) es.close()
-  store.live = false
-  es = new EventSource('/api/' + prefix() + 'events')
-  es.onopen = () => { store.live = true; refresh() }
-  es.onerror = () => { store.live = false }   // EventSource reconnects by itself
-  const flash = (type) => { store.lastEvent = { type, at: Date.now() } }
-  // Only for a project on another machine: whether what is shown is what is there now.
-  es.addEventListener('state', (e) => {
-    const ev = JSON.parse(e.data)
-    const was = store.stale
-    store.stale = ev.current ? null : ev
-    if (ev.current && was) refresh()   // comments and decks were not sent: ask again
-  })
-  es.addEventListener('tasks', (e) => {
-    store.tasks = JSON.parse(e.data).data
-    store.comments = {}   // may be stale; the open card refetches its own
-    flash('tasks')
-  })
-  es.addEventListener('wiki', (e) => { store.wiki = JSON.parse(e.data).pages; flash('wiki') })
-  es.addEventListener('slides', (e) => {
-    const ev = JSON.parse(e.data)
-    store.slides = ev.decks
-    for (const d of ev.removed) delete store.decks[d]
-    Object.assign(store.decks, ev.data)
-    flash('slides')
-  })
+const pushed = (kind) => { newest[kind] = (newest[kind] || 0) + 1; pending[kind] = null }
+const link = createLink({
+  open: () => new EventSource('/api/' + prefix() + 'events'),
+  onStatus: (live, at) => { store.live = live; store.since = at },
+  onUp: () => refreshAll(),
+  events: {
+    ping: () => heard(),
+    // Only for a project on another machine: whether what is shown is what is there now.
+    state: (e) => {
+      heard()
+      const ev = JSON.parse(e.data)
+      const was = store.stale
+      store.stale = ev.current ? null : ev
+      if (ev.current && was) refresh()   // comments and decks were not sent: ask again
+    },
+    tasks: (e) => {
+      heard()
+      pushed('tasks')
+      store.tasks = JSON.parse(e.data).data
+      store.comments = {}   // may be stale; the open card refetches its own
+    },
+    wiki: (e) => { heard(); pushed('wiki'); store.wiki = JSON.parse(e.data).pages },
+    slides: (e) => {
+      heard()
+      pushed('slides')
+      const ev = JSON.parse(e.data)
+      store.slides = ev.decks
+      for (const d of ev.removed) delete store.decks[d]
+      Object.assign(store.decks, ev.data)
+    },
+  },
+})
+// What is shown, the project list included (it has no events).
+function refreshAll() {
+  refresh()
+  refreshProjects()
 }
+// The refresh button: a new stream, and everything asked again even if that does not open.
+export function reload() {
+  if (!ready.value) return connect()
+  store.reloads++
+  link.restart()
+  refreshAll()
+}
+setInterval(() => (ready.value ? link.check() : connect()), 5000)
+function wake() {
+  if (document.visibilityState !== 'visible' || !ready.value) return
+  if (!link.wake()) refreshAll()
+}
+document.addEventListener('visibilitychange', wake)
+window.addEventListener('pageshow', (e) => { if (e.persisted) wake() })
+window.addEventListener('online', wake)
+window.addEventListener('offline', () => link.down())
 
 function switchProject(pid) {
   gen++
@@ -140,17 +178,22 @@ function switchProject(pid) {
   document.title = 'cl9 · ' + store.project
   localStorage.setItem('cl9.project', pid)
   route.value = { ...route.value, pid }
-  subscribe()
+  link.restart()
 }
 
 export const ready = ref(false)
-export async function connect() {
+let connecting = null
+export function connect() {   // tried again until it works: the page may be opened while the server is away
+  if (ready.value) return
+  return (connecting ||= start().catch(() => {}).finally(() => { connecting = null }))
+}
+async function start() {
   const p = await raw('project')
   mode.value = p.mode
   if (p.mode === 'single') {
     store.project = p.name
     document.title = 'cl9 · ' + p.name
-    subscribe()
+    link.restart()
   } else {
     store.projects = await raw('projects')
     const ids = store.projects.map((x) => x.uuid)
@@ -161,7 +204,10 @@ export async function connect() {
   }
   ready.value = true
 }
-export const refreshProjects = async () => { if (mode.value === 'global') store.projects = await raw('projects') }
+export const refreshProjects = async () => {
+  if (mode.value !== 'global') return
+  try { store.projects = await raw('projects') } catch { /* the list stays; the top bar says that we are offline */ }
+}
 
 export const ago = (s) => {
   if (!s) return ''

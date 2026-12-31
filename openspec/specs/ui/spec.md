@@ -69,6 +69,19 @@ The UI SHALL show a change to a task, wiki page or deck in the open project with
 - **WHEN** something changes while the browser is disconnected and it then reconnects
 - **THEN** the browser shows the current content
 
+#### Scenario: Connection dead without an error
+- **WHEN** the event stream stays silent, as after the phone slept, or was refused
+- **THEN** the browser replaces it and then shows the current content
+
+### Requirement: The connection is visible
+The UI SHALL show whether it is connected and since when, and when it last heard from the server, and SHALL offer a
+refresh that reconnects and fetches again what is shown, the project list included. The server SHALL send an event
+on a quiet stream often enough that a browser can tell a dead one.
+
+#### Scenario: Server away
+- **WHEN** the server stops while a browser has the UI open
+- **THEN** the top bar says offline since when, and how old the shown state is
+
 ### Requirement: Loopback unless asked
 The server SHALL bind to the loopback address unless `--host` names another one. It has no login.
 

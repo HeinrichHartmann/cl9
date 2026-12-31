@@ -1,6 +1,8 @@
+import http.client
 import json
 import os
 import stat
+import threading
 import time
 from pathlib import Path
 
@@ -123,3 +125,21 @@ def test_binds_loopback_by_default(tmp_path: Path):
     srv = ui.serve(project(tmp_path))
     assert srv.server_address[0] == "127.0.0.1"
     srv.server_close()
+
+
+def test_a_quiet_event_stream_pings(tmp_path: Path, monkeypatch):
+    """The browser's script sees these (a comment it would not): without them it gives the connection up."""
+    monkeypatch.setattr(ui, "HEARTBEAT", 0.05)
+    srv = ui.serve(project(tmp_path))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+    try:
+        conn.request("GET", "/api/events")
+        r = conn.getresponse()
+        assert r.getheader("cache-control") == "no-store"
+        for _ in range(3):
+            assert [r.readline() for _ in range(3)] == [b"event: ping\n", b"data: {}\n", b"\n"]
+    finally:
+        conn.close()
+        srv.shutdown()
+        srv.server_close()

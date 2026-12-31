@@ -25,6 +25,8 @@ from .live import IMAGES, Feed, Hub, file_in, index_projects
 STATIC = Path(__file__).resolve().parent / "static"
 APP = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 CHUNK = 64 * 1024
+HEARTBEAT = 10.0  # seconds; the browser gives a connection up after 25 without a word (ui/src/link.js)
+PING = "event: ping\ndata: {}\n\n"  # an event, not a comment: the browser's script must see it
 CSP = "default-src 'self'; img-src * data:; style-src 'self' 'unsafe-inline'; base-uri 'none'"  # no inline script, ever
 
 
@@ -62,20 +64,20 @@ def make_handler(hub: Hub, single: str | None) -> type[BaseHTTPRequestHandler]:
             self._send(200, found[1], IMAGES[found[0]], "max-age=300")
 
         def _events(self, live: Feed) -> None:
-            """Server-Sent Events: one frame per change; a comment every 15 s keeps proxies open."""
+            """Server-Sent Events: one frame per change, and a `ping` when there is none for HEARTBEAT seconds."""
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
             self.send_header("cache-control", "no-store")
             self.end_headers()
             q = live.subscribe()
             try:
-                self.wfile.write(b": hello\n\n")
+                self.wfile.write(PING.encode())
                 self.wfile.flush()
                 while True:
                     try:
-                        msg = q.get(timeout=15)
+                        msg = q.get(timeout=HEARTBEAT)
                     except queue.Empty:
-                        msg = ": ping\n\n"
+                        msg = PING
                     if msg is None:  # the project moved or left the index: the browser reconnects
                         return
                     self.wfile.write(msg.encode())

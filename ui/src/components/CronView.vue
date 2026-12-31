@@ -1,13 +1,14 @@
 <!-- The owner's schedule, as `cl9 cron list` shows it. Read-only: the server takes nothing. -->
 <script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
-import { scheduleNow } from '../store.js'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { scheduleNow, store } from '../store.js'
 
 const data = ref(null)
 const failed = ref('')
 const load = () => scheduleNow().then((d) => { data.value = d; failed.value = '' }).catch((e) => { failed.value = String(e.message || e) })
 const when = (s) => (s ? new Date(s).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
 let timer = null
+watch(() => store.reloads, load)
 onMounted(() => { load(); timer = setInterval(load, 10000) })
 onUnmounted(() => clearInterval(timer))
 </script>

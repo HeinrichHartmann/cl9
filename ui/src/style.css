@@ -8,16 +8,16 @@ code { font: 0.88em ui-monospace, Menlo, monospace; background: #232733; padding
 pre { background: #0b0d11; padding: 10px 12px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
 pre code { background: none; padding: 0; }
 
-.top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px;
-  padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; background: rgba(17,19,24,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
-.logo { background: none; border: 0; color: var(--fg); font: 700 20px/1 ui-monospace, Menlo, monospace; letter-spacing: -.5px; padding: 4px 2px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38vw; text-align: left; }
+.top { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px 4px; background: rgba(17,19,24,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.logo { background: none; border: 0; color: var(--fg); font: 700 20px/1 ui-monospace, Menlo, monospace; letter-spacing: -.5px; padding: 4px 2px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; min-width: 0; text-align: left; }
 .logo span { font: 500 12px/1 system-ui; color: var(--dim); margin-left: 4px; }
 nav { margin-left: auto; display: flex; gap: 2px; background: var(--panel); border-radius: 10px; padding: 3px; }
 nav a { color: var(--dim); padding: 7px 12px; border-radius: 8px; font-weight: 600; font-size: 14px; }
 nav a.on { background: #2b3040; color: var(--fg); }
 
 main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 40px); max-width: 1400px; margin: 0 auto; }
-.bar { position: sticky; top: 54px; z-index: 5; padding: 2px 0 8px; background: var(--bg); }
+.bar { position: sticky; top: calc(env(safe-area-inset-top) + 85px); z-index: 5; padding: 2px 0 8px; background: var(--bg); }
 .bar input { width: 100%; font-size: 16px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
 
 .cols { display: grid; gap: 14px; }
@@ -47,7 +47,7 @@ main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 40px); max-width: 1
 .empty h2 { color: var(--fg); }
 
 /* cards: one task / page / slide, swipe left-right */
-.cardnav { position: sticky; top: 54px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0 8px; background: var(--bg); }
+.cardnav { position: sticky; top: calc(env(safe-area-inset-top) + 85px); z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0 8px; background: var(--bg); }
 .btn { display: inline-block; background: var(--panel); border: 1px solid var(--line); color: var(--fg); border-radius: 9px; padding: 6px 12px; font-weight: 600; min-width: 40px; text-align: center; }
 .btn.off { opacity: .3; }
 .pos { color: var(--dim); font-size: 13px; }
@@ -78,8 +78,12 @@ main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 40px); max-width: 1
 @media (min-width: 900px) and (orientation: landscape) { .slide { min-height: 0; aspect-ratio: 16/9; font-size: 22px; padding: 40px 60px; } }
 .deckname { text-align: center; color: var(--dim); font-size: 12px; margin-top: 8px; }
 .card.dragging { transition: none; }
-.logo .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--line); margin-left: 6px; vertical-align: middle; }
-.logo .dot.on { background: var(--green); }
+.conn { flex-basis: 100%; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.conn .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.conn.off { color: var(--amber); } .conn.off .dot { background: var(--amber); }
+.conn .what { flex: 1; min-width: 0; }
+.conn .reload { flex: none; background: var(--panel); border: 1px solid var(--line); color: var(--fg); border-radius: 8px; font: 600 12px/1 system-ui; padding: 7px 14px; cursor: pointer; }
+@media (max-width: 499px) { .conn .reload span { display: none; } }
 .logo .caret { font-size: 10px; margin-left: 3px; }
 .picker-bg { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.45); }
 .picker { position: absolute; top: calc(env(safe-area-inset-top) + 52px); left: 8px; right: 8px; max-width: 420px; max-height: 70vh; overflow-y: auto;
