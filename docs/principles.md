@@ -99,7 +99,8 @@ A safeguard is worth having when it stops an accident cheaply: a yes on the term
 
 ### Flags every command shares
 - **Infos and warnings never stop a command; errors stop it.**
-- **`--fix`** repairs what the command found, in the place the tool expects (a config file, an exclude file), then goes on.
+- **`cl9 doctor --fix`** is the one place that repairs: it knows every policy and writes in the place the tool expects (a config
+  file, an exclude file). Other commands name it instead of repairing themselves.
 - **`--force`** goes through an error: the owner has seen it and wants the step done anyway.
 - **`--yes`** answers the command's question on the terminal. Without a terminal, a command that needs a yes stops.
 
