@@ -129,10 +129,25 @@ cl9 agent reset                # forget the conversation; the next start begins 
 
 | | Writes | Reads | On |
 |---|---|---|---|
-| `none` (default) | everything | everything | |
+| `none` (without a node default) | everything | everything | |
 | `nono` | the project | the project and the tools | macOS, Linux |
 | `nono` with `preset = "global-read"` | the project | everything, also secrets | macOS |
 | `unix-user` | its own home | what is open to all users | Linux |
+
+**The node gives the default** ([`docs/adr/0031-node-and-project.md`](docs/adr/0031-node-and-project.md)). On a machine where projects should
+all run one way, the operator writes `~/.cl9/node.toml`; cl9 only reads it, and a laptop needs none:
+
+```toml
+[isolation]
+default = "unix-user"      # none | nono | unix-user: for a project without [isolation] in cl9.toml
+[projects]
+root = "~/work"            # optional: where projects without a user of their own go
+```
+
+A project says `[isolation]` only where it differs. When its `provider` is not the node's default, `cl9 agent start` (also `restart`) asks
+once, "NAME runs with none, this node's default is unix-user. Start it so?", and asks again only when either of the two changes. `--yes`
+answers, also the one of `cl9 broadcast`; without a terminal and without `--yes` nothing is started. `cl9 doctor` reports a `node.toml` it
+cannot read, and then nothing without its own `[isolation]` starts.
 
 **nono** ([nono.sh](https://nono.sh)) prevents accidents, not sabotage. The host provides `nono` on PATH: cl9 does not install it, also not through mise, and nothing starts without it.
 It needs `nono pull nolabs-ai/claude`. Then

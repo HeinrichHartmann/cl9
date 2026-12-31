@@ -355,7 +355,7 @@ def test_with_mise(sandbox):
 def test_with_nono(sandbox):
     p = sandbox.project("p")
     f, log = p / "cl9.toml", sandbox.root / "order"
-    f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "nono"')
+    f.write_text(f.read_text() + '\n[isolation]\nprovider = "nono"\n'
                  + '\n[environment]\nprovider = "mise"\n')
     nono = stand_in(sandbox.root / "nono", f'case " $* " in *" --dry-run "*) exit 0 ;; esac\nwhile [ "$1" != -- ]; do shift; done; shift\n'
                     f'echo "nono ${{TOKEN-unset}}" >> {log}\nIN_NONO=1 exec "$@"\n')

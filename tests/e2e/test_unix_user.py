@@ -47,7 +47,7 @@ def make(sandbox):
         users.append(f"cl9-{name}")
         p = sandbox.project(name)
         f = p / "cl9.toml"
-        text = f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "unix-user"').replace('manager = "herdr"', 'manager = "tmux"')
+        text = f.read_text().replace('manager = "herdr"', 'manager = "tmux"') + '\n[isolation]\nprovider = "unix-user"\n'
         f.write_text(text + '\n[labels]\nstatus = "active"\n')
         return p
 

@@ -140,6 +140,7 @@ class Command:
     # for a command with an argument NAME[=VALUE] whose value is a secret: how to ask for the value of NAME
     secret: Callable[[str], str] | None = None
     reads: bool = False  # it reads stdin when no -f says otherwise
+    passes_yes: bool = False  # its --yes answers what broadcast's --yes answers too
 
     def here(self, path: Path | None = None, **values: object) -> None:
         ctx = click.get_current_context()
@@ -178,10 +179,10 @@ def apart(values: dict[str, object]) -> dict[str, object]:
 
 def command(groups: tuple[click.Group, click.Group], *names: str, changes: bool | str, old_standard: bool = False,
             once: Callable[[], dict[str, str]] = dict, secret: Callable[[str], str] | None = None, reads: bool = False,
-            **settings: bool) -> Callable[[Callable[..., int | None]], Callable[..., int | None]]:
+            passes_yes: bool = False, **settings: bool) -> Callable[[Callable[..., int | None]], Callable[..., int | None]]:
     """Register a function under both groups, by its click options and docstring. `names`: the name and its aliases."""
     def register(f: Callable[..., int | None]) -> Callable[..., int | None]:
-        params, c = [*reversed(getattr(f, "__click_params__", []))], Command(names[0], f, changes, old_standard, once, secret, reads)
+        params, c = [*reversed(getattr(f, "__click_params__", []))], Command(names[0], f, changes, old_standard, once, secret, reads, passes_yes)
         one, many = (OneSecret, Unrepeated) if secret else (OneProject, click.Command)
         for group, run in zip(groups, (c.here, c.everywhere), strict=True):
             for name in names:
@@ -382,6 +383,8 @@ def run_all(c: Command, values: dict[str, object], changing: bool, *, which: tup
         raise click.ClickException("--json with a changing command requires --yes")
     n = _name_length(words)
     there, shown = [*words[:n], *(["--json"] if as_json else []), *words[n:]], words
+    if c.passes_yes and yes:
+        values, there = {**values, "yes": True}, [*there[:n], "--yes", *there[n:]]
     if c.secret:  # the value is in no words that are shown or sent
         values = apart(values)
         if values["value"] == "":

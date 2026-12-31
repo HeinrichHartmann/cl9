@@ -537,7 +537,7 @@ def test_worktrees_and_a_user_of_its_own_are_refused(here, server):
     r = move(old, "ssh://server/~/Projects/math")
     assert r.exit_code == 1 and "git worktrees" in r.output and not (old / RECORD).exists(), r.output
     f = old / "cl9.toml"
-    f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "unix-user"'))
+    f.write_text(f.read_text() + '\n[isolation]\nprovider = "unix-user"\n')
     r = move(old, "ssh://server/~/Projects/math")
     assert r.exit_code == 1 and "a Linux user of its own" in r.output and not (old / RECORD).exists(), r.output
 
@@ -546,7 +546,7 @@ def test_never_with_less_isolation(here, server, monkeypatch):
     monkeypatch.setenv("CL9_NONO", str(FAKE_NONO))  # both machines have nono, so it is the isolation that refuses
     old = here.project("math")
     f = old / "cl9.toml"
-    f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "nono"'))
+    f.write_text(f.read_text() + '\n[isolation]\nprovider = "nono"\n')
     r = cl9("migrate", "location", "ssh://server/~/Projects/math", cwd=old)
     assert r.exit_code == 1 and "nothing is switched" in r.output and "no rules for nono were agreed" in r.output, r.output
     assert registry(here.cl9_home)[0] == [str(old)] and not (server.home / "Projects/math").exists()

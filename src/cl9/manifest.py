@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -70,7 +71,7 @@ class Manifest:
     tasks_provider: str = "beads"
     environment: str = ""  # empty: not declared, see `project.ENVIRONMENT_WITH`
     secrets: str = "envdir"  # of a new project; a manifest that does not say is `none`
-    isolation: str = "none"
+    isolation: str = ""  # empty: not declared, the node's default applies (ADR 0031)
     isolation_preset: str = ""  # the rules to start from, for a provider that has some; what counts afterwards is its file
     snapshot: str = "none"
     snapshot_location: str = ""
@@ -141,7 +142,7 @@ class Manifest:
             tasks_provider=str(data.get("tasks", {}).get("provider", "beads")),  # as texts: the UI lists them for all projects
             environment=str(data.get("environment", {}).get("provider", "")),
             secrets=str(data.get("secrets", {}).get("provider", "none")),
-            isolation=str(data.get("isolation", {}).get("provider", "none")),
+            isolation=str(data.get("isolation", {}).get("provider", "")),
             isolation_preset=str(data.get("isolation", {}).get("preset", "")),
             snapshot=str(snapshot.get("provider", "none")),
             snapshot_location=str(snapshot.get("location", "")),
@@ -176,7 +177,7 @@ class Manifest:
             out.append(f"`environment.provider` must be one of {', '.join(ENVIRONMENT_PROVIDERS)}")
         if self.secrets not in SECRETS_PROVIDERS:
             out.append(f"`secrets.provider` must be one of {', '.join(SECRETS_PROVIDERS)}")
-        if self.isolation not in ISOLATION_PROVIDERS:
+        if self.isolation not in ("", *ISOLATION_PROVIDERS):
             out.append(f"`isolation.provider` must be one of {', '.join(ISOLATION_PROVIDERS)}")
         if self.snapshot not in SNAPSHOT_PROVIDERS:
             out.append(f"`snapshot.provider` must be one of {', '.join(SNAPSHOT_PROVIDERS)}")
@@ -224,12 +225,19 @@ class Manifest:
             + (f"pages = {str(self.pages).lower()}              # GitHub Pages, public even for a private repo\n" if self.pages is not None else "")
             + (f"\n[environment]\nprovider = {q(self.environment)}      # {' | '.join(ENVIRONMENT_PROVIDERS)}\n" if self.environment else "")
             + f"\n[secrets]\nprovider = {q(self.secrets)}      # {' | '.join(SECRETS_PROVIDERS)}; envdir: one file each in secrets/\n"
-            + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user by `cl9 migrate`\n"
-            + (f"preset = {q(self.isolation_preset)}      # nono: project (default) | global-read; for the first .cl9/nono.json only\n" if self.isolation_preset else "")
+            + self._isolation_toml(q)
             + (f"\n[snapshot]\nprovider = {q(self.snapshot)}      # {' | '.join(SNAPSHOT_PROVIDERS)}; `cl9 snapshot`\nlocation = {q(self.snapshot_location)}\n"
                if self.snapshot != Manifest.snapshot or self.snapshot_location else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
         )
+
+    def _isolation_toml(self, q: Callable[[str], str]) -> str:
+        """Nothing that was not declared is written: a project says its isolation only where it differs from its node."""
+        lines = (f"provider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user by `cl9 migrate`\n"
+                 if self.isolation else "")
+        if self.isolation_preset:
+            lines += f"preset = {q(self.isolation_preset)}      # nono: project (default) | global-read; for the first .cl9/nono.json only\n"
+        return f"\n[isolation]\n{lines}" if lines else ""
 
 
 def worktree(folder: Path) -> bool:

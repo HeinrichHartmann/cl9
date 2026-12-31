@@ -4,6 +4,7 @@
 **Status**: Accepted; `unix-user` built 2026-12-29, `nono` too; the inbox not built
 **Changed by**: 0027 (`unix-user` is set up by `cl9 migrate isolation unix-user`, not by `doctor --fix --yes`)
 **Changes**: ADR 0016 (a new part `Isolation`), 0020 (a sandbox is no harness profile; 0020 is replaced by 0024)
+**Also changed by**: 0031 (the node gives the default: `~/.cl9/node.toml`; `[isolation]` in `cl9.toml` is for a project that differs, and `agent start` asks once)
 **Related**: issues #48 (secrets), #49 (gopass), #50 (Unix users), #51 (nono)
 
 ## Context
@@ -15,7 +16,7 @@ is only a rule: each can read the others' files and credentials and type into th
 ### 1. Isolation is a part of the project, with one provider
 ```toml
 [isolation]
-provider = "nono"     # none (default) | nono | unix-user
+provider = "nono"     # none | nono | unix-user; without it the node's default (ADR 0031), else none
 ```
 Everything that runs project code runs inside it: the agent, its environment (`.envrc`), `[screen] wrap`, `cl9 run`, and the
 programs cl9 itself starts in the project's folder, such as git, whose config is code too. When the isolation asked for is

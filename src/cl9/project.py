@@ -16,7 +16,7 @@ import re
 import shutil
 from pathlib import Path
 
-from . import migrations, projects, resticignore, section, textfile
+from . import migrations, node, projects, resticignore, section, textfile
 from .manifest import LOCAL_DIR, MANIFEST, STANDARD, Manifest, manifest_file
 from .parts import (
     Agent,
@@ -34,7 +34,7 @@ from .parts import (
     Tasks,
     Wiki,
 )
-from .providers import disk
+from .providers import account, disk
 from .providers.beads import Beads
 from .providers.claude import ClaudeCode
 from .providers.direnv import Direnv
@@ -46,6 +46,7 @@ from .providers.herdr import Herdr
 from .providers.linear import Linear
 from .providers.mise import Mise
 from .providers.none import (
+    BrokenNode,
     NoIsolation,
     NoScreen,
     NoSecrets,
@@ -102,9 +103,14 @@ class Project:
 
     def _use(self, spec: Manifest) -> None:
         self.spec = spec
-        self.isolation: Isolation = ISOLATION.get(spec.isolation, UnknownIsolation)(self)
+        self.node = node.load()
+        # A project that says nothing runs with the node's default (ADR 0031 §2). One with a user of its own is `unix-user` also where
+        # that user's cl9 reads no node.toml of the operator's: /etc/passwd is the record.
+        declared = spec.isolation or ("unix-user" if account.owner(self.path) else "")
+        isolation = declared or self.node.isolation or "none"
+        self.isolation: Isolation = BrokenNode(self) if self.node.problem and not declared else ISOLATION.get(isolation, UnknownIsolation)(self)
         self.storage: Storage = STORAGE.get(str(spec.storage), Fs)(self)
-        self.environment: Environment = ENVIRONMENTS.get(spec.environment or ENVIRONMENT_WITH.get(spec.isolation, ""), Direnv)(self)
+        self.environment: Environment = ENVIRONMENTS.get(spec.environment or ENVIRONMENT_WITH.get(isolation, ""), Direnv)(self)
         self.secrets: Secrets = SECRETS.get(spec.secrets, NoSecrets)(self)
         self.wiki: Wiki = WikiFolder(self)
         self.tasks: Tasks = TASKS.get(str(spec.tasks_provider), NoTasks)(self)
@@ -124,7 +130,7 @@ class Project:
     @classmethod
     def of_snapshot(cls, folder: Path, location: str, uuid: str) -> Project:
         """For `restore --from`: of the project there is only its repository. `folder`: an empty one, to run in."""
-        project = cls(folder, Manifest(name=uuid, type="project", uuid=uuid, secrets="none", snapshot="restic", snapshot_location=location))
+        project = cls(folder, Manifest(name=uuid, type="project", uuid=uuid, secrets="none", isolation="none", snapshot="restic", snapshot_location=location))
         project.secrets = project.parts["secrets"] = Given(project)
         return project
 
@@ -199,6 +205,8 @@ class Project:
     def _diff(self) -> list[Difference]:
         m = self.spec
         out = [Difference("error", f"{p}: edit {MANIFEST}") for p in m.problems()]
+        if self.node.problem:
+            out.append(Difference("error", self.node.problem))
         if why := nesting(self.path, registry=not self.isolation.inside(), walk=False):  # `fix` looks down the tree
             out.append(Difference("error", why))
         if not re.fullmatch(r"[A-Za-z0-9]*", self.state.tasks_project):

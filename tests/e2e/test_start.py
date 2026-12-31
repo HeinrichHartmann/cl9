@@ -187,3 +187,25 @@ def test_no_manager_fails_and_herdr_hits_the_stub(sandbox, tmux):
     r = sandbox.cl9("agent", "start", cwd=h, check=False)
     assert r.returncode == 1 and "fake-hc" in r.stderr
     assert sessions(tmux) == []
+
+
+def test_a_project_that_differs_from_the_node_needs_a_yes(sandbox, tmux):
+    """ADR 0031 §2, without a terminal: --yes answers, also the one of broadcast; the answer is kept."""
+    a, b = make(sandbox, "a"), make(sandbox, "b")
+    for p in (a, b):
+        f = p / "cl9.toml"
+        f.write_text(f.read_text() + '\n[isolation]\nprovider = "none"\n')
+    sandbox.cl9_home.mkdir(exist_ok=True)
+    (sandbox.cl9_home / "node.toml").write_text('[isolation]\ndefault = "nono"\n')
+    r = sandbox.cl9("agent", "start", cwd=a, check=False)
+    assert r.returncode == 1 and "a runs with none, this node's default is nono" in r.stderr and "--yes" in r.stderr
+    assert sessions(tmux) == []
+    assert "started in tmux" in sandbox.cl9("agent", "start", "--yes", cwd=a).stdout
+    sandbox.cl9("agent", "stop", "--force", cwd=a)
+    assert "started in tmux" in sandbox.cl9("agent", "start", cwd=a).stdout  # kept
+    sandbox.cl9("broadcast", "--yes", "agent", "start")
+    assert sessions(tmux) == sorted([terminal(a), terminal(b)])
+    (sandbox.cl9_home / "node.toml").write_text('[isolation]\ndefault = "unix-user"\n')
+    r = sandbox.cl9("agent", "restart", "--force", cwd=a, check=False)
+    assert r.returncode == 1 and "default is unix-user" in r.stderr and len(sessions(tmux)) == 2  # still running
+    sandbox.cl9("agent", "restart", "--force", "--yes", cwd=a)

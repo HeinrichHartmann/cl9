@@ -243,7 +243,7 @@ def test_the_plan_shows_what_will_run_there(here, server, monkeypatch):
     f = old / "cl9.toml"
     f.write_text(f.read_text().replace("wrap = []", 'wrap = ["caffeinate", "-i"]').replace("args = []", 'args = ["--model", "x"]'))
     r = move(old, THERE)
-    assert "isolation none; the agent: claude --model x; screen.wrap: caffeinate -i" in r.output, r.output
+    assert "isolation the default there; the agent: claude --model x; screen.wrap: caffeinate -i" in r.output, r.output
 
 
 def test_another_manifest_in_the_copy_is_not_switched(here, server, away, monkeypatch):

@@ -148,6 +148,13 @@ class UnknownIsolation(NoIsolation):
         return []
 
 
+class BrokenNode(UnknownIsolation):
+    """The project leaves its isolation to the node, and the node's file cannot be read."""
+
+    def _foreign(self) -> str:
+        return f"nothing is started or changed: {self.project.node.problem}"
+
+
 class NoSecrets(Secrets):
     """Also for a provider this cl9 does not have: nothing is read, set or touched."""
 

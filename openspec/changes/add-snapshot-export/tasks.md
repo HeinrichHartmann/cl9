@@ -12,8 +12,8 @@ Each step: a Sonnet subagent in a worktree of its own, on main, `make test` befo
 - [x] 2.3 Tests with the fake and the real restic
 
 ## 3. Node
-- [ ] 3.1 `~/.cl9/node.toml`: `[isolation] default`, `[projects] root`; without the file no default, no root
-- [ ] 3.2 `agent start` asks once when the project's isolation differs from the node's default; `--yes`; kept in `state.json`
+- [x] 3.1 `~/.cl9/node.toml`: `[isolation] default`, `[projects] root`; without the file no default, no root
+- [x] 3.2 `agent start` asks once when the project's isolation differs from the node's default; `--yes`; kept in `state.json`
 
 ## 4. Export and import
 - [ ] 4.1 `cl9 export [--to STORE] [--delete]`: close the sessions, snapshot, record the observation "not there" in the registry (the entry stays, ADR 0031 §7), mark the folder; with `--delete` remove it after the snapshot was checked; it refuses on undecided cache folders unless `--force` (reuses `snapshot.undecided_caches`)

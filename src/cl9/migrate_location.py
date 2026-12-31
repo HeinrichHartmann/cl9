@@ -378,7 +378,7 @@ class _Move:
             spec = Manifest.parse(facts["spec"])
             agent = shlex.join([spec.agent.provider, *spec.agent.args])
             out += ["what is in the folder, such as git hooks, .envrc or the manifest's commands, runs as you at the target",
-                    f"at the target: isolation {spec.isolation}; the agent: {agent}; screen.wrap: {shlex.join(spec.screen_wrap) or 'none'}"]
+                    f"at the target: isolation {spec.isolation or 'the default there'}; the agent: {agent}; screen.wrap: {shlex.join(spec.screen_wrap) or 'none'}"]
             if facts["schedules"]:
                 out.append(f"cron.toml on the source machine names it ({', '.join(facts['schedules'])}): that will not reach it any more")
         if facts["terminals"]:

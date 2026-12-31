@@ -253,8 +253,9 @@ def deactivate(project: Project) -> None:
 AGENT = group(BOTH, "agent", "Start and end this project's agent. Nothing here changes the project: that is `doctor`'s.")
 
 
-@command(AGENT, "start", changes=True)
-def agent_start(project: Project) -> None:
+@command(AGENT, "start", changes=True, passes_yes=True)
+@click.option("--yes", is_flag=True, help="Start it also when its isolation differs from this node's default, without asking")
+def agent_start(project: Project, yes: bool = False) -> None:
     """Start the agent in the environment and isolation the project declares, with its conversation. Fails when any of it is not
     there, or the agent does not come up. Never sends input. Sets the project active."""
     if rec := project.agent.status():
@@ -262,6 +263,7 @@ def agent_start(project: Project) -> None:
             _activate(project)
         click.echo(f"{project.spec.name}: already running in {rec.terminal}")
         return
+    _may_start(project, yes)
     _start(project)
 
 
@@ -276,10 +278,11 @@ def agent_stop(project: Project, force: bool) -> None:
     click.echo(f"{project.spec.name}: stopped")
 
 
-@command(AGENT, "restart", changes=True)
+@command(AGENT, "restart", changes=True, passes_yes=True)
 @click.option("--force", is_flag=True, help="Also when it is working or waits for an answer")
 @click.option("--outdated", is_flag=True, help="Only when it runs with other flags than the project declares")
-def agent_restart(project: Project, force: bool, outdated: bool) -> None:
+@click.option("--yes", is_flag=True, help="Start it also when its isolation differs from this node's default, without asking")
+def agent_restart(project: Project, force: bool, outdated: bool, yes: bool = False) -> None:
     """End the agent and start it again with its conversation. Does nothing when it is not running."""
     if project.agent.status() is None:
         click.echo(f"{project.spec.name}: not running")
@@ -287,6 +290,7 @@ def agent_restart(project: Project, force: bool, outdated: bool) -> None:
     if outdated and not project.agent.outdated():
         click.echo(f"{project.spec.name}: up to date")
         return
+    _may_start(project, yes)  # before the agent is ended: a no leaves it running
     _stop(project, force)
     _start(project)
 
@@ -319,10 +323,30 @@ def agent_reset(project: Project) -> None:
     click.echo(f"{project.spec.name}: " + (f"forgot {old}; the next start begins a new conversation" if old else "there was none"))
 
 
-def _start(project: Project) -> None:
-    m = project.spec
+def _may_start(project: Project, yes: bool) -> None:
+    """A project whose own isolation differs from the node's default is started after a yes, which is kept until either of the
+    two changes (ADR 0031 §2). Binary: no isolation ranks above another."""
+    m, node = project.spec, project.node
     if m.standard < STANDARD:
         raise click.ClickException("needs `cl9 doctor --fix`")
+    if node.problem:
+        raise click.ClickException(node.problem)
+    differs = bool(m.isolation and node.isolation) and m.isolation != node.isolation
+    now = (m.isolation, node.isolation) if differs else ("", "")
+    if now == (project.state.isolation_agreed, project.state.isolation_default):
+        return
+    if differs and not yes:
+        question = f"{m.name} runs with {m.isolation}, this node's default is {node.isolation}. Start it so?"
+        if not sys.stdin.isatty():
+            raise click.ClickException(f"{question} Nothing started: answer on a terminal, or pass --yes")
+        if not click.confirm(question):
+            raise click.ClickException("not agreed to, nothing started")
+    project.state.isolation_agreed, project.state.isolation_default = now
+    project.state.save(project.path)
+
+
+def _start(project: Project) -> None:
+    m = project.spec
     if why := migration.hindrance(project.path):
         raise click.ClickException(why)
     _activate(project)
