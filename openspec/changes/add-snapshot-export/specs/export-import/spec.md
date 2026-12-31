@@ -7,7 +7,8 @@ nothing in a marked folder, and `refresh` SHALL read it as not there. It SHALL r
 inside the folder, and undecided cache folders without `--force`, all before the agent is stopped. With `--delete` it SHALL remove the folder
 only after the snapshot is listed, after a yes or `--yes`, and before that it SHALL print what the snapshot does not hold and is lost with the
 folder (what `.resticignore` excludes, folders with a `CACHEDIR.TAG`, `.cl9/local`), also with `--yes`. It SHALL tag its snapshot `exported`,
-once the snapshot is listed; a snapshot that cannot be tagged is no export.
+once the snapshot is listed and after the folder is marked and the registry written; a snapshot that cannot be tagged is no export, and the
+mark is removed again. The mark stays only when cl9 cannot tell whether the tag is there.
 
 #### Scenario: Exported
 - **WHEN** `cl9 -p penny export --to s3:…` succeeds
@@ -31,7 +32,9 @@ when the registry has the uuid active elsewhere, when the folder would lie insid
 
 An import SHALL claim the export: after these checks and before it places or registers the project, it removes the `exported` tag from the
 snapshot, which therefore needs write access to the store. When the tag cannot be removed it SHALL fail and place nothing, also with
-`--force`. An import that places nothing after the claim (the root commands declined) SHALL tag the snapshot again.
+`--force`. An import that places nothing after the claim (the root commands declined, an error, Ctrl-C) SHALL tag the snapshot again. After the claim it
+SHALL list the store again, and refuse when the claimed snapshot is not the newest, unless `--force`. When it fails after the project is
+placed, it SHALL name `cl9 import DIR` to finish.
 
 #### Scenario: A second import
 - **WHEN** an export was imported and `cl9 import STORE/UUID` runs elsewhere

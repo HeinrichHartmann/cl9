@@ -12,7 +12,7 @@ import shutil
 import sys
 import tempfile
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -40,7 +40,7 @@ from .manifest import (
     manifest_file,
 )
 from .migrate_isolation import set_up
-from .parts import PartError
+from .parts import PartError, SnapshotRow
 from .project import Project, nesting
 from .projects import UUID
 
@@ -86,12 +86,10 @@ def export(project: Project, store: str | None, delete: bool, force: bool, yes: 
     done = snapshot.create(project, force, yes)
     if project.agent.status():
         raise click.ClickException("the agent was started again meanwhile: not exported; the snapshot stays")
-    if not any(s.id == done.id and s.whole for s in _part(project.snapshot.list)):
+    if not (listed := next((s for s in _part(project.snapshot.list) if s.id == done.id and s.whole), None)):
         raise click.ClickException(f"the snapshot {done.id[:8]} is not listed in {store}: not exported")
     address = f"{store.rstrip('/')}/{ident}"
-    tagged = _part(lambda: project.snapshot.tag_exported(done.id))  # says to `import` that the project has left
-    _part(lambda: migration.mark_exported(path, address, tagged.id, tagged.time))
-    registry.gone(ident, str(path.resolve()))
+    _leave(project, address, listed)
     if delete:
         try:
             _remove(path)
@@ -99,6 +97,39 @@ def export(project: Project, store: str | None, delete: bool, force: bool, yes: 
             raise click.ClickException(f"exported to {address}, but not all of {path} is removed: {e}") from None
     click.echo(f"{project.spec.name}: exported to {address}" + (f"; {path} is removed" if delete else ""))
     click.echo(f"open it with: cl9 import {address}")
+
+
+def _leave(project: Project, address: str, taken: SnapshotRow) -> None:
+    """Mark the folder and the registry, and only then tag the snapshot, which says to `import` that the project has left: there
+    is no tagged snapshot beside a folder that is not marked."""
+    path, ident, place = project.path, project.spec.uuid, str(project.path.resolve())
+    _part(lambda: migration.mark_exported(path, address, taken.id, taken.time))
+    try:
+        registry.gone(ident, place)
+        tagged = project.snapshot.tag_exported(taken.id)
+    except BaseException as e:
+        if _untagged(project, taken.time):
+            (path / migration.EXPORTED).unlink(missing_ok=True)
+            registry.gone(ident, place, found=True)
+        else:
+            click.echo(f"warning: cannot tell whether the snapshot is marked as exported, so {path} stays marked: "
+                       f"`cl9 import {shlex.quote(str(path))}` opens it here again, with `--force` if it says so", err=True)
+        if isinstance(e, (OSError, PartError)):
+            raise click.ClickException(f"{e}\nnot exported") from None
+        raise
+    with contextlib.suppress(OSError):  # the mark's time finds the snapshot too
+        migration.mark_exported(path, address, tagged.id, tagged.time)
+
+
+def _untagged(project: Project, time: str) -> bool:
+    """Make sure that the snapshot taken then has no exported tag: tagging may fail after the tag is there."""
+    try:
+        for s in project.snapshot.list():
+            if s.time == time and s.exported:
+                project.snapshot.untag_exported(s.id)
+    except (OSError, PartError):
+        return False
+    return True
 
 
 def _operator(project: Project) -> None:
@@ -234,33 +265,61 @@ def _from_store(store: str, ident: str, to: Path | None, force: bool) -> None:
             _target(target, ident)
             said = snapshot.harness(staging / RESTORED / snapshot.HARNESS)
             _harness_fits(said, Project(staging, spec), empty)
-            release = _claim(source, there[-1].id) if there[-1].exported else _nothing
+            release = _claim(source, there[-1], force) if there[-1].exported else _nothing
             try:
                 os.rename(staging, target)  # an empty folder there gives way
-            except OSError as e:
-                release()
-                raise click.ClickException(f"{e}; nothing imported") from None
+            except BaseException as e:
+                if os.path.lexists(staging):  # not placed
+                    release()
+                if isinstance(e, OSError):
+                    raise click.ClickException(f"{e}; nothing imported") from None
+                raise
         finally:
             if os.path.lexists(staging):
                 _remove(staging)
         _open(target, said, release)
 
 
-def _claim(source: Project, id: str) -> Callable[[], None]:
-    """Take the export for this import, so that there is no second one: the snapshot loses its tag. Returns what gives it back,
-    for an import that then places nothing."""
-    try:
-        freed = source.snapshot.untag_exported(id)
-    except (OSError, PartError) as e:
-        raise click.ClickException(f"{e}\nan import claims the export: it needs write access to the store; nothing imported") from None
+def _claim(source: Project, row: SnapshotRow, force: bool) -> Callable[[], None]:
+    """Take the export for this import, so that there is no second one: the snapshot loses its tag. A snapshot that is newer by
+    then says that the project is active elsewhere. Returns what gives the export back, for an import that then places nothing."""
 
     def release() -> None:
         try:
-            source.snapshot.tag_exported(freed.id)
+            if not (at := next((s for s in source.snapshot.list() if s.time == row.time), None)):
+                raise PartError(f"the snapshot {row.id[:8]} is not listed")
+            if not at.exported:
+                source.snapshot.tag_exported(at.id)
         except (OSError, PartError) as e:
             click.echo(f"warning: the snapshot is not marked as exported again ({e}): another import needs `--force`", err=True)
 
+    try:
+        freed = source.snapshot.untag_exported(row.id)
+    except (OSError, PartError) as e:
+        raise click.ClickException(f"{e}\nan import claims the export: it needs write access to the store; nothing imported") from None
+    except BaseException:  # such as Ctrl-C, with the tag gone or not
+        release()
+        raise
+    try:
+        _newest(source, freed.id, force)
+    except BaseException:
+        release()
+        raise
     return release
+
+
+def _newest(source: Project, claimed: str, force: bool) -> None:
+    """Whether nothing was added to the store while the export was looked at and claimed."""
+    try:
+        there = source.snapshot.list()
+        why = "" if there and there[-1].id == claimed else (
+            f"the claimed snapshot {claimed[:8]} is not the newest: the project may be active elsewhere")
+    except (OSError, PartError) as e:
+        why = f"cannot tell whether there is a newer snapshot than the claimed one: {e}"
+    if why:
+        if not force:
+            raise click.ClickException(f"{why}. `--force` goes on nevertheless; nothing imported")
+        click.echo(f"warning: {why}", err=True)
 
 
 def _nothing() -> None:
@@ -299,27 +358,39 @@ def _numbers(version: str) -> tuple[int, ...]:
 
 def _open(target: Path, said: dict[str, str], release: Callable[[], None]) -> None:
     """Set up what was just unpacked in `target`: a user of its own where it needs one, its conversation, the registry."""
-    project = Project.load(target)
-    project.state.isolation_agreed = project.state.isolation_default = ""  # agreed to on another node
-    project.state.save(target)
-    session = project.state.session
-    resume = bool(session) and not said.get("missing") and (target / RESTORED / snapshot.CONVERSATION / f"{session}.jsonl").is_file()
+    with _to_finish(target):
+        project = Project.load(target)
+        project.state.isolation_agreed = project.state.isolation_default = ""  # agreed to on another node
+        project.state.save(target)
+        session = project.state.session
+        resume = bool(session) and not said.get("missing") and (target / RESTORED / snapshot.CONVERSATION / f"{session}.jsonl").is_file()
     if project.isolation.moves():
-        project = _own_user(project, release)
-    resume = _conversation(project) and resume
-    if not resume:
-        project.state.session = ""
-        project.state.save(project.path)
-        if session:
-            click.echo("warning: the conversation did not come along: the next start begins a new one", err=True)
-    registry.apply([registry.Place(project.spec.uuid, project.spec.name, str(project.path))])
-    _part(project.secrets.fix)
-    if not doctor.fixed(project):
-        with contextlib.suppress(OSError, PartError):
-            project.agent.fix()  # the hooks name the folder
-        click.echo("warning: not all is set up: `cl9 doctor` says what is missing", err=True)
-    click.echo(f"{project.spec.name}: imported to {project.path}")
-    click.echo(f"next: `cl9 agent start` in {project.path}" + (" resumes the conversation" if resume else ""))
+        project = _own_user(project, release)  # says itself how to go on
+    with _to_finish(project.path):
+        resume = _conversation(project) and resume
+        if not resume:
+            project.state.session = ""
+            project.state.save(project.path)
+            if session:
+                click.echo("warning: the conversation did not come along: the next start begins a new one", err=True)
+        registry.apply([registry.Place(project.spec.uuid, project.spec.name, str(project.path))])
+        _part(project.secrets.fix)
+        if not doctor.fixed(project):
+            with contextlib.suppress(OSError, PartError):
+                project.agent.fix()  # the hooks name the folder
+            click.echo("warning: not all is set up: `cl9 doctor` says what is missing", err=True)
+        click.echo(f"{project.spec.name}: imported to {project.path}")
+        click.echo(f"next: `cl9 agent start` in {project.path}" + (" resumes the conversation" if resume else ""))
+
+
+@contextlib.contextmanager
+def _to_finish(folder: Path) -> Iterator[None]:
+    """The project is in `folder`, and its export is claimed: whatever stops the import, say how to finish it."""
+    try:
+        yield
+    except BaseException:
+        click.echo(f"{folder} is in place, but the import is not finished: run `cl9 import {shlex.quote(str(folder))}` to finish", err=True)
+        raise
 
 
 def _own_user(project: Project, release: Callable[[], None]) -> Project:
@@ -381,7 +452,7 @@ def _in_place(folder: Path, yes: bool, force: bool) -> None:
         if problems := found.errors + found.warns:
             raise click.ClickException("\n".join([*problems, "nothing added"]))
         if claim:
-            _claim(*claim)
+            _claim(*claim, force)
     except BaseException:
         if was is not None:
             mark.write_bytes(was)
@@ -399,7 +470,7 @@ def _in_place(folder: Path, yes: bool, force: bool) -> None:
         _conversation(project)
 
 
-def _unused_since_export(project: Project, force: bool) -> tuple[Project, str] | None:
+def _unused_since_export(project: Project, force: bool) -> tuple[Project, SnapshotRow] | None:
     """An exported folder is opened again only while its export is not imported and its store has nothing newer: else the project
     may have been worked on elsewhere, and this folder is behind. Returns the export that opening it claims, as `_claim` takes it."""
     claim = None
@@ -418,7 +489,7 @@ def _unused_since_export(project: Project, force: bool) -> tuple[Project, str] |
         if at is None:
             why = f"the exported snapshot {exported[:8]} is not in {store}: cannot tell whether the project was used elsewhere since"
         else:
-            claim = (source, there[at].id) if there[at].exported else None
+            claim = (source, there[at]) if there[at].exported else None
             if since := there[at + 1:]:
                 why = (f"{store} has a newer snapshot {since[-1].id[:8]} than the exported one: the project was imported and worked "
                        f"on elsewhere. `cl9 import {store}/{ident}` brings that here")

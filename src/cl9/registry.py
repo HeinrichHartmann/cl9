@@ -505,12 +505,12 @@ def imported(at: Location, uuid: str) -> Place:
     return Place(uuid, r["project"], r["path"], Location(at.server, at.user, at.port, r["path"]))
 
 
-def gone(uuid: str, place: str) -> None:
-    """Note that the project is no longer at this place: it was just exported."""
+def gone(uuid: str, place: str, found: bool = False) -> None:
+    """Note that the project is no longer at this place: it was just exported. `found`: it is there after all."""
     idx = index.load()
-    if found := [e for e in idx.entries() if (e.uuid, e.place) == (uuid, place)]:
-        for e in found:
-            e.found, e.observed = False, index.now()
+    if there := [e for e in idx.entries() if (e.uuid, e.place) == (uuid, place)]:
+        for e in there:
+            e.found, e.observed = found, index.now()
         idx.save()
 
 
