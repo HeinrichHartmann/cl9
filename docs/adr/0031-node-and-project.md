@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-31
 **Status**: Accepted 2026-12-31; being built: `openspec/changes/add-snapshot-export`
-**Changes**: ADR 0021 (the node gives the default isolation), 0027 (§4: a move is an export and an import), 0028 (backup becomes `snapshot`)
+**Changes**: ADR 0025 (§7: the registry's facts, `retire`, `forget`, only `init` and `import` register), ADR 0021 (the node gives the default isolation), 0027 (§4: a move is an export and an import), 0028 (backup becomes `snapshot`)
 **Related**: `docs/principles.md` 1, 4, 7, 10; ADR 0025 (remotes), 0029 (secrets), 0030 (files)
 
 ## Context
@@ -90,6 +90,40 @@ paths left inside the file.
 `cl9 migrate location` (0027 §4) is replaced: export to a store, or to a temporary folder copied to the other node, and import there. The
 manual says so. With the conversation along, the handover is optional.
 
+### 7. The registry: facts, and a state read from them
+Each machine keeps its own registry (0025); nothing is synchronized. An entry is a project the machine knows of:
+
+| Fact | From |
+|---|---|
+| **uuid**: the identity. Only `init` makes one; it is never reused. With `cl9.toml` committed, a clone carries it | `init`, `import` |
+| **name**: the current one; it may change | `init`, `import`, `refresh` |
+| **location**: a path or `ssh://NODE/PATH` | `init`, `import` |
+| **the last observation**: found at its location, or not there; with its time | `refresh`, `export` |
+
+The registry also keeps, per node, the fact **retired** with its time: the owner said the node is gone.
+
+**The state is never set; it is read from the facts.** There is no command for it.
+- **active**: last found at its location, and its node is not retired.
+- **stopped**: last observed as not there (exported, deleted, moved away), or its node is retired.
+- **unknown**: its node did not answer the last time; `cl9 list` shows "not reached since T".
+
+| Command | Changes |
+|---|---|
+| `cl9 init` | a new uuid at this location |
+| `cl9 import` | the uuid at its new location: a snapshot, a clone, a folder (§3) |
+| `cl9 export` | observes the project as not there |
+| `rm -rf` by hand | nothing; the next `refresh` observes it as not there |
+| `cl9 registry refresh` | observations only: a path, or a node that answers, is looked at; a node that does not answer changes nothing. It never removes an entry |
+| `cl9 registry retire ssh://NODE` | the node is gone. Its projects read as stopped and stay known, to be imported elsewhere. If it answers again, `refresh` shows what is there |
+| `cl9 registry forget UUID` | the machine no longer tracks that project. The uuid is not reused |
+
+- **Two active locations for one uuid** is the one error state: `cl9 list` and `doctor` flag it, and cl9 does not resolve it; only the owner
+  knows which copy is the project (principle 7).
+- **Only `init` and `import` register.** Any other command in a folder that has `cl9.toml` and is not registered says so and names
+  `cl9 import .`. A copy in an archive folder is never registered by accident.
+- `cl9 list` shows active and unknown entries; `--all` also stopped ones.
+- Replaces in ADR 0025: "There is no command to remove an entry" and `global doctor --fix` removing entries whose folder is gone.
+
 ### 6. Decided for the spec (2026-12-31)
 - **The store** is configured in the project, `[snapshot] location` (was `[backup]`); `--to` overrides it, and `node.toml` may give a default
   for projects that set none.
@@ -114,6 +148,11 @@ manual says so. With the conversation along, the handover is optional.
 - **Ranks of isolation** (stronger needs no yes, weaker does): a rule to learn for no gain; any difference asks once.
 - **Settings in `/etc/cl9`**: a second place for one operator.
 - **Secrets and conversations in git, encrypted**: one mistake makes them public; later at most, with git-crypt.
+
+- **A state subcommand** (`stop`, `start` of an entry): state would no longer follow what is observed.
+- **Event logs or tombstones on the nodes, to replay**: a node that answers shows the truth; one that does not can tell nothing either.
+- **Pruning stopped entries after a while**: `forget` is always explicit.
+- **Registering on any command in a project's folder**: copies get registered by accident, each with an identity of its own.
 
 ## Open
 - What `cl9 list` shows of a node: its default isolation, its exported projects.

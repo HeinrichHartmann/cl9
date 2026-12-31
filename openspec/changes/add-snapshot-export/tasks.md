@@ -21,6 +21,13 @@ Each step: a Sonnet subagent in a worktree of its own, on main, `make test` befo
 - [ ] 4.3 `cl9 import DIR`: a plain clone registered in place
 - [ ] 4.4 A CI test moves a Claude conversation to another folder and resumes it (fake claude), and the import refuses an older harness
 
+## 4b. Registry (ADR 0031 §7)
+- [ ] 4b.1 Entries keep facts: uuid, name, location, last observation (found / not there, time); nodes keep `retired` with its time; state is derived (active, stopped, unknown), never set
+- [ ] 4b.2 `refresh` observes only and never removes; `export` observes "not there"; `cl9 registry retire ssh://NODE`; `cl9 registry forget UUID`
+- [ ] 4b.3 Two active locations for one uuid: flagged by `cl9 list` and `doctor`; `list` hides stopped entries, `--all` shows them
+- [ ] 4b.4 Only `init` and `import` register; other commands in an unregistered folder with `cl9.toml` say `cl9 import .`; `global doctor --fix` no longer removes entries
+- [ ] 4b.5 Tests: a folder removed by hand, a node that does not answer, a retired node, forget, two active locations, an archive copy not registered
+
 ## 5. Remove the move
 - [ ] 5.1 `cl9 migrate location`, `moving.py`'s protocol and its records go; README says how to move: export, copy, import
 
