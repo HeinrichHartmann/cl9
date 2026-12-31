@@ -5,7 +5,7 @@
 cli.py  ->  migrate.py (runner, table of migrations)  ->  migration.py (Migration, Record)
                        |-> migrate_isolation.py   -> project.isolation
                        |-> migrate_tasks.py       -> project.tasks
-                       '-> migrate_location.py    -> both ends of a move
+                       '-> migrate_location.py    -> both ends of a move (superseded, removed)
 ```
 The rules of ADR 0016 hold: a migration works with the parts of a project and never asks which provider they have. `migrations/` are the upgrades of the standard (0004), something else.
 
@@ -38,6 +38,9 @@ start, and a project that has moved away is not registered again.
 - Verified before the switch: number, titles, state, number of comments. The switch is the manifest.
 
 ## Location
+**Superseded by `add-snapshot-export` (ADR 0031 §5): `cl9 migrate location`, `migrate_location.py`, `moving.py` and `tree.py` are removed. A move
+is `cl9 export` and `cl9 import`. The section is kept for the record.**
+
 - The flow is `migrate_location.py`, what a machine does at its end is `moving.py`, the files and the tar stream are `tree.py`. It does not use the runner of the other
   migrations: the source need not be a folder here.
 - The parts are asked through `Part.tools` (host programs and their versions), `Isolation.bound` (why the folder cannot be taken elsewhere) and `Agent.memory`.

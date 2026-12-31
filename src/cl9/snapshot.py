@@ -28,7 +28,8 @@ from .parts import PartError, SnapshotRow
 from .project import Project, listed
 
 # never in a snapshot, relative to the project's folder: what is this machine's or this run's. The rest is `.resticignore`'s
-LEFT_OUT = (str(LOCAL_DIR), ".cl9/master.pid", str(migration.RECORD), str(migration.EXPORTED))  # the state of processes here
+LEFT_OUT = (str(LOCAL_DIR), ".cl9/master.pid", str(migration.RECORD), str(migration.EXPORTED),  # the state of processes here
+            str(migration.RECORD.with_name(f".{migration.RECORD.name}.*")))  # what an interrupted write of the record left
 # of the harness, in the folder of what was restored
 CONVERSATION, HARNESS = "conversation", "harness.json"
 

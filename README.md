@@ -231,8 +231,8 @@ export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…           # these two for
 exec cl9 "$@"
 ```
 
-The first snapshot shows the size and asks. `import` also starts the agent: where that starts the screen manager's server (tmux not yet
-running, say), the server and the agent inherit these variables. Have it running before.
+The first snapshot shows the size and asks. `cl9 import` starts no agent. But a `cl9 agent start` from a shell that has these variables hands
+them to the agent, and to the screen manager's server where that starts it: start agents from a shell without them.
 
 - A project that is to snapshot itself (a scheduled run on a node) gets its own as [secrets](#secrets), an explicit grant:
   `cl9 -p planets secrets set SNAPSHOT_RESTIC_PASSWORD` (and `SNAPSHOT_AWS_ACCESS_KEY_ID`, `SNAPSHOT_AWS_SECRET_ACCESS_KEY`).
@@ -354,17 +354,17 @@ cl9-store -p planets export --to s3:https://s3.example.com/my-backups   # ends t
 cl9-store import s3:https://s3.example.com/my-backups/UUID              # here, or on a node: add ssh://server, or run it there
 ```
 
-- **Export** stops the agent (`--force` when it is working or waits), takes a snapshot (`--to`, else the project's `snapshot.location`),
+- **Export** stops the agent (`--force` when it is working or waits, or cache folders are undecided), takes a snapshot (`--to`, else the project's `snapshot.location`),
   notes the project as not there in the registry and marks the folder (`.cl9/exported.json`): cl9 starts nothing in it, and `cl9 doctor`
   says where it went. The snapshot is tagged `exported`. `--delete` removes the folder, once the snapshot is listed; what `.resticignore`
-  excludes and `.cl9/local` are lost with it, and are printed. `cl9 import DIR` opens an exported folder again, after a yes; it refuses when
+  excludes and `.cl9/local` are lost with it, and are printed. `--yes` answers the two questions: the first snapshot, and the removal. `cl9 import DIR` opens an exported folder again, after a yes; it refuses when
   the export was imported already, the store has a newer snapshot, or the store cannot be read (`--force`).
 - **Import** claims the export: it removes the snapshot's `exported` tag, so one export is imported once, and it needs write access to the
   store. It unpacks the latest snapshot and places the project by that machine's `~/.cl9/node.toml`: `--to DIR`, else `projects.root`/NAME;
   where projects have a user of their own, it makes the user as `cl9 migrate isolation unix-user` does (the commands as root are shown and
   asked). It puts the conversation where Claude Code looks for the new folder and registers the project; it starts nothing, `cl9 agent start`
   does that and resumes the conversation. It refuses when the newest snapshot is not an export that waits for its import (the project
-  may still be active elsewhere; `--force`), and while the uuid is active elsewhere (`cl9 registry refresh` notes what is gone), inside or around a cl9 project, and with a
+  may still be active elsewhere; `--force`), and while the uuid is active elsewhere (`cl9 registry refresh` notes what is gone; `--force` does not pass this), inside or around a cl9 project, and with a
   harness older than the one that wrote the conversation.
 - Over `ssh://`, the other machine's own environment has to have the credentials: yours are not sent.
 - A clone or a copy of a project is registered with `cl9 import DIR`.

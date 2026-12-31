@@ -1,3 +1,6 @@
+**Changed by `add-snapshot-export` (ADR 0031 §7):** entries keep observations and a state read from them, `retire` and `forget` exist, only `init` and
+`import` register, and `cl9 migrate location` is gone. Where this change says otherwise, `openspec/specs/registry` holds.
+
 ## Why
 Projects run on several machines, and cl9 sees one (ADR 0025, #65). Moving a project to another machine (`add-migrate`) needs this first. This is step 1 of ADR 0025.
 

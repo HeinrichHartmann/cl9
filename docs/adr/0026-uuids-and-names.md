@@ -2,6 +2,7 @@
 
 **Date**: 2026-12-30
 **Status**: Accepted; built
+**Changed by**: 0031 §7 (a project that is gone stays in the index, stopped; only `cl9 registry forget` removes it)
 **Changes**: 0005 (§1: no `id`, no `next_id`, no tombstones; §4 and §6: how projects are selected), 0015 (no `id` in the state), 0018 (`to` in the schedule)
 
 ## Context

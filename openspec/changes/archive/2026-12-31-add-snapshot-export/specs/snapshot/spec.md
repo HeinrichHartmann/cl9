@@ -69,3 +69,7 @@ project.
 
 ### Requirement: The run ends with figures
 `cl9 snapshot create` SHALL end with the files new and changed, the bytes added, the total size and the cache folders left out.
+
+#### Scenario: A second snapshot
+- **WHEN** `cl9 snapshot create` runs after a file was changed
+- **THEN** the output says how many files are new and changed, the bytes added and the total size

@@ -65,7 +65,7 @@ def test_what_restic_is_given(sandbox):
     assert done[4]["env"]["RESTIC_REPOSITORY"] == f"{LOCATION}/{uuid_of(p)}"
     args = done[4]["args"]
     excluded = [args[i + 1] for i, a in enumerate(args) if a == "--exclude"]
-    assert {f"{p}/{n}" for n in (".cl9/local", ".cl9/master.pid")} <= set(excluded) and f"{p}/secrets" not in excluded
+    assert {f"{p}/{n}" for n in (".cl9/local", ".cl9/master.pid", ".cl9/.migration.json.*")} <= set(excluded) and f"{p}/secrets" not in excluded
     assert not [x for x in excluded if x.endswith(("node_modules", ".venv", "dist"))]  # caches say so themselves
     assert "--exclude-caches" in args and args[-1] == "."
     record = (p / ".cl9/local/snapshot.json").read_text()

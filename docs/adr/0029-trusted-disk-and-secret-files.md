@@ -52,7 +52,7 @@ secrets/OPENAI_API_KEY
 - `NAME=VALUE` works too. Then the value is in the shell's history, unless the shell leaves out commands that begin with a space, and for a moment in the list of processes. cl9 itself passes it on by stdin only.
 - `cl9 doctor`: an error when others can read a secret, or when git tracks one; `--fix` corrects the permissions. A credential a part needs and nobody has given is named, as before (ADR 0023 §1):
   for GitHub that is `GH_TOKEN`.
-- They move with the project (ADR 0027). **They are not in the backup** (ADR 0028): a secret is an access card, and one gets a new one. What cannot be issued again is content and belongs to the
+- They move with the project (ADR 0027). **They are in the snapshot** (ADR 0031 §6, which changes this; before: not in the backup, ADR 0028). What cannot be issued again is content and belongs to the
   project's files.
 - The provider `gopass`, `cl9 secret unlock` and `lock` go away. Nothing is converted; `cl9 doctor` reports a manifest that still names it.
 

@@ -106,7 +106,7 @@ def test_first_run_second_run_list_restore(sandbox):
     with_snapshot(sandbox, p)
     sandbox.cl9("secrets", "set", "OTHER", cwd=p, input="not-for-restic")
     for name in ("data.txt", "trash/x", "sub/trash/kept", "node_modules/m", "sub/.venv/v", ".cl9/local/scratch", "c/.cache", "dist/d",
-                 "build/kept"):
+                 "build/kept", ".cl9/.migration.json.123.tmp"):
         (p / name).parent.mkdir(parents=True, exist_ok=True)
         (p / name).write_text(name)
     (p / "c/CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
@@ -148,7 +148,7 @@ def test_first_run_second_run_list_restore(sandbox):
     there = files(out)
     assert {".git/HEAD", "cl9.toml", ".cl9/restored/conversation/memory/MEMORY.md", ".cl9/restored/harness.json", "secrets/OTHER"} <= there
     gone = {"trash/x", ".cl9/local", ".cl9/snapshot", "c/.cache", "node_modules/m", "sub/.venv/v", "dist/d",
-            "apps/web/node_modules/x"}
+            "apps/web/node_modules/x", ".cl9/.migration.json.123.tmp"}
     assert not there & gone, there & gone
     # what is kept, a file that is merely called like a cache, and git's branches
     assert {"sub/trash/kept", "build/kept", "web/dist/kept", "scripts/build", ".git/refs/heads/dist", ".git/refs/heads/build/x"} <= there

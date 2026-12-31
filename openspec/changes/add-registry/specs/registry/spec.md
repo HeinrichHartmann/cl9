@@ -102,3 +102,7 @@ list them and run nothing.
 
 ### Requirement: What another machine answers is data
 Control characters SHALL be removed from it, nothing in it SHALL be run, and a malformed answer SHALL be an error of that machine only. The SSH agent SHALL NOT be forwarded.
+
+#### Scenario: Control characters
+- **WHEN** another machine answers with a name that has control characters
+- **THEN** they are removed before it is shown

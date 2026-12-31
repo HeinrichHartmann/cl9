@@ -1,7 +1,7 @@
 # ADR 0028: A project backs itself up with restic; the owner gives it the password
 
 **Date**: 2026-12-30
-**Status**: Accepted; §2 changed by ADR 0031 §6 (credentials come from the caller's environment); built (#81). Replaces two earlier versions of the same day
+**Status**: Accepted; built (#81); superseded in part by ADR 0031: §1 (`[snapshot]`, and no `exclude`: `.resticignore`), §2 (the names are `SNAPSHOT_…`, and the credentials come from the caller's environment), §3 (secrets and the conversation are in a snapshot), §4 (the commands are `cl9 snapshot`, restore is in place, no `check` or `restic`), §5 (the part is `Snapshot`), §6 (`doctor` asks for no secrets). The sections below say how `cl9 backup` was
 **Changes**: ADR 0016 (a new optional part `Backup`)
 **Related**: issues #82 (the whole design), #81, #71 (recovery); ADR 0026 (uuid), 0027 (what moves), 0029 (trusted disk, secrets)
 

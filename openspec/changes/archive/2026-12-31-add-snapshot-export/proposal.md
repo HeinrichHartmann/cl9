@@ -20,8 +20,9 @@ target is in no history. Decided in ADR 0030 (files: core, admin, internals) and
 - `export-import`: a project leaves a node and opens on another.
 - `node`: the node's settings and the isolation question.
 ### Modified Capabilities
-- `migrate`: `location` is removed.
+- `migrate` (still in the change `add-migrate`, which is marked there): `location` is removed.
 - `isolation`: the node gives the default.
+- `global-doctor`, `project-index`: entries are not removed, only `init` and `import` register.
 
 ## Impact
 `manifest.py` (path), `migrations/m0006.py`, everything that names `.cl9/project.toml` (16 modules); `backup.py` and `providers/restic.py`

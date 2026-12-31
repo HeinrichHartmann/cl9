@@ -1,7 +1,7 @@
 # ADR 0027: `cl9 migrate`: changes that carry a project's data along
 
 **Date**: 2026-12-30
-**Status**: Accepted: the idea, the form of the command, isolation, location and tasks as its first cases. Section 6 is a proposal. Being built: `openspec/changes/add-migrate`
+**Status**: Accepted: the idea, the form of the command, isolation and tasks. §4 (`migrate location`) is superseded by ADR 0031 §5: a move is `cl9 export` and `cl9 import`, and the command is removed. Section 6 is a proposal (secrets are in snapshots now, 0031 §6). Being built: `openspec/changes/add-migrate`
 **Changes**: 0021 and 0022 (`unix-user` is set up by `cl9 migrate`, no longer by `doctor --fix --yes`), 0016 (`doctor` names a migration instead of repairing)
 **Builds on**: 0004 (tasks are lossless), 0015 (spec, state, status), 0024 (the conversation is replaceable), 0025 (the registry), 0026 (the uuid is the identity)
 **Related**: issues #68 (providers), #69 (location), #71 (recovery), #70 (the master's brief); bead cl9-45k
@@ -56,6 +56,8 @@ What `doctor --fix --yes` does today (0021 §3, 0022 §3): the user, the folder 
 The way back is `cl9 migrate isolation none --to PATH`. The user is not deleted.
 
 ### 4. `location`
+**Superseded by ADR 0031 §5 and removed.** Kept for the record.
+
 - **Target**: a location (0025): `ssh://SERVER/PATH`, or a path on the machine the command is typed on. A project with a user of its own lives in that
   user's home, so `ssh://SERVER` is enough for it, and a path is refused. (Not built: such a project is refused for now. `isolation none --to PATH` first, then the move.)
 - **It runs where it is typed**, also with `-p`, unlike other commands (0025 §3). The server cannot reach the laptop, but the laptop reaches both: so it fetches as well as sends,

@@ -1,7 +1,7 @@
 # ADR 0031: The node gives the default isolation; projects are snapshotted, exported and imported
 
 **Date**: 2026-12-31
-**Status**: Accepted 2026-12-31; being built: `openspec/changes/add-snapshot-export`
+**Status**: Accepted 2026-12-31; built 2026-12-31 (`openspec/changes/archive/2026-12-31-add-snapshot-export`). Not built: a default store in `node.toml` (§6), `--to` on `snapshot create` and git or GitHub as a store (§3); where §3 and §6 differ on the commands, §6 holds
 **Changes**: ADR 0025 (§7: the registry's facts, `retire`, `forget`, only `init` and `import` register), ADR 0021 (the node gives the default isolation), 0027 (§4: a move is an export and an import), 0028 (backup becomes `snapshot`)
 **Related**: `docs/principles.md` 1, 4, 7, 10; ADR 0025 (remotes), 0029 (secrets), 0030 (files)
 

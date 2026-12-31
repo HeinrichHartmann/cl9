@@ -1,7 +1,7 @@
 # ADR 0030: A project's files are core, admin or internals; flat by default
 
 **Date**: 2026-12-31
-**Status**: Accepted 2026-12-31; being built: `openspec/changes/add-snapshot-export`
+**Status**: Accepted 2026-12-31; partly built (`openspec/changes/archive/2026-12-31-add-snapshot-export`): the manifest at the root and the snapshot of the folder. Not built: committing beads' export (§2), declared paths (§4), nested (§5). The excludes are `.resticignore` (0031 §6), not `[backup] exclude` or `rebuilt`
 **Changes**: ADR 0001 (the manifest leaves `.cl9/`), 0016 (a part declares its paths), 0028 (the backup takes the folder, minus excludes)
 **Related**: `docs/principles.md` 3, 4, 5, 13; ADR 0013 (storage), 0029 (secrets)
 

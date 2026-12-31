@@ -1,7 +1,7 @@
 # ADR 0025: One registry of locations: projects here and on other machines
 
 **Date**: 2026-12-30, rewritten twice the same day
-**Status**: Accepted; being built: `openspec/changes/add-registry`
+**Status**: Accepted; being built: `openspec/changes/add-registry`. Changed by ADR 0031: §2 and §9 (`cl9 migrate location` is gone, a move is `export` and `import`), §2 and §3 (§7 there: entries keep observations, the state is read from them, `retire` and `forget` exist, only `init` and `import` register, nothing removes an entry by itself)
 **Replaces**: "one controller, and workers", then "remotes by name" (both in git)
 **Changes**: 0005 (the index may name a project on another machine; `list` and `-p` reach it), 0016 §4 ("cl9 does not start cl9" gets one exception)
 **Builds on**: 0026 (uuids and names), 0015 and 0016 (unknown is not missing), 0021 (the operator), 0024 (the agent is a conversation)

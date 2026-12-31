@@ -11,7 +11,7 @@
 - [x] 3.2 `migrate_tasks.py`: plan, public repositories, verification, switch
 - [x] 3.3 Tests with the fake `gh` and the fake `bd`
 
-## 4. Location (branch `feat/migrate-location`; needs 2 and `add-registry`)
+## 4. Location (superseded by `add-snapshot-export`, ADR 0031 §5: the command and its code are removed)
 - [x] 4.1 Both ends; pack, unpack, verify
 - [x] 4.2 Local path; to, from and between other machines (done); a user of its own (open: refused with a message)
 - [x] 4.3 Tests with two CL9_HOMEs and a fake `ssh`

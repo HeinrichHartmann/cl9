@@ -23,23 +23,23 @@ fit together. It is no hard dependency of a project: without cl9 the folder stil
 ## 3. Reuse, do not invent
 Tools are used as shipped, with their own configuration, adjusted only where they must fit together. cl9 does not wrap a
 harness or overlay its settings (ADR 0001: that failed in v1). Where a tool or a common practice exists, cl9 uses it instead
-of a format of its own: restic for backups, mise for tools, plain files for secrets, git for history. What follows common
+of a format of its own: restic for snapshots, mise for tools, plain files for secrets, git for history. What follows common
 practice moves between machines and outlives cl9.
 
 ## 4. A project should be complete in its folder
 Copy the folder to another machine with the standard tools, and the project bootstraps itself from it: its settings, its
-tasks, its knowledge, its credentials (`secrets/`, ADR 0029). A move or a backup then needs little else.
+tasks, its knowledge, its credentials (`secrets/`, ADR 0029). A move or a snapshot then needs little else.
 
 This is a should: some things cannot live in the folder.
 - **SSH keys** stay the user's: they reach the project through the agent's socket, or from the home, and are never copied in.
 - **What a harness keeps in its own home**, such as Claude's notes and conversations, stays where the harness expects it.
 - **The machine's index** knows where the project is.
 
-Each such thing is declared by the part that uses it, and backups and moves say whether it is carried, rebuilt or given again.
+Each such thing is declared by the part that uses it, and snapshots say whether it is carried, rebuilt or given again.
 
 ## 5. A project should be minimal in its folder
 To be portable, the folder holds what is the project's own: its code, documents, tasks and settings. Not gigabytes.
-- **Caches and what can be built again** (`.venv`, `node_modules`, downloads) are left out of backups and moves; where a tool
+- **Caches and what can be built again** (`.venv`, `node_modules`, downloads) are left out of snapshots, and so of moves; where a tool
   allows it they live outside the folder, in the home, where projects can share them.
 - **Large datasets and immutable dependencies** live in storage (S3 or another network store) and are mounted or fetched,
   never carried.
@@ -60,8 +60,8 @@ Four words, used strictly (from ADR 0015):
 The test for a value: would the owner choose it? Then it is spec. Did cl9 get it back from creating or registering something, such as an
 id? Then it is state. Can it be asked for again at any time? Then it is status, and it is not stored.
 
-Changing what a project *is* is no reconciliation. Moving it to another place, another user or from one tool to another
-(`cl9 migrate`, ADR 0027) is an explicit command that shows what it will do and asks. Reconciliation never changes a
+Changing what a project *is* is no reconciliation. Giving it another user or another tool (`cl9 migrate`, ADR 0027), or moving
+it to another place (`cl9 export` and `cl9 import`, ADR 0031), is an explicit command of the owner's. Reconciliation never changes a
 project's kind by itself.
 
 ## 7. One project, one place, one master session
@@ -88,7 +88,7 @@ This brief is given to the master when its session starts, apart from the projec
 
 ## 9. Some things stay with the owner
 The master's trust ends where a step cannot be undone or leaves the project's reach: making anything public, releases,
-trusting code to run (`mise trust`, `direnv allow`), commands as root, deleting backups, changing another project. By
+trusting code to run (`mise trust`, `direnv allow`), commands as root, deleting snapshots, changing another project. By
 default nothing leaves the machine (ADR 0013, 0021, 0028).
 
 ## 10. Isolation guards against accidents, not against sabotage
@@ -108,7 +108,7 @@ A safeguard is worth having when it stops an accident cheaply: a yes on the term
 There is one current standard. `cl9 doctor --fix` upgrades every project to it (ADR 0004); there is no code for older shapes.
 
 ## 12. Finish, mark and resume
-A long operation, such as a move or a backup, can be run again after a failure and goes on where it stopped. Across
+A long operation, such as a migration or a snapshot, can be run again after a failure and goes on where it stopped. Across
 machines nothing promises to be atomic; a step is marked so that the next try knows (ADR 0027).
 
 ## 13. Explicit paths
