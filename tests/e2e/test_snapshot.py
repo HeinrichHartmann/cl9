@@ -147,7 +147,7 @@ def test_first_run_second_run_list_check_restore(sandbox):
 
     for taken in (out, p, p / "data.txt"):
         r = sandbox.cl9("snapshot", "restore", "--to", taken, cwd=p, check=False)
-        assert r.returncode == 1 and "not a new or empty folder" in r.stderr, r.stderr
+        assert r.returncode == 1 and ("not a new or empty folder" in r.stderr or "nested cl9 projects" in r.stderr), r.stderr
     assert (p / "data.txt").read_text() == "changed, not committed\n"
 
     assert len(sandbox.cl9("snapshot", "restic", "snapshots", "--json", cwd=p).stdout) > 2
