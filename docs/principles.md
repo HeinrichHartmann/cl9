@@ -19,6 +19,9 @@ fit together. It is no hard dependency of a project: without cl9 the folder stil
 - An existing project that follows good practice passes `doctor` as it is. One that does not is brought into one of the
   shapes cl9 ships (the project types).
 - cl9 does not package, pin or install the tools themselves (ADR 0016 §6, 0022).
+- The tools cl9 itself runs (restic, nono, `bd`, `gh`, tmux, the harness) are the node's: installed globally, the way the
+  node installs things (apt, a Nix profile, Homebrew, or mise's global config). A project's `mise.toml` holds only what
+  the project's own work needs, never a tool for cl9.
 
 ## 3. Reuse, do not invent
 Tools are used as shipped, with their own configuration, adjusted only where they must fit together. cl9 does not wrap a
