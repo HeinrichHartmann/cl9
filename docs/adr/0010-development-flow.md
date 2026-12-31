@@ -11,8 +11,9 @@
   spec. Small changes go straight to code.
 - **Tests:** not test-driven, but every larger feature lands with tests. The main defence is
   end-to-end tests that exercise the important user journeys (ADR 0007); unit tests cover logic.
-- **Gate:** `make test` (pyright, unit, e2e) runs in GitHub Actions on every PR and on main; a PR
-  merges only when it passes.
+- **Gate:** `make test` passes locally before a commit; the full set (`make test-all`) runs in GitHub
+  Actions on every push to main, and a red run is fixed first. There are no branches and no pull
+  requests (changed 2026-12-31).
 - An ADR gets an "Implementation status" section that says what is built.
 
 ## Consequences
