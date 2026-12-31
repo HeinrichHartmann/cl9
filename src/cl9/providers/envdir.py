@@ -172,7 +172,7 @@ class Envdir(Secrets):
 
 
 class Given(Secrets):
-    """What `cl9 backup restore --from` has instead: there is no project, and cl9's own `SNAPSHOT_…` variables are the secrets."""
+    """What `cl9 snapshot restore --from` has instead: there is no project, and cl9's own `SNAPSHOT_…` variables are the secrets."""
 
     def diff(self) -> list[Difference]:
         return []

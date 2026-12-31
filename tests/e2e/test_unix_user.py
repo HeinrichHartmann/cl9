@@ -209,7 +209,7 @@ def test_there_and_back(sandbox, make):
     assert Path(there).is_dir() and there in (sandbox.cl9_home / "index.toml").read_text()
 
 
-def test_backup_of_a_project_with_its_own_user(sandbox, make):
+def test_snapshot_of_a_project_with_its_own_user(sandbox, make):
     """restic, here the stand-in, runs as the project's user: it gets the secrets, and lock and record can be written."""
     old = make("cl9test-backup")
     shared = Path(sandbox.env["CL9_MISE"]).parent
@@ -233,31 +233,31 @@ def test_backup_of_a_project_with_its_own_user(sandbox, make):
         assert as_user(user, f"mkdir -p ~/.claude/projects/{str(new).replace('/', '-')}/memory && "
                              f"echo noted > ~/.claude/projects/{str(new).replace('/', '-')}/memory/note.md").returncode == 0
 
-        code, out = in_terminal(sandbox, b"y\n", new, DEV_CL9, "backup", "create", asked=b"back up?")
-        assert code == 0 and "backed up" in out, out
+        code, out = in_terminal(sandbox, b"y\n", new, DEV_CL9, "snapshot", "create", asked=b"take the snapshot?")
+        assert code == 0 and "snapshot taken" in out, out
         calls = [json.loads(ln) for ln in (repos / "calls").read_text().splitlines()]
         assert calls and all(c["env"]["RESTIC_PASSWORD"] == "the-password" and "OTHER" not in c["env"] for c in calls), calls
-        sandbox.cl9("backup", "create", cwd=new)
-        assert len(sandbox.cl9("backup", "list", cwd=new).stdout.splitlines()) == 2
-        record = json.loads((new / ".cl9/local/backup.json").read_text())
+        sandbox.cl9("snapshot", "create", cwd=new)
+        assert len(sandbox.cl9("snapshot", "list", cwd=new).stdout.splitlines()) == 2
+        record = json.loads((new / ".cl9/local/snapshot.json").read_text())
         assert record["error"] == "" and record["done"]
         said = sandbox.cl9("doctor", new, check=False).stdout
-        assert "no backup yet" not in said and "cannot back up" not in said, said
+        assert "no snapshot yet" not in said and "cannot take a snapshot" not in said, said
         # both may write them: the operator just did, and the project's user can
-        assert as_user(user, f"test -w {new}/.cl9/local/backup.lock && test -w {new}/.cl9/local/backup.json && "
-                             f"test ! -e {new}/.cl9/backup").returncode == 0
+        assert as_user(user, f"test -w {new}/.cl9/local/snapshot.lock && test -w {new}/.cl9/local/snapshot.json && "
+                             f"test ! -e {new}/.cl9/snapshot").returncode == 0
 
         target = f"/home/{user}/restored"
-        r = sandbox.cl9("backup", "restore", "--to", target, cwd=new)
-        assert "cl9 secrets set OTHER" in r.stdout, r.stdout + r.stderr
-        there = as_user(user, f"stat -c '%U %a' {target} && cat {target}/.cl9/restored/notes/note.md {target}/.cl9/restored/secrets.txt")
-        assert there.stdout.split("\n")[:2] == [f"{user} 700", "noted"] and "SNAPSHOT_RESTIC_PASSWORD" in there.stdout, there.stdout + there.stderr
+        r = sandbox.cl9("snapshot", "restore", "--to", target, cwd=new)
+        assert "closed to you" in r.stdout, r.stdout + r.stderr
+        there = as_user(user, f"stat -c '%U %a' {target} && cat {target}/.cl9/restored/conversation/memory/note.md {target}/secrets/OTHER")
+        assert there.stdout.split("\n")[:2] == [f"{user} 700", "noted"] and "for-work" in there.stdout, there.stdout + there.stderr
 
         mine = shared / "mine"  # the operator's: the project's user may look, not write
         mine.mkdir()
         mine.chmod(0o755)
         for to, says in ((mine, f"is not writable for {user}"), (mine / "new", f"{user} may not write there")):
-            r = sandbox.cl9("backup", "restore", "--to", to, cwd=new, check=False)
+            r = sandbox.cl9("snapshot", "restore", "--to", to, cwd=new, check=False)
             assert r.returncode == 1 and says in r.stderr and "new or empty" not in r.stderr, r.stdout + r.stderr
     finally:
         sudo("rm", "-rf", repos, check=False)  # what the project's user made there

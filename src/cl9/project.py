@@ -16,11 +16,10 @@ import re
 import shutil
 from pathlib import Path
 
-from . import migrations, projects, section, textfile
+from . import migrations, projects, resticignore, section, textfile
 from .manifest import LOCAL_DIR, MANIFEST, STANDARD, Manifest, manifest_file
 from .parts import (
     Agent,
-    Backup,
     Credential,
     Difference,
     Environment,
@@ -30,6 +29,7 @@ from .parts import (
     Presentations,
     Screen,
     Secrets,
+    Snapshot,
     Storage,
     Tasks,
     Wiki,
@@ -46,10 +46,10 @@ from .providers.herdr import Herdr
 from .providers.linear import Linear
 from .providers.mise import Mise
 from .providers.none import (
-    NoBackup,
     NoIsolation,
     NoScreen,
     NoSecrets,
+    NoSnapshot,
     NoTasks,
     UnknownAgent,
     UnknownIsolation,
@@ -73,7 +73,7 @@ ISOLATION: dict[str, type[Isolation]] = {"none": NoIsolation, "nono": Nono, "uni
 STORAGE: dict[str, type[Storage]] = {"github": GitHub, "git": Git, "none": Fs}
 TASKS: dict[str, type[Tasks]] = {"github": GitHubIssues, "beads": Beads, "todoist": Todoist, "linear": Linear, "none": NoTasks}
 SECRETS: dict[str, type[Secrets]] = {"envdir": Envdir, "none": NoSecrets}
-BACKUP: dict[str, type[Backup]] = {"restic": Restic, "none": NoBackup}
+SNAPSHOTS: dict[str, type[Snapshot]] = {"restic": Restic, "none": NoSnapshot}
 SCREENS: dict[str, type[Screen]] = {"herdr": Herdr, "tmux": Tmux, "none": NoScreen}
 AGENTS: dict[str, type[Agent]] = {"claude": ClaudeCode, "opencode": OpenCode}
 IGNORED = (".cl9/", ".claude/settings.local.json")  # all cl9 state, and the machine-local hook registration
@@ -88,6 +88,10 @@ def nesting(path: Path, registry: bool = True, walk: bool = True) -> str:
     """Why this folder can be no project: one is around it, or in it. Empty when none is. `registry`: the index is ours to read.
     `walk`: also look down the tree, which may take long."""
     return projects.nested(path) or projects.inner(path, unlisted(path) if walk else (), registry, walk)
+
+
+def listed(names: list[str]) -> str:
+    return ", ".join(names[:8]) + (f" and {len(names) - 8} more" if len(names) > 8 else "")
 
 
 class Project:
@@ -106,11 +110,11 @@ class Project:
         self.tasks: Tasks = TASKS.get(str(spec.tasks_provider), NoTasks)(self)
         self.presentations: Presentations = SlidesFolder(self)
         self.screen: Screen = SCREENS.get(str(spec.screen_manager), NoScreen)(self)
-        self.backup: Backup = BACKUP.get(spec.snapshot, NoBackup)(self)
+        self.snapshot: Snapshot = SNAPSHOTS.get(spec.snapshot, NoSnapshot)(self)
         self.agent: Agent = AGENTS.get(spec.agent.provider, UnknownAgent)(self)
         # by name, in the order they are compared and fixed: nothing is written before the isolation agrees, the others need the repository, the agent its screen
         self.parts: dict[str, Part] = {"isolation": self.isolation, "storage": self.storage, "environment": self.environment, "secrets": self.secrets, "wiki": self.wiki, "tasks": self.tasks,
-                                       "presentations": self.presentations, "screen": self.screen, "agent": self.agent, "backup": self.backup}
+                                       "presentations": self.presentations, "screen": self.screen, "agent": self.agent, "snapshot": self.snapshot}
 
     @classmethod
     def load(cls, path: Path) -> Project:
@@ -118,7 +122,7 @@ class Project:
         return cls(path, Manifest.load(path))
 
     @classmethod
-    def of_backup(cls, folder: Path, location: str, uuid: str) -> Project:
+    def of_snapshot(cls, folder: Path, location: str, uuid: str) -> Project:
         """For `restore --from`: of the project there is only its repository. `folder`: an empty one, to run in."""
         project = cls(folder, Manifest(name=uuid, type="project", uuid=uuid, secrets="none", snapshot="restic", snapshot_location=location))
         project.secrets = project.parts["secrets"] = Given(project)
@@ -136,6 +140,15 @@ class Project:
         if mf and not (copy := folder / mf.relative_to(self.path)).exists():
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(mf, copy)
+
+    def caches(self) -> resticignore.Caches:
+        """The folders of what can be built again: those snapshots leave out, and those nobody has decided about."""
+        return resticignore.scan(self.path, self.spec.snapshot_exclude)
+
+    def exclude_caches(self) -> None:
+        if found := self.caches().unconsidered:
+            resticignore.exclude(self.path, found)
+            print(f"  add to {resticignore.FILE}, so that snapshots leave them out: {listed(found)}")
 
     def screen_at(self, terminal: str) -> tuple[Screen, str] | None:
         """The screen a running agent is on and the id it has there, from `tmux:<pane>` or `herdr:<id>`: not always the one
@@ -209,6 +222,9 @@ class Project:
             out.append(Difference("info", f"{LOCAL_DIR}/ missing"))
         if missing := self._not_ignored():
             out.append(Difference("warn", f"not in .gitignore: {', '.join(missing)}"))
+        if found := self.caches().unconsidered:
+            out.append(Difference("warn", f"cache folders that {resticignore.FILE} says nothing about: {listed(found)}: `cl9 doctor --fix` "
+                                          "excludes them; to keep one, name it in a comment there"))
         return out + section.diff(self)
 
     def _not_ignored(self) -> list[str]:
@@ -224,3 +240,4 @@ class Project:
         if missing := self._not_ignored():
             print(f"  add to .gitignore: {', '.join(missing)}")
             textfile.append(gi, "".join(f"{ln}\n" for ln in missing))
+        self.exclude_caches()

@@ -9,6 +9,7 @@ import re
 import shutil
 import time
 import uuid
+from collections.abc import Mapping
 from importlib import resources
 from pathlib import Path
 
@@ -33,6 +34,8 @@ MASTER_PID = Path(".cl9/master.pid")
 EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "Notification", "SessionEnd")
 YOLO, YOLO_KNOWN = "--dangerously-skip-permissions", "skipDangerousModePermissionPrompt"
 SKILL = ".agents/skills/cl9/SKILL.md"
+HARNESS = "harness.json"  # in a snapshot: the harness and its version
+SESSION = re.compile(r"[A-Za-z0-9_-]+")
 SUFFIX = '.cl9/hooks/status.sh"'  # recognises cl9's entries whatever root they point at
 
 
@@ -220,11 +223,44 @@ class ClaudeCode(Agent):
             return rec
         return None
 
-    def memory(self) -> Path | None:
+    def memory(self) -> Mapping[str, Path] | None:
         who = account.owner(self.project.path)
-        if who and who.pw_uid != os.geteuid():  # the project has a user of its own: the notes are in that home
-            return Path(who.pw_dir) / _memory(self.project.path)
-        return _own_memory(self.project.path)
+        if who and who.pw_uid != os.geteuid():  # the project has a user of its own: it is all in that home
+            home = Path(who.pw_dir) / ".claude"
+        else:
+            home = env.claude_home()
+        notes = home / _memory(self.project.path).removeprefix(".claude/")
+        files = {"memory": notes}
+        session = self.project.state.session
+        if SESSION.fullmatch(session):  # the file is the agent's to write: never a path
+            files |= {f"{session}.jsonl": notes.parent / f"{session}.jsonl", session: notes.parent / session,
+                      f"file-history/{session}": home / "file-history" / session}
+        return files
+
+    def export(self) -> dict[str, str]:
+        """Which harness, in which version, and whether its conversation is there to be taken."""
+        name, session, files, missing = self.project.spec.agent.provider, self.project.state.session, self.memory(), ""
+        if files is None:
+            missing = f"cl9 cannot take the conversation of {name}"
+        elif session:
+            transcript = files.get(f"{session}.jsonl")
+            # asked as the user the project runs as: the home may be closed to whoever runs cl9
+            if not transcript or capture(["test", "-f", str(transcript)], cwd=self.project.path).returncode:
+                missing = f"there is no file {transcript}" if transcript else "the recorded session is no name of a conversation"
+        said = {"name": name, "version": self._version(), "session": session, "missing": missing}
+        return {HARNESS: json.dumps(said) + "\n"}
+
+    def _version(self) -> str:
+        """As the harness says it in the project's environment; empty when it does not."""
+        e = self.project.environment
+        line = env.claude_cmd([self.project.spec.agent.provider, "--version"])
+        try:
+            r = capture(line if self.project.isolation.trusts_env() else e.argv(line), cwd=self.project.path, env=e.vars(),
+                        input="", timeout=30)
+        except (OSError, Timeout, PartError):
+            return ""
+        found = re.search(r"\d+(\.\d+)+\S*", r.stdout) if r.returncode == 0 else None
+        return found[0] if found else ""
 
     def command(self) -> list[str]:
         session = self.project.state.session

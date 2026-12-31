@@ -24,7 +24,7 @@ PARTS = {
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
     "Tasks": ({"list", "get", "comments", "create", "check_take", "take"}, {"GitHubIssues", "Beads", "Todoist", "Linear", "NoTasks"}),
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
-    "Backup": ({"create", "list", "restore", "check", "drop", "run"}, {"Restic", "NoBackup"}),
+    "Snapshot": ({"create", "list", "restore", "check", "drop", "run"}, {"Restic", "NoSnapshot"}),
     "Screen": ({"run", "send", "close", "terminals"}, {"Herdr", "Tmux", "NoScreen"}),
     "Agent": ({"status", "start", "stop", "outdated", "here", "memory", "command"}, {"ClaudeCode", "OpenCode", "UnknownAgent"}),
 }
@@ -32,7 +32,7 @@ COMMON = {"diff", "fix", "help"}  # every provider has these three
 OPTIONAL = {"needs", "tools", "home", "credentials", "export"}  # with a default in Part: most parts have nothing to say to them
 PROVIDERS = {p for _, ps in PARTS.values() for p in ps}
 PROVIDER_VALUES = {"beads", "todoist", "linear", "github", "git", "herdr", "tmux", "claude", "opencode", "unix-user", "nono", "direnv", "mise", "envdir", "restic"}  # as written in the spec
-PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "isolation", "environment", "secrets", "backup", "provider", "manager"}
+PROVIDER_FIELDS = {"tasks_provider", "storage", "screen_manager", "harness", "isolation", "environment", "secrets", "snapshot", "provider", "manager"}
 TOOLS = {"bd", "gh", "td", "linear", "hc", "launchctl", "ssh", "restic", "tmux_server", "tmux_conf", "claude_cmd", "nono", "mise"}  # cl9.env: how to call each tool
 
 

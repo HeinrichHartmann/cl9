@@ -101,7 +101,7 @@ def test_a_project_with_everything(sandbox):
 
     after = everything(p)
     sandbox.cl9("doctor", "--fix", cwd=p, check=False)
-    assert {k: v for k, v in everything(p).items() if k != ".cl9/local/backup.json"} == after
+    assert {k: v for k, v in everything(p).items() if k != ".cl9/local/snapshot.json"} == after
 
 
 def test_a_project_with_nothing_to_carry_and_the_commit(sandbox):
@@ -269,7 +269,7 @@ def test_a_cache_folder_is_not_walked_into(sandbox):
     sandbox.cl9("init", outer, "-t", "development", "--tasks", "none")
 
 
-def test_a_backup_is_not_restored_into_a_project(sandbox):
+def test_a_snapshot_is_not_restored_into_a_project(sandbox):
     p = sandbox.project("host")
-    r = sandbox.cl9("backup", "restore", "--to", p / "copy", cwd=p, check=False)
+    r = sandbox.cl9("snapshot", "restore", "--to", p / "copy", cwd=p, check=False)
     assert r.returncode == 1 and "nested cl9 projects are not supported" in r.stderr and not (p / "copy").exists()

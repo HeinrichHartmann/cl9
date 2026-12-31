@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from .claude import ClaudeCode
@@ -23,7 +24,7 @@ class OpenCode(ClaudeCode):
     def _came_up(self) -> None:
         """It has no hook, so there is nothing to wait for."""
 
-    def memory(self) -> Path | None:
+    def memory(self) -> Mapping[str, Path] | None:
         return None
 
     def here(self) -> str:

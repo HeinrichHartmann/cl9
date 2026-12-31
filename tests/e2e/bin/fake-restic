@@ -45,9 +45,10 @@ if command == "backup":
     ident = hashlib.sha256(str(len(list(repo.iterdir()))).encode()).hexdigest()
     shutil.copytree(".", repo / ident, symlinks=True)
     if (where / "vanish").exists():  # as a run that was left behind does when it ends
-        shutil.rmtree(".cl9/backup")
+        shutil.rmtree(".cl9/snapshot")
     snapshots.append({"id": ident, "time": f"2026-01-01T00:00:{len(snapshots):02d}.123456789+01:00", "summary": {"total_bytes_processed": 4321}})
-    print(json.dumps({"message_type": "summary", "snapshot_id": ident, "total_bytes_processed": 4321}))
+    print(json.dumps({"message_type": "summary", "snapshot_id": ident, "total_bytes_processed": 4321,
+                      "files_new": 3, "files_changed": 1, "data_added": 2048}))
     if (where / "incomplete").exists():
         index.write_text(json.dumps(snapshots))
         print("error: a file could not be read", file=sys.stderr)

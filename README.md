@@ -42,8 +42,8 @@ cl9 agent start|stop|restart|pin|reset                         # the project's a
 cl9 send [--force] "<text>"                                    # type text + a reply instruction into the master session (refused while it is working/blocked); prints the msg id
 cl9 msg ls|show <id> [--json]                                  # messages sent to this project and their replies; `msg reply <id> [-f FILE] [--status done|partial|declined]` writes one
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
-cl9 backup create | list | check                             # restic, with the password the owner gave; see Backup
-cl9 backup restore [ID] --to DIR [--from LOCATION/UUID] | drop SNAPSHOT-ID | restic ARGS...
+cl9 snapshot create | list | check                           # the whole project, with restic and the password the owner gave; see Snapshots
+cl9 snapshot restore [ID] --to DIR [--from LOCATION/UUID] | drop SNAPSHOT-ID | restic ARGS...
 cl9 broadcast [-p PROJECTS] [-l key=value]... [--local] [--yes] [--keep-going] [--json] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt), see "Broadcast"
 cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
@@ -189,16 +189,16 @@ The files are not encrypted: cl9 relies on the machine's disk for that. They bel
 (`cl9 doctor --fix` corrects it), and an agent can read all secrets of its project. Writing a file yourself is as good as `secrets set`.
 With `-p` the commands also work for a project on another machine, `set` and `list` under `cl9 broadcast` for several; the value goes there on stdin.
 
-### Backup
+### Snapshots
 
-A project backs itself up with [restic](https://restic.net) 0.17 or newer, if its manifest says where to
-([`docs/adr/0028-backup.md`](docs/adr/0028-backup.md)):
+A snapshot is a copy of the whole project, taken with [restic](https://restic.net) 0.17 or newer while it runs, if its manifest says where to
+([`docs/adr/0028-backup.md`](docs/adr/0028-backup.md), [`docs/adr/0031-node-and-project.md`](docs/adr/0031-node-and-project.md)):
 
 ```toml
 [snapshot]
 provider = "restic"                                   # none | restic (default none)
 location = "s3:https://s3.example.com/my-backups"     # full restic URL: s3:, rest:, sftp: or an absolute path
-exclude  = ["trash"]                                  # optional, restic patterns relative to the project's folder
+exclude  = ["trash"]                                  # optional, relative to the project's folder; see also .resticignore
 ```
 
 The password is **the owner's**: cl9 never makes one. It and the keys are [secrets](#secrets) of the project; `SNAPSHOT_X` reaches restic as `X`.
@@ -207,29 +207,39 @@ The password is **the owner's**: cl9 never makes one. It and the keys are [secre
 cl9 -p planets secrets set SNAPSHOT_RESTIC_PASSWORD         # from your password manager; without it nobody can restore
 cl9 -p planets secrets set SNAPSHOT_AWS_ACCESS_KEY_ID       # these two for s3:
 cl9 -p planets secrets set SNAPSHOT_AWS_SECRET_ACCESS_KEY
-cl9 -p planets backup create                              # the first time: shows the size and asks
+cl9 -p planets snapshot create                              # the first time: shows the size and asks
 ```
 
 | Command | Does |
 |---|---|
-| `cl9 backup create` | back up now, into `<location>/<uuid>`; the first run makes the repository, after a yes on a terminal |
-| `cl9 backup list` | the snapshots: ID, time, size |
-| `cl9 backup restore [ID] --to DIR` | unpack the latest, or ID, into a new or empty folder; registers nothing |
-| `cl9 backup restore [ID] --from LOCATION/UUID --to DIR` | the same without the project: asks for password and keys, or takes the `SNAPSHOT_…` variables |
-| `cl9 backup check` | is the repository intact, with 5% of the data read |
-| `cl9 backup drop SNAPSHOT-ID` | delete one snapshot and what only it needed; asks on a terminal |
-| `cl9 backup restic ARGS…` | restic with location and secrets set, e.g. `forget --keep-monthly 24 --prune` |
+| `cl9 snapshot create [--fix] [--force]` | take one now, into `<location>/<uuid>`; the first run makes the repository, after a yes on a terminal |
+| `cl9 snapshot list` | the snapshots: ID, time, size |
+| `cl9 snapshot restore [ID] --to DIR` | unpack the latest, or ID, into a new or empty folder; registers nothing |
+| `cl9 snapshot restore [ID] --from LOCATION/UUID --to DIR` | the same without the project: asks for password and keys, or takes the `SNAPSHOT_…` variables |
+| `cl9 snapshot check` | is the repository intact, with 5% of the data read |
+| `cl9 snapshot drop SNAPSHOT-ID` | delete one snapshot and what only it needed; asks on a terminal |
+| `cl9 snapshot restic ARGS…` | restic with location and secrets set, e.g. `forget --keep-monthly 24 --prune` |
 
-- **In it**: the folder with uncommitted work, `.git`, `.cl9` with local tickets, what the agent noted for itself, the names of the secrets.
-  **Not in it**: `secrets/`, `exclude`, `.cl9/local`, `node_modules`, `.venv`, `__pycache__`, folders marked as caches (`CACHEDIR.TAG`).
+- **In it**: the folder with uncommitted work, `.git`, `.cl9` with local tickets, the secrets (encrypted by restic, like all of it), the agent's
+  conversation and notes, and the harness's name and version. Claude Code: the recorded conversation, `memory/` and the file checkpoints.
+  OpenCode's conversation cannot be taken; `create` says so.
+- **Left out**: `.cl9/local`, what [`.resticignore`](https://restic.readthedocs.io/en/stable/040_backup.html#excluding-files) at the root
+  excludes (commit it; restic's exclude-file syntax), `exclude`, and folders that a tool has marked with a `CACHEDIR.TAG`.
+- **Cache folders** (`.venv`, `node_modules`, `__pycache__`, `.terraform`, `.cache`, `build`, `dist`) each have to be decided about: excluded
+  in `.resticignore`, or named in a comment there to keep them (`# dist: release builds, kept on purpose`). `cl9 doctor` names the others and
+  `--fix` excludes them; `create` stops on them (`--fix` excludes them and goes on, `--force` takes them along). A line such as `dist` excludes
+  folders of that name anywhere. git's own folder stays whole.
+- `create` ends with the files that were new or changed, the bytes added, the total size and the cache folders left out.
 - When some files could not be read, the run fails and its snapshot is marked `incomplete`; `list` shows that and `restore` says it.
 - restic runs as the user the project runs as; for a project with a user of its own, DIR has to be writable by that user. A new DIR is for that
   user only (0700).
-- After a restore, `.cl9/restored/` in DIR has the agent's notes (`notes/`), the names of the secrets (`secrets.txt`) and, with beads, an export
-  of the tickets (`tickets.jsonl`). A copy of beads' database made while it was written may not open; then, in DIR:
+- After a restore, the secrets are in `secrets/` again, for their owner only. `.cl9/restored/` in DIR has the conversation and notes
+  (`conversation/`), the harness and its version (`harness.json`) and, with beads, an export of the tickets (`tickets.jsonl`). A copy of beads'
+  database made while it was written may not open; then, in DIR:
   `mv .beads/embeddeddolt .beads/damaged && bd bootstrap --yes && bd import .cl9/restored/tickets.jsonl`.
 - `cl9 doctor` says what is missing and how the last run went; it never contacts the repository. Nothing is scheduled or expired by itself.
-- If the password is lost, the backup is lost. Projects with the same password and a key that reaches both can read each other's backups.
+- If the password is lost, the snapshots are lost. Projects with the same password and a key that reaches both can read each other's snapshots,
+  secrets included.
 
 ### Scheduled prompts
 
@@ -296,7 +306,7 @@ cl9 broadcast -p math,penny secrets set API_KEY             # asks once, or read
 - A reading command goes on without them and says so. In both cases the exit code is then 1.
 - On another machine the command runs as with `cl9 -p`, without a terminal: what needs a person there does not run. `-f FILE` names a file here, so it goes with local projects only.
 - `secrets set` and `secrets list` work under broadcast, `secrets get` does not. The value goes to other machines by stdin only.
-- Of `backup`, `create`, `list` and `check` work under broadcast, `restore`, `drop` and `restic` do not.
+- Of `snapshot`, `create`, `list` and `check` work under broadcast, `restore`, `drop` and `restic` do not.
 
 ## Moving a project
 
@@ -356,7 +366,7 @@ make e2e-real  # the tests against the real bd (marked real_bd; not in make test
 make smoke     # all tests against the real tools: bd, restic, nono (real_*); before a release, never on CI
 ```
 
-A file of tests that take long is marked `pytestmark = pytest.mark.slow`. Run the one you work on by its name: `uv run pytest tests/e2e/test_backup.py`.
+A file of tests that take long is marked `pytestmark = pytest.mark.slow`. Run the one you work on by its name: `uv run pytest tests/e2e/test_snapshot.py`.
 
 End-to-end tests run the working tree's `cl9` as a subprocess against throw-away projects, with real
 git, a fake Claude (`tests/e2e/bin/fake-claude`), a fake bd (`tests/e2e/bin/fake-bd`) and a private

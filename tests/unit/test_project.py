@@ -33,7 +33,7 @@ def test_fix_goes_through_the_parts_and_asks_the_storage_again(plain, monkeypatc
     for name, part in plain.parts.items():
         monkeypatch.setattr(part, "fix", lambda name=name: seen.append(name))
     plain.fix()
-    assert seen == ["isolation", "storage", "environment", "secrets", "wiki", "tasks", "presentations", "screen", "agent", "backup", "storage"]
+    assert seen == ["isolation", "storage", "environment", "secrets", "wiki", "tasks", "presentations", "screen", "agent", "snapshot", "storage"]
 
 
 def test_fix_stops_at_the_first_failure(plain, monkeypatch):

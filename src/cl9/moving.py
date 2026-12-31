@@ -34,6 +34,11 @@ NOTES_CHECKED = 400  # notes compared before the copy; all are compared after it
 MARK = "mark.json"  # in the unfinished copy, beside tree/ and notes/: written first and removed last
 
 
+def _memory_of(project: Project) -> Path | None:
+    """The folder of the agent's notes: a move takes those, not the conversation."""
+    return (project.agent.memory() or {}).get("memory")
+
+
 # ---- the source ---------------------------------------------------------------------------------
 
 def facts(path: str, uuid: str, target: str, move: str) -> dict:
@@ -50,7 +55,7 @@ def facts(path: str, uuid: str, target: str, move: str) -> dict:
         tasks = _count(project)
     except PartError as e:
         tasks, _ = -1, problems.append(f"the tickets cannot be counted: {e}")
-    found, notes = tree.walk(root), tree.notes(project.agent.memory())
+    found, notes = tree.walk(root), tree.notes(_memory_of(project))
     if unreadable := [name.partition("/")[2] for name, kind, f in [*found.items, *notes.items] if kind == "f" and not os.access(f, os.R_OK) and os.path.lexists(f)]:
         problems.append(f"files that cannot be read: {', '.join(_some(unreadable))}")
     borrowed = root / ".git/objects/info/alternates"
@@ -197,7 +202,7 @@ def _still(root: Path, target: str, move: str, mine: str) -> Record:
 
 
 def _items(project: Project) -> list[tree.Item]:
-    return [*tree.walk(project.path).items, *tree.notes(project.agent.memory()).items]
+    return [*tree.walk(project.path).items, *tree.notes(_memory_of(project)).items]
 
 
 def listing(path: str, target: str, move: str) -> dict:
@@ -296,7 +301,7 @@ def look(path: str, uuid: str, move: str, spec: str, needs: list[str], tools: di
     if state in ("free", "copying"):
         if shutil.disk_usage(near).free < size:
             problems.append(f"not enough room in {near}")
-        problems += _conflicts(Project(final, there.spec).agent.memory(), notes)
+        problems += _conflicts(_memory_of(Project(final, there.spec)), notes)
     return {"path": str(final), "state": state, "problems": problems, "same_disk": bool(leaving) and _same_disk(Path(leaving), near)}
 
 
@@ -452,7 +457,7 @@ def check(path: str, uuid: str, move: str, copy: str) -> dict:
         tasks = -1
         problems.append(f"the tickets cannot be read: {e}")
     notes = [[name, tree.digest(f)] for name, _, f in tree.notes(wrapper / tree.NOTES).items]
-    return {"tasks": tasks, "spec": spec, "problems": problems + _conflicts(Project(final, project.spec).agent.memory(), notes)}
+    return {"tasks": tasks, "spec": spec, "problems": problems + _conflicts(_memory_of(Project(final, project.spec)), notes)}
 
 
 def _take_notes(folder: Path, memory: Path | None) -> None:
@@ -475,7 +480,7 @@ def _take_notes(folder: Path, memory: Path | None) -> None:
 def rename(path: str, target: str, move: str) -> None:
     """On the same disk nothing is copied; the record goes along."""
     project = Project.load(Path(path).resolve())
-    memory, new = project.agent.memory(), Project(Path(target), project.spec).agent.memory()
+    memory, new = _memory_of(project), _memory_of(Project(Path(target), project.spec))
     _held(project.path, target, move)
     if os.path.lexists(target):
         raise PartError(f"{target} is there already")
@@ -500,7 +505,7 @@ def register(path: str, uuid: str, target: str, move: str, copy: str) -> dict:
         raise PartError(record.text())
     project = Project.load(final)
     if wrapper.is_dir() and _ours(wrapper, uuid, move):
-        _take_notes(wrapper / tree.NOTES, project.agent.memory())
+        _take_notes(wrapper / tree.NOTES, _memory_of(project))
         _discard(wrapper)
     project.state.session = ""  # the conversation stayed where it was
     project.state.save(final)

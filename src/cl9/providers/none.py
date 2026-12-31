@@ -9,7 +9,6 @@ from ..parts import (
     AGREED,
     NO_SECRETS,
     Agent,
-    Backup,
     Comment,
     Difference,
     Isolation,
@@ -19,6 +18,7 @@ from ..parts import (
     ScreenError,
     Secrets,
     Snapshot,
+    SnapshotRow,
     Takeover,
     Task,
     TaskRow,
@@ -26,10 +26,10 @@ from ..parts import (
 )
 from . import account
 
-NO_BACKUP = ('this project is not backed up: add [snapshot] with provider = "restic" and location = "..." to cl9.toml')
+NO_SNAPSHOT = ('this project has no snapshots: add [snapshot] with provider = "restic" and location = "..." to cl9.toml')
 
 
-class NoBackup(Backup):
+class NoSnapshot(Snapshot):
     def diff(self) -> list[Difference]:
         return []
 
@@ -38,23 +38,23 @@ class NoBackup(Backup):
     def help(self) -> str:
         return ""
 
-    def create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> Snapshot:
-        raise PartError(NO_BACKUP)
+    def create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> SnapshotRow:
+        raise PartError(NO_SNAPSHOT)
 
-    def list(self) -> Sequence[Snapshot]:
-        raise PartError(NO_BACKUP)
+    def list(self) -> Sequence[SnapshotRow]:
+        raise PartError(NO_SNAPSHOT)
 
     def restore(self, id: str, target: Path) -> None:
-        raise PartError(NO_BACKUP)
+        raise PartError(NO_SNAPSHOT)
 
     def check(self) -> None:
-        raise PartError(NO_BACKUP)
+        raise PartError(NO_SNAPSHOT)
 
     def drop(self, id: str) -> None:
-        raise PartError(NO_BACKUP)
+        raise PartError(NO_SNAPSHOT)
 
     def run(self, args: Sequence[str]) -> int:
-        raise PartError(NO_BACKUP)
+        raise PartError(NO_SNAPSHOT)
 
 
 class NoTasks(Tasks):
@@ -216,7 +216,7 @@ class UnknownAgent(Agent):
     def outdated(self) -> bool:
         return False
 
-    def memory(self) -> Path | None:
+    def memory(self) -> Mapping[str, Path] | None:
         return None
 
     def here(self) -> str:

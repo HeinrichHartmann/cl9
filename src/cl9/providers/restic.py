@@ -1,11 +1,11 @@
-"""Backups with restic (ADR 0028): one repository for each project, `<location>/<uuid>`.
+"""Snapshots with restic (ADR 0028, 0031): one repository for each project, `<location>/<uuid>`.
 
 restic runs as the user the project runs as, so it reads all of the project and needs no new rights. It gets everything secret by
 its environment: the secret `SNAPSHOT_X` becomes `X`, the other secrets are taken away, and so is what the environment would say
 about restic's repository, its password or a key. Nothing secret is on a command line or in what cl9 writes.
 
-The paths in a snapshot are relative to the project's folder, because restic runs in it and backs up `.`: a restore puts the files
-right into the target. What is outside of the folder comes along in `.cl9/backup/`, which is there for the run only."""
+The paths in a snapshot are relative to the project's folder, because restic runs in it and stores `.`: a restore puts the files
+right into the target. What is outside of the folder comes along in `.cl9/snapshot/`, which is there for the run only."""
 
 from __future__ import annotations
 
@@ -17,13 +17,13 @@ import shlex
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from .. import env, migration
+from .. import env, migration, resticignore
 from ..manifest import LOCAL_DIR, MANIFEST, location_problem, snapshot_secrets
-from ..parts import NO_SECRETS, Backup, Difference, PartError, Snapshot
+from ..parts import NO_SECRETS, Difference, PartError, Snapshot, SnapshotRow
 from . import account
 from .process import CompletedProcess, attach, capture
 
-RECORD = LOCAL_DIR / "backup.json"  # the last run, for `diff`: {time, error, done: time of the last that worked}
+RECORD = LOCAL_DIR / "snapshot.json"  # the last run, for `diff`: {time, error, done: time of the last that worked}
 OLD = 8  # days
 NO_REPOSITORY, WRONG_PASSWORD, INCOMPLETE = 10, 12, 3  # exit codes of restic, the first two since 0.17
 PARTIAL = "incomplete"  # the tag of a snapshot that lacks files
@@ -38,24 +38,25 @@ export RESTIC_REPOSITORY="$r"
 exec "$@"'''
 # cl9 writes below these with the rights of whoever runs it, and the agent can put links there
 OWN = (".cl9", str(LOCAL_DIR))
-# in the project's folder: nothing of the backup's goes through a link
+# in the project's folder: nothing of the snapshot's goes through a link
 NO_LINKS = "".join(f'[ ! -L {p} ] || {{ echo "cl9: {p} is a link: nothing is written" >&2; exit 1; }}\n' for p in OWN)
 # texts that come along, such as an export of the tickets, are written here first: they are too large for a command line
 ALONG = f"{LOCAL_DIR}/along"
+GIT_WHOLE = "git-whole"
 CLEAR = f'cd -P "$1" || exit 1\n{NO_LINKS}rm -rf {ALONG} && mkdir -p {ALONG}'
 PUT = f'cd -P "$1" || exit 1\n{NO_LINKS}[ ! -L {ALONG} ] && cat > {ALONG}/"$2"'
 # $1 the project's folder; then `NAME PATH` for what comes along, `--` and the command
 # A folder that is copied read-only, as it is in the notes, could not be removed
 STAGE = f'''cd -P "$1" || exit 1
 shift
-{NO_LINKS}s=.cl9/backup
+{NO_LINKS}s=.cl9/snapshot
 clear() {{ [ -L "$s" ] || [ ! -d "$s" ] || chmod -R u+w "$s"; rm -rf "$s"; }}
 clear && mkdir -p "$s" || exit 1
 trap clear EXIT
 trap 'exit 130' HUP INT TERM
 while [ "$1" != -- ]; do
-  if [ -d "$2" ]; then mkdir "$s/$1" && cp -Rp "$2/." "$s/$1/" || exit 1
-  elif [ -e "$2" ]; then cp "$2" "$s/$1" || exit 1
+  if [ -d "$2" ]; then mkdir -p "$s/$1" && cp -Rp "$2/." "$s/$1/" || exit 1
+  elif [ -e "$2" ]; then mkdir -p "$(dirname "$s/$1")" && cp -p "$2" "$s/$1" || exit 1
   fi
   shift 2
 done
@@ -63,16 +64,16 @@ shift
 "$@"
 code=$?
 # cl9 may have been killed while its shell went on, and that one removes the folder when it is done: then this run lacks it
-[ -d "$s" ] || [ "$code" != 0 ] || {{ echo "cl9: $s was removed during the run, by another backup of this project" >&2; code={INCOMPLETE}; }}
+[ -d "$s" ] || [ "$code" != 0 ] || {{ echo "cl9: $s was removed during the run, by another snapshot of this project" >&2; code={INCOMPLETE}; }}
 exit "$code"'''
-# how much the first backup would take: the same run, without writing, into a repository that is thrown away
+# how much the first snapshot would take: the same run, without writing, into a repository that is thrown away
 SIZE = '''t=$(mktemp -d) || exit 1
 trap 'rm -rf "$t"' EXIT
 export RESTIC_REPOSITORY="$t"
 "$1" --no-cache init >/dev/null && "$@" --no-cache --dry-run'''
 # $1 the target, then the command. The snapshot may hold links where folders are expected, which the agent can make: after
-# restic nothing goes through one. `.cl9/backup` becomes `.cl9/restored`, because the next backup makes the former anew. The
-# names of the secrets are printed here, by the user who can read the target
+# restic nothing goes through one. The secrets, if the folder is cl9's (ADR 0029), are for their owner only again.
+# `.cl9/snapshot` becomes `.cl9/restored`, because the next snapshot makes the former anew
 RESTORE = '''t=$1; shift
 refuse() { echo "cl9: $*" >&2; exit 1; }
 if [ ! -e "$t" ]; then mkdir -p -m 700 "$t" || refuse "$t cannot be made: $(id -un) may not write there"; fi
@@ -80,56 +81,55 @@ if [ ! -e "$t" ]; then mkdir -p -m 700 "$t" || refuse "$t cannot be made: $(id -
 [ -r "$t" ] && [ -w "$t" ] && [ -x "$t" ] || refuse "$t is not writable for $(id -un)"
 there=$(ls -A "$t") && [ -z "$there" ] || refuse "$t is not a new or empty folder"
 "$@" --target "$t" || exit
+s=$t/secrets
+if [ ! -L "$s" ] && [ -d "$s" ] && [ ! -L "$s/.gitignore" ] && [ -f "$s/.gitignore" ] && [ "$(cat "$s/.gitignore")" = "*" ]; then
+  find "$s" -type d -exec chmod 700 {} + && find "$s" -type f -exec chmod 600 {} + || exit 1
+fi
 c=$t/.cl9
 [ -e "$c" ] || [ -L "$c" ] || exit 0
 [ ! -L "$c" ] && [ -d "$c" ] || refuse "the files are restored, but $c is a link or no folder: nothing in it is moved"
-b=$c/backup r=$c/restored
+b=$c/snapshot r=$c/restored
 [ -e "$b" ] || [ -L "$b" ] || exit 0
 [ ! -L "$b" ] && [ -d "$b" ] || refuse "the files are restored, but $b is a link or no folder: it stays as it is"
 [ -L "$r" ] || [ ! -d "$r" ] || chmod -R u+w "$r"
-rm -rf "$r" && mv "$b" "$r" || exit 1
-f=$r/secrets.txt
-[ ! -L "$f" ] && [ -f "$f" ] && [ -s "$f" ] || exit 0
-echo "secrets are not in a backup; give these again, in the restored project:"
-LC_ALL=C grep -x "[A-Za-z0-9._-]*" "$f" | sed "s/^/  cl9 secrets set /"
-exit 0'''
+rm -rf "$r" && mv "$b" "$r" && chmod 700 "$r"'''
 
 OLDEST = (0, 17)  # the first restic with the exit codes above
 
 
-class Restic(Backup):
+class Restic(Snapshot):
     def diff(self) -> list[Difference]:
-        out = [Difference("error", f"cannot back up: {text}") for text in self._missing()]
+        out = [Difference("error", f"cannot take a snapshot: {text}") for text in self._missing()]
         last = self._last()
         if last.get("error"):
-            out.append(Difference("warn", f"the last backup failed ({last.get('time', '')[:16]}): {last['error']}"))
+            out.append(Difference("warn", f"the last snapshot failed ({last.get('time', '')[:16]}): {last['error']}"))
         if not last.get("done"):
-            out.append(Difference("warn", "no backup yet: `cl9 backup create`"))
+            out.append(Difference("warn", "no snapshot yet: `cl9 snapshot create`"))
         elif not last.get("error") and _age(last["done"]) > dt.timedelta(days=OLD):
-            out.append(Difference("warn", f"the last backup is older than {OLD} days ({last['done'][:10]}): `cl9 backup create`"))
+            out.append(Difference("warn", f"the last snapshot is older than {OLD} days ({last['done'][:10]}): `cl9 snapshot create`"))
         return out
 
     def fix(self) -> None:
-        """Nothing: the secrets are the owner's to give, and a backup is made when somebody asks for it."""
+        """Nothing: the secrets are the owner's to give, and a snapshot is taken when somebody asks for it."""
 
     def help(self) -> str:
-        return ("- Backup: `cl9 backup create | list | check` (restic). Its password and keys are the owner's (`SNAPSHOT_…` secrets): "
-                "when one is missing, ask. Deleting backups is the owner's.")
+        return ("- Snapshots: `cl9 snapshot create | list | check` (restic): the whole project, with its secrets and conversation. Its password and keys are the owner's (`SNAPSHOT_…` secrets): "
+                "when one is missing, ask. Deleting snapshots is the owner's.")
 
     def needs(self) -> list[str]:
         return [env.restic()]
 
-    def create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> Snapshot:
+    def create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> SnapshotRow:
         self._ready()
         if linked := self._linked():
-            raise PartError(f"{linked} is a link: nothing is written, nothing backed up")
+            raise PartError(f"{linked} is a link: nothing is written, no snapshot taken")
         (self.project.path / LOCAL_DIR).mkdir(parents=True, exist_ok=True)
-        lock = self.project.path / LOCAL_DIR / "backup.lock"
+        lock = self.project.path / LOCAL_DIR / "snapshot.lock"
         if lock.is_symlink():
             raise PartError(f"{lock} is a link: remove it")
         with migration.locked(lock, wait=False, follow=False) as mine:
             if not mine:
-                raise PartError("a backup of this project is running")
+                raise PartError("a snapshot of this project is being taken")
             try:
                 snapshot = self._create(paths, exclude, agree)
             except PartError as e:
@@ -138,14 +138,14 @@ class Restic(Backup):
             self._note("")
         return snapshot
 
-    def list(self) -> Sequence[Snapshot]:
+    def list(self) -> Sequence[SnapshotRow]:
         self._ready()
         r = self._capture([env.restic(), "snapshots", "--json"])
         if r.returncode == NO_REPOSITORY:
             return []
         self._ok(r)
         try:
-            found = [Snapshot(s["id"], s["time"], s.get("summary", {}).get("total_bytes_processed", 0), PARTIAL not in (s.get("tags") or []))
+            found = [SnapshotRow(s["id"], s["time"], s.get("summary", {}).get("total_bytes_processed", 0), PARTIAL not in (s.get("tags") or []))
                      for s in json.loads(r.stdout) or []]
         except (ValueError, KeyError, TypeError, AttributeError):
             raise PartError("restic did not list the snapshots as expected") from None
@@ -170,7 +170,7 @@ class Restic(Backup):
     # ---- what it needs ----------------------------------------------------------------------------
 
     def _missing(self) -> list[str]:
-        """All that stands between this project and a backup, each with what to do. A location that is there and wrong is the
+        """All that stands between this project and a snapshot, each with what to do. A location that is there and wrong is the
         manifest's own check."""
         out = [] if self.project.spec.snapshot_location else [f'there is no location: set `snapshot.location` in {MANIFEST}']
         if not self.project.environment.has(env.restic()):
@@ -210,7 +210,7 @@ class Restic(Backup):
         location = self.project.spec.snapshot_location
         problem = location_problem(location) if location else ""
         if missing := ([f"{problem}: set it in {MANIFEST}"] if problem else []) + self._missing():
-            raise PartError("cannot back up yet:\n" + "\n".join(f"  {m}" for m in missing))
+            raise PartError("cannot take a snapshot yet:\n" + "\n".join(f"  {m}" for m in missing))
         if not re.fullmatch(r"[0-9a-fA-F-]{36}", self.project.spec.uuid):
             raise PartError("the project has no uuid: `cl9 doctor --fix`")
 
@@ -243,7 +243,7 @@ class Restic(Backup):
     def _shown(self, command: Sequence[str], what: str) -> None:
         """In the user's terminal, where restic says itself what is wrong."""
         if code := self._attach(command):
-            why = {NO_REPOSITORY: ": no backup yet", WRONG_PASSWORD: ": wrong password"}.get(code, "")
+            why = {NO_REPOSITORY: ": no snapshot yet", WRONG_PASSWORD: ": wrong password"}.get(code, "")
             raise PartError(f"{what} failed (exit {code}){why}")
 
     def _ok(self, r: CompletedProcess[str]) -> None:
@@ -252,7 +252,7 @@ class Restic(Backup):
         if r.returncode != 0:
             raise PartError(f"restic failed (exit {r.returncode}): {_said(r.stderr)}")
 
-    def _create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> Snapshot:
+    def _create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> SnapshotRow:
         r = self._capture([env.restic(), "cat", "config", "--no-lock"])
         new = r.returncode == NO_REPOSITORY  # and only then: not when it was not reached, or the password is wrong
         if not new:
@@ -264,9 +264,15 @@ class Restic(Backup):
                 self._script(PUT, name, input=what)
                 what = Path(ALONG) / name
             along += [name, str(what)]
+        files: list[str] = []
+        if (self.project.path / resticignore.FILE).is_file():
+            # after it, what it must not take: a branch in git's folder may be called like a cache
+            self._script(PUT, GIT_WHOLE, input="!.git/**\n")
+            files = [resticignore.FILE, f"{ALONG}/{GIT_WHOLE}"]
         stage = ["sh", "-c", STAGE, "sh", str(self.project.path), *along, "--"]
         root = re.sub(r"([*?\[\\])", r"\\\1", os.path.realpath(self.project.path))  # the folder's name is no pattern
-        backup = [env.restic(), "backup", "--json", "--exclude-caches", *(a for x in exclude for a in ("--exclude", f"{root}/{x.strip('/')}")), "."]
+        backup = [env.restic(), "backup", "--json", "--exclude-caches", *(a for f in files for a in ("--exclude-file", f)),
+                  *(a for x in exclude for a in ("--exclude", f"{root}/{x.strip('/')}")), "."]
         if new:
             r = self._capture([*stage, "sh", "-c", SIZE, "sh", *backup])
             if r.returncode != INCOMPLETE:  # the size will do; the backup says what could not be read
@@ -278,25 +284,26 @@ class Restic(Backup):
             raise PartError(self._partial(r))
         self._ok(r)
         said = self._summary(r)
-        return Snapshot(said.get("snapshot_id", ""), _now(), said["total_bytes_processed"])
+        return SnapshotRow(said.get("snapshot_id", ""), _now(), said["total_bytes_processed"], new=said.get("files_new", 0),
+                           changed=said.get("files_changed", 0), added=said.get("data_added", 0))
 
     def _partial(self, r: CompletedProcess[str]) -> str:
         """restic has kept a snapshot that lacks files: mark it, so that nobody takes it for a whole one."""
         unread = " ".join([ln for ln in r.stderr.splitlines() if ln.strip()][:3])
-        why = f"the backup is not whole, not all of it could be read: {unread}"
+        why = f"the snapshot is not whole, not all of it could be read: {unread}"
         try:
             ident = self._summary(r)["snapshot_id"]
         except (PartError, KeyError):
             return why
         if self._capture([env.restic(), "tag", "--add", PARTIAL, ident]).returncode != 0:
-            return f"{why}. Its snapshot {ident[:8]} could not be marked as incomplete: `cl9 backup drop {ident[:8]}`"
+            return f"{why}. Its snapshot {ident[:8]} could not be marked as incomplete: `cl9 snapshot drop {ident[:8]}`"
         return f"{why}. Its snapshot is kept, marked as incomplete"
 
     def _script(self, script: str, *args: str, input: str = "") -> None:
         """A shell script about the project's files, as the user they belong to."""
         r = capture(["sh", "-c", script, "sh", str(self.project.path), *args], cwd=self.project.path, input=input)
         if r.returncode != 0:
-            raise PartError(f"cannot prepare the backup: {r.stderr.strip()[-300:]}")
+            raise PartError(f"cannot prepare the snapshot: {r.stderr.strip()[-300:]}")
 
     def _summary(self, r: CompletedProcess[str]) -> dict:
         for line in reversed(r.stdout.splitlines()):
@@ -306,7 +313,7 @@ class Restic(Backup):
                     return said
             except (ValueError, KeyError, TypeError):
                 continue
-        raise PartError("restic did not say what it backed up")
+        raise PartError("restic did not say what it stored")
 
     # ---- the last run -----------------------------------------------------------------------------
 

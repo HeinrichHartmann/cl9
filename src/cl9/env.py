@@ -75,7 +75,7 @@ def tmux_conf() -> str:
 
 
 def restic() -> str:
-    """The backup program (CL9_RESTIC, default restic)."""
+    """The snapshot program (CL9_RESTIC, default restic)."""
     return os.environ.get("CL9_RESTIC") or "restic"
 
 

@@ -19,7 +19,6 @@ import click
 
 from . import (
     __version__,
-    backup,
     daemon,
     doctor,
     global_doctor,
@@ -37,6 +36,7 @@ from . import (
     schedule,
     sending,
     skills,
+    snapshot,
 )
 from .broadcast import (
     CHOSEN,
@@ -502,41 +502,50 @@ def secrets_list(project: Project) -> None:
         click.echo(name)
 
 
-BACKUP = group(BOTH, "backup", "Back up this project with restic, with the password the owner has given as a secret.")
-command(BACKUP, "create", changes=True)(backup.create)
-command(BACKUP, "list", changes=False)(backup.snapshots)
-command(BACKUP, "check", changes=False)(backup.check)
+SNAPSHOT = group(BOTH, "snapshot", "Snapshots of the whole project with restic, with the password the owner has given as a secret.")
 
 
-@BACKUP[0].command("restore", cls=OneProject)
+@command(SNAPSHOT, "create", changes=True)
+@click.option("--fix", is_flag=True, help="First exclude in .resticignore the cache folders it says nothing about")
+@click.option("--force", is_flag=True, help="Take the snapshot although there are such folders")
+def snapshot_create(project: Project, fix: bool, force: bool) -> None:
+    """Take a snapshot of the whole project now. The first one shows the size and asks."""
+    snapshot.create(project, fix, force)
+
+
+command(SNAPSHOT, "list", changes=False)(snapshot.snapshots)
+command(SNAPSHOT, "check", changes=False)(snapshot.check)
+
+
+@SNAPSHOT[0].command("restore", cls=OneProject)
 @click.argument("id", default="latest")
 @click.option("--to", required=True, metavar="DIR", help="A new or empty folder")
 @click.option("--from", "source", metavar="LOCATION/UUID", help="Without the project: its repository. Asks for the password and keys, "
               "or takes them from SNAPSHOT_… variables")
-def backup_restore(id: str, to: str, source: str | None) -> None:
+def snapshot_restore(id: str, to: str, source: str | None) -> None:
     """Unpack the latest snapshot, or ID, into a folder. Never over anything; registers nothing."""
     if source is None:
-        backup.restore(here(), id, to)
+        snapshot.restore(here(), id, to)
     elif CHOSEN in click.get_current_context().meta:
         raise click.UsageError("--from is for a restore without the project: no -p with it")
     else:
-        backup.restore_from(source, id, to, _typed)
+        snapshot.restore_from(source, id, to, _typed)
 
 
-@BACKUP[0].command("drop", cls=OneProject)
-@click.argument("snapshot", metavar="SNAPSHOT-ID")
-def backup_drop(snapshot: str) -> None:
+@SNAPSHOT[0].command("drop", cls=OneProject)
+@click.argument("wanted", metavar="SNAPSHOT-ID")
+def snapshot_drop(wanted: str) -> None:
     """Delete one snapshot, and what only it needed; asks on the terminal. It cannot be undone."""
-    backup.drop(here(), snapshot)
+    snapshot.drop(here(), wanted)
 
 
-@BACKUP[0].command("restic", cls=OneProject, context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False,
+@SNAPSHOT[0].command("restic", cls=OneProject, context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False,
                                                               "help_option_names": []})
 @click.argument("args", nargs=-1, type=click.UNPROCESSED)
-def backup_restic(args: tuple[str, ...]) -> None:
+def snapshot_restic(args: tuple[str, ...]) -> None:
     """Run restic ARGS with this project's repository and secrets set, such as `forget --keep-monthly 24 --prune`."""
     try:
-        code = here().backup.run(args)
+        code = here().snapshot.run(args)
     except (OSError, PartError) as e:
         raise click.ClickException(str(e)) from None
     sys.exit(code)

@@ -97,7 +97,7 @@ class Part(ABC):
         return []
 
     def export(self) -> dict[str, str]:
-        """For a backup: what this part keeps in a form that a copy of its files, taken while they are written, may damage, written
+        """For a snapshot: what this part keeps in a form that a copy of its files, taken while they are written, may damage, written
         out whole: file name -> text. PartError when it cannot."""
         return {}
 
@@ -215,30 +215,36 @@ class Secrets(Part):
 
 
 @dataclass(frozen=True)
-class Snapshot:
-    """One backup."""
+class SnapshotRow:
+    """One snapshot."""
     id: str
     time: str
     size: int  # bytes of what it holds
     whole: bool = True  # False: not all could be read when it was made
+    # what taking it did, known only right then: files that were new or changed, and bytes that had to be stored
+    new: int = 0
+    changed: int = 0
+    added: int = 0
 
 
-class Backup(Part):
-    """Keeps copies of the project elsewhere (ADR 0028). cl9 decides what goes in, the provider how it is stored."""
-
-    @abstractmethod
-    def create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> Snapshot:
-        """Back up the project's folder now, without what matches `exclude` (patterns relative to the folder). `paths`: what comes
-        along in `.cl9/backup/`, by its name there: a folder outside of the project's, or the text of a file. Before the first backup
-        `agree(size)` is called, which raises unless the owner wants it. PartError when it cannot, and names all that is missing."""
+class Snapshot(Part):
+    """Keeps copies of the whole project elsewhere (ADR 0028, 0031). cl9 decides what goes in, the provider how it is stored."""
 
     @abstractmethod
-    def list(self) -> Sequence[Snapshot]:
-        """The oldest first; empty before the first backup."""
+    def create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> SnapshotRow:
+        """Take a snapshot of the project's folder now, without what matches `exclude` (patterns relative to the folder).
+        `paths`: what comes along in `.cl9/snapshot/`, by its name there: a folder or file outside of the project's, or the text
+        of a file; what is not there is left out. Before the first snapshot `agree(size)` is called, which raises unless the
+        owner wants it. PartError when it cannot, and names all that is missing."""
+
+    @abstractmethod
+    def list(self) -> Sequence[SnapshotRow]:
+        """The oldest first; empty before the first snapshot."""
 
     @abstractmethod
     def restore(self, id: str, target: Path) -> None:
-        """Unpack one, or `latest`, into a new or empty folder; its `.cl9/backup/` becomes `.cl9/restored/`."""
+        """Unpack one, or `latest`, into a new or empty folder; its `.cl9/snapshot/` becomes `.cl9/restored/`, and its
+        secrets are for their owner only."""
 
     @abstractmethod
     def check(self) -> None:
@@ -250,7 +256,7 @@ class Backup(Part):
 
     @abstractmethod
     def run(self, args: Sequence[str]) -> int:
-        """The tool itself, with these arguments, set up for this project's backups, in the user's terminal; its exit code."""
+        """The tool itself, with these arguments, set up for this project's snapshots, in the user's terminal; its exit code."""
 
 
 class ScreenError(PartError):
@@ -314,8 +320,10 @@ class Agent(Part):
         """The conversation cl9 was called from; empty when it was not called by such an agent."""
 
     @abstractmethod
-    def memory(self) -> Path | None:
-        """The folder, outside of the project's, where the agent keeps notes for itself about it; None when it has none."""
+    def memory(self) -> Mapping[str, Path] | None:
+        """What the harness keeps outside of the project's folder about it: the notes and the recorded conversation. The name of
+        each in a snapshot -> where it is here, whether it is there or not; `memory` is the folder of the notes. None when cl9
+        cannot take any of it."""
 
     @abstractmethod
     def command(self) -> list[str]:
