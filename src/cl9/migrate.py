@@ -27,7 +27,7 @@ ASK = (f"This project is about to change: `cl9 migrate {{what}} {{target}}`. You
 
 def known() -> str:
     lines = [f"  cl9 migrate {what} {target or 'PATH'}" for what, targets in KNOWN.items() for target in targets]
-    return "\n".join([*lines, "  cl9 migrate location PATH | ssh://SERVER/PATH"])  # `migrate_location`: it has two ends, not one folder
+    return "\n".join(lines)
 
 
 def find(what: str, target: str) -> type[Migration]:
@@ -41,7 +41,7 @@ def run(project: Project, what: str, target: str, options: Options, handover: bo
     """False when the owner did not agree. PartError when it cannot be done or failed; what was done before stays, and the same command goes on."""
     kind = find(what, target)
     record = Record.load(project.path)
-    if record and (record.moved or (record.what, record.target) != (what, target)):
+    if record and (record.what, record.target) != (what, target):
         raise PartError(record.text())
     again = record is not None
     record = record or Record(what, target, since=now())
@@ -74,8 +74,6 @@ def run(project: Project, what: str, target: str, options: Options, handover: bo
         project.agent.stop()
     migration.carry()
     there = migration.switch()
-    if there is None:
-        return True
     if there.path != project.path:
         os.chdir(there.path)  # the old folder may be gone
         click.echo(f"the project is now in {there.path}")

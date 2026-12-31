@@ -15,8 +15,6 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import env
-
 if TYPE_CHECKING:
     from .project import Project
 
@@ -70,11 +68,10 @@ def _since(text: object) -> str:
 
 @dataclass
 class Record:
-    """The status "in migration" of a project, or where it went. While it is there the agent does not start."""
+    """The status "in migration" of a project. While it is there the agent does not start."""
     what: str
     target: str
     ran: bool = False  # the agent ran before: start it at the end
-    moved: bool = False  # the project is not here any more: this folder is what was left behind
     done: dict[str, str] = field(default_factory=dict)  # how far it got, in the migration's own words
     since: str = ""  # when the owner said yes
 
@@ -97,27 +94,13 @@ class Record:
     def remove(self, root: Path) -> None:
         (root / RECORD).unlink(missing_ok=True)
 
-    @property
-    def unfinished(self) -> bool:
-        """Still "in migration": not the note a finished move leaves in the old folder."""
-        return not self.moved or self.what == "location" and "finished" not in self.done
-
     def resume(self) -> str:
         """What the owner does to go on with it."""
-        if "arriving" in self.done or "elsewhere" in self.done:  # nothing to type here would go on with it
-            give = " (`--give-up` there ends it)" if "arriving" not in self.done and not self.moved else ""
-            return f"run it again on the machine where it was typed{give}"
         to = f" --to {shlex.quote(self.done['to'])}" if "to" in self.done else ""
-        give = ", `cl9 migrate location --give-up` gives it up" if self.what == "location" and not self.moved else ""
-        return f"`cl9 migrate {self.what} {shlex.quote(self.target)}{to}` goes on with it{give}"
+        return f"`cl9 migrate {self.what} {shlex.quote(self.target)}{to}` goes on with it"
 
     def text(self) -> str:
-        if not self.moved:
-            return f"unfinished, {_since(self.since)}: {self.resume()}"
-        away = "elsewhere" in self.done
-        there = f"{self.target} on the machine where the move was typed" if away and not self.target.startswith("ssh://") else self.target
-        rest = f"; the move is not finished: {self.resume()}" if self.unfinished else ""
-        return f"this project has moved to {there}; what is here was left behind{rest}"
+        return f"unfinished, {_since(self.since)}: {self.resume()}"
 
 
 def in_migration(root: Path) -> str:
@@ -126,30 +109,7 @@ def in_migration(root: Path) -> str:
         record = Record.load(root)
     except RuntimeError as e:
         return str(e)
-    return f"{_since(record.since)}: {record.resume()}" if record and record.unfinished else ""
-
-
-# ---- moves begun on this machine ------------------------------------------------------------------
-# `cl9 migrate location` notes them where it is typed: the folders may be elsewhere, and between the two registry entries only
-# this says where the source is.
-
-def moves_file() -> Path:
-    return env.home() / "state" / "moving.json"
-
-
-def moves() -> dict[str, dict[str, str]]:
-    """uuid -> name, source, target, move, ran, since. A broken file is an empty one."""
-    try:
-        data = json.loads(moves_file().read_text())
-        return {u: {k: str(row[k]) for k in ("name", "source", "target", "move", "ran", "since")} for u, row in data.items()}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {}
-
-
-def moving_lines() -> dict[str, str]:
-    """uuid -> the line that warns of a move begun here, with the command that resumes it from anywhere."""
-    return {u: f"{_since(row['since'])}: `cl9 -p {shlex.quote(row['name'])} migrate location {shlex.quote(row['target'])}` goes on with it"
-            for u, row in moves().items()}
+    return f"{_since(record.since)}: {record.resume()}" if record else ""
 
 
 def hindrance(root: Path) -> str:
@@ -186,9 +146,8 @@ class Migration(ABC):
         """Copy, and verify the copy. The project is still what it was. PartError when it fails."""
 
     @abstractmethod
-    def switch(self) -> Project | None:
-        """The small last step. The project afterwards, which may be in another folder; None when it is not on this machine any more: then
-        `record.moved` is saved in the old folder, and the migration has done the rest itself."""
+    def switch(self) -> Project:
+        """The small last step. The project afterwards, which may be in another folder."""
 
     def note(self, key: str, value: str) -> None:
         """Remember how far it got, now."""

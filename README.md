@@ -50,7 +50,6 @@ cl9 import STORE/UUID [ssh://NODE] [--to DIR] [--yes] [--force] | DIR    # open 
 cl9 broadcast [-p PROJECTS] [-l key=value]... [--local] [--yes] [--keep-going] [--json] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt), see "Broadcast"
 cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
-cl9 migrate location PATH | ssh://SERVER/PATH                # move the project, also to another machine; with -p also fetch it; asks first
 cl9 migrate tasks github [--public]                          # carry all beads tickets over to GitHub issues, closed ones too; asks first
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every project of the registry, project selector on the logo
@@ -325,7 +324,7 @@ cl9 registry forget UUID                            # stop tracking a project; i
 - If a project has moved, commands for it stop with an error, and importing it again offers the new location. Only `cl9 init`, `cl9 import` and `cl9 registry import` add projects.
 - A project's state is read from what was last observed, never set: active, stopped (not there, or its machine retired; `cl9 list --all` shows them) or unknown (its machine did not answer). One uuid active at two locations is an error that `list` and `doctor` report; cl9 does not choose.
 - `cl9 --local` leaves other machines out. The schedule is about the projects of its own machine.
-- `cl9 migrate location` moves a project to another machine or fetches it, see "Moving a project".
+- `cl9 export` and `cl9 import` move a project to another machine, see "Moving a project".
 - `cl9 global ui` and cl9d show these projects too; the selector says the machine, and which are not reached. While a project is open, its machine runs `cl9 _watch`, which
   only reads; it ends some minutes after the last browser left. cl9d cannot answer a question of SSH's: a key that needs a passphrase means "not reached". The UI still has no login.
 
@@ -346,7 +345,8 @@ cl9 broadcast -p math,penny secrets set API_KEY             # asks once, or read
 
 ## Moving a project
 
-Export it here, import it there ([`docs/adr/0031-node-and-project.md`](docs/adr/0031-node-and-project.md) §3). Both are the operator's
+A move is `cl9 export` here and `cl9 import STORE/UUID` there; nothing is copied by hand
+([`docs/adr/0031-node-and-project.md`](docs/adr/0031-node-and-project.md) §3). Both are the operator's
 commands, typed outside the project, and both use [restic](#snapshots) with your credentials:
 
 ```bash
@@ -368,34 +368,6 @@ cl9-store import s3:https://s3.example.com/my-backups/UUID              # here, 
   harness older than the one that wrote the conversation.
 - Over `ssh://`, the other machine's own environment has to have the credentials: yours are not sent.
 - A clone or a copy of a project is registered with `cl9 import DIR`.
-
-`cl9 migrate location` moves a folder directly, without the conversation:
-
-```bash
-cl9 migrate location ~/Projects/algebra                   # another path on this machine
-cl9 migrate location ssh://server/~/Projects/math         # to another machine
-cl9 -p math migrate location ~/Projects/math              # fetch it from where the registry says it is
-cl9 -p math migrate location ssh://box/~/Projects/math    # between two others; the files pass through this machine
-```
-
-It runs where you type it, also with `-p`, and shows a plan before it asks
-([`docs/adr/0027-migrations.md`](docs/adr/0027-migrations.md) §4).
-
-- **Comes along**: the folder with uncommitted work, local tickets and `secrets/`, what the agent noted for itself about the project, uuid and name.
-- **Does not**: logins and keys outside the folder, the conversation (the agent writes `.cl9/handover.md` first), `node_modules`, `.venv`, `__pycache__`, and links that
-  lead out of the folder. A `cron.toml` that names the project by uuid does not reach it on another machine.
-- **The target is checked first**: programs the project's parts need, a `bd` that is not older, its isolation, and that nothing is there. Nothing is ever written over.
-- **The copy is verified by checksums** before anything is switched.
-- **Open terminals** of the project in which cl9 knows of no agent (OpenCode, or Claude before its first report) are closed; the plan names them.
-- **It finishes, or says that it has not.** A broken connection is tried again for about two minutes, and what changed while it was copied is copied again. Where it cannot
-  go on, both ends stay marked: run the same command again, on the machine where you typed it. `cl9 list` shows the project as "in migration" with that command, and every
-  command about it warns. While the mark is there, no agent starts.
-- **One home.** The source is marked first; then it leaves its registry, the target registers the project, and only then the agent starts.
-- **Giving up**: `cl9 migrate location --give-up` in the source (or with `-p PROJECT`) ends a move that has not switched yet, for example when the target is gone.
-- **The source stays** until you delete it, and no agent starts there. On the same disk the folder is just renamed.
-- Extended attributes, ACLs, hard links and setuid and setgid bits do not come along: a hard-linked file arrives as two files.
-- A project with a Linux user of its own cannot be moved yet.
-- What is in the folder, such as git hooks or `.envrc`, runs as you at the target: move only what you trust.
 
 ## Development
 

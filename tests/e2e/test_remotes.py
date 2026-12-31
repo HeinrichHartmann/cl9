@@ -40,18 +40,13 @@ def test_arguments_and_exit_code_arrive_unchanged(sandbox, server, here):
     assert calls(sandbox)[-1]["command"].endswith("cl9 --local list --json")
 
 
-def test_stdin_and_large_data(sandbox, server, here, tmp_path):
+def test_stdin(sandbox, server, here):
     server.project("venus")
     cat = ["-p", "venus", "run", "--", "cat"]
     assert ssh.ask("server", cat, input="hello\n").stdout == "hello\n"
     assert ssh.ask("server", cat).stdout == ""  # no input: not the caller's stdin
     r = ssh.ask("server", ["-p", "venus", "run", "--", "sh", "-c", "echo why >&2; exit 127"])
     assert (r.returncode, r.stderr) == (127, "why\n")  # the command's own, as there is a cl9
-    data = bytes(range(256)) * 20000
-    (tmp_path / "in").write_bytes(data)
-    with (tmp_path / "in").open("rb") as i, (tmp_path / "out").open("wb") as o:
-        assert ssh.stream("server", cat, i, o).returncode == 0
-    assert (tmp_path / "out").read_bytes() == data
 
 
 def test_the_cl9_there_is_looked_for_in_local_bin(sandbox, server, here):
@@ -65,7 +60,7 @@ def test_the_errors(sandbox, server, here):
     server.project("venus")
     with pytest.raises(ssh.BrokenOff):
         ssh.ask("server", ["-p", "venus", "run", "--", "sleep", "5"], timeout=3)
-    for call in (ssh.ask, ssh.stream, ssh.attach):
+    for call in (ssh.ask, ssh.attach):
         server.bare()
         with pytest.raises(ssh.NoCl9):
             call("server", ["list"])

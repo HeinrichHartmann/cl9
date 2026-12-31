@@ -11,7 +11,7 @@ from cl9.cli import main
 from cl9.manifest import Manifest
 
 # not about one project, so there is nothing to repeat (`import` makes one); and `migrate`: each project's plan needs a yes of its own (ADR 0027)
-ABOUT_ALL = {"import", "migrate", "list", "init", "ui", "broadcast", "skill", "global", "daemon", "cron", "registry", "_look", "_at", "_watch", "_end"}
+ABOUT_ALL = {"import", "migrate", "list", "init", "ui", "broadcast", "skill", "global", "daemon", "cron", "registry", "_look", "_at", "_watch"}
 
 
 def leaves(group: click.Group, path: tuple[str, ...] = ()) -> dict[tuple[str, ...], click.Command]:

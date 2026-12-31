@@ -22,7 +22,7 @@ from pathlib import Path
 from .. import index, projects, registry
 from ..location import Location
 from ..manifest import Manifest, ManifestError
-from ..migration import in_migration, moving_lines
+from ..migration import in_migration
 from ..parts import Page, PartError, Presentation, Task
 from ..project import Project
 
@@ -292,7 +292,7 @@ class Hub:
         with self._lock:
             self._sync(current)
             self._look({p.at.machine for _, p in current if isinstance(p, Elsewhere)})
-        twice, seen, moving = _twice(current), registry.seen(), moving_lines()
+        twice, seen = _twice(current), registry.seen()
         handles = [(pid, p.name if isinstance(p, Elsewhere) else p.spec.name) for pid, p in current]
         for pid, p in current:
             lv = self._live.get(pid)
@@ -310,7 +310,7 @@ class Hub:
                 row |= {"name": p.spec.name, "path": str(p.path), "tasks_provider": p.spec.tasks_provider,
                         "tasks_project": p.state.tasks_project, "master": master_state(p.path)}
             said = self._there.get(pid, {}) if isinstance(p, Elsewhere) else {}
-            if line := moving.get(pid) or (said.get("migration") if said else in_migration(Path(row["path"]))):
+            if line := said.get("migration") if said else in_migration(Path(row["path"])):
                 row["problem"] = line  # the selector shows it
             if pid in twice:
                 row |= {"problem": "its uuid is in several places", "open": None}

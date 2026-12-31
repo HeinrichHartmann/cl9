@@ -11,7 +11,7 @@ import click
 
 from . import index, projects, registry
 from .manifest import Manifest, ManifestError, find_root
-from .migration import in_migration, moves, moving_lines
+from .migration import in_migration
 from .parts import PartError
 from .project import Project
 
@@ -81,7 +81,7 @@ def everything(as_json: bool, local: bool, stopped: bool = False) -> None:
             places.setdefault(p["uuid"], []).append(p["path"] if machine == registry.LOCAL else f"ssh://{machine}{p['path']}")
     if stopped:
         keys = (*keys[:-1], "state", keys[-1])
-    _add_moving(out)
+    _add_in_migration(out)
     if as_json:
         show(out, keys, True, "")
     else:
@@ -92,11 +92,9 @@ def everything(as_json: bool, local: bool, stopped: bool = False) -> None:
     for p in out:
         if p.get("migration") and not as_json:
             click.echo(f"{p['project']}: {p['migration']}", err=True)
-    begun = moves()
     for uuid, on in places.items():
         if len(on) > 1:
-            newer = f"; the newer one is at {begun[uuid]['target']}, where a move that has not finished goes" if uuid in begun else ""
-            click.echo(f"error: {uuid} is active at two locations: {', '.join(on)}; cl9 does not choose{newer}", err=True)
+            click.echo(f"error: {uuid} is active at two locations: {', '.join(on)}; cl9 does not choose", err=True)
 
 
 def _stopped(e: index.Entry | index.RemoteEntry, nodes: bool) -> dict:
@@ -109,23 +107,15 @@ def _stopped(e: index.Entry | index.RemoteEntry, nodes: bool) -> dict:
     return row
 
 
-def _add_moving(rows: list[dict]) -> None:
-    """The moves begun on this machine, and the project of this folder when it is in migration: also when the registry has no
-    entry for them just now."""
-    lines, begun = moving_lines(), moves()
-    for p in rows:
-        if p["uuid"] in lines:
-            p["migration"] = lines[p["uuid"]]
-    known = {p["uuid"] for p in rows}
-    missing = [{"project": begun[u]["name"], "uuid": u, "path": begun[u]["source"], "migration": lines[u]} for u in lines if u not in known]
+def _add_in_migration(rows: list[dict]) -> None:
+    """The project of this folder when it is in migration: also when the registry has no entry for it just now."""
     if (root := find_root(Path.cwd())) and (line := in_migration(root)):
         try:
             m = Manifest.load(root)
         except ManifestError:
-            m = None
-        if m and m.uuid not in known | set(lines):
-            missing.append({"project": m.name, "uuid": m.uuid, "path": str(root), "migration": line})
-    rows += [{"agent": None, "outdated": False, **p} for p in missing]
+            return
+        if m.uuid not in {p["uuid"] for p in rows}:
+            rows.append({"agent": None, "outdated": False, "project": m.name, "uuid": m.uuid, "path": str(root), "migration": line})
 
 
 def _shown(p: dict, handles: list[tuple[str, str]]) -> dict:

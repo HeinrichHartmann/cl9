@@ -35,10 +35,10 @@ LOCAL = "local"  # what lists call this machine
 MISSING = "(manifest missing)"  # what `list` says instead of a name
 PROBLEMS = {ssh.NotReached: "not reached", ssh.NoCl9: "no cl9 there", ssh.BrokenOff: "broken off", ssh.TooMuch: "wrong answer"}
 # what is wrong at a location, as `_look` says it; other machines read these
-NOTHING, OTHER, MOVED = "nothing at the location", "another project there", "moved away"  # the project is not there
+NOTHING, OTHER = "nothing at the location", "another project there"  # the project is not there
 EXPORTED = "exported"  # the folder is, the project is not
 CLOSED, BROKEN = "folder cannot be read", "manifest cannot be read"  # it may well be
-GONE = (NOTHING, OTHER, MOVED, EXPORTED)
+GONE = (NOTHING, OTHER, EXPORTED)
 NOT_THERE = 96  # exit code of `_at` when the project is not at the path
 LOOK_LIMIT = 1024 * 1024  # bytes another machine may answer `_look` with: thousands of projects
 NAME_LIMIT, TEXT_LIMIT = 200, 4096  # characters of a name, and of anything else in that answer
@@ -105,7 +105,7 @@ def _at_path(path: Path) -> dict:
         if not manifest_file(path):
             return row | {"problem": NOTHING}
         m = Manifest.load(path)
-        record = Record.load(path)
+        Record.load(path)  # one that cannot be read: BROKEN
     except (FileNotFoundError, NotADirectoryError):
         return row | {"problem": NOTHING}
     except OSError:  # no permission, a broken mount: it may well be there
@@ -120,7 +120,7 @@ def _at_path(path: Path) -> dict:
     if line := in_migration(path):  # only when there is one: fields are only added
         row["migration"] = line
     return row | {"uuid": m.uuid, "project": m.name, "agent": rec.state if rec else None,
-                  "outdated": bool(rec and agent.outdated()), "problem": MOVED if record and record.moved else EXPORTED if exported(path) else ""}
+                  "outdated": bool(rec and agent.outdated()), "problem": EXPORTED if exported(path) else ""}
 
 
 def look(asked: Sequence[str]) -> list[dict]:
@@ -472,9 +472,8 @@ def _place(p: Place, idx: index.Index, answers: dict[Location, Answer], out: Imp
         out.new.append(p)
 
 
-def apply(places: list[Place], replaced: Collection[tuple[str, str]] = (), only: bool = False) -> None:
-    """Record them, found now, at their places. Entries of the same uuid that are stopped, or in `replaced`, or with `only` all
-    of them, are dropped. A node that something is added from is not retired; its other projects are noted as not there, until
+def apply(places: list[Place], replaced: Collection[tuple[str, str]] = ()) -> None:
+    """Record them, found now, at their places. Entries of the same uuid that are stopped, or in `replaced`, are dropped. A node that something is added from is not retired; its other projects are noted as not there, until
     `refresh` sees them. The index is read anew: the owner may have taken a while."""
     idx = index.load()
     back = {str(p.at.machine) for p in places if p.at} & idx.retired.keys()
@@ -486,7 +485,7 @@ def apply(places: list[Place], replaced: Collection[tuple[str, str]] = (), only:
     for p in places:
         text = str(p)
         keep = lambda e, uuid=p.uuid, text=text: e.uuid != uuid or not (
-            only or e.place == text or idx.stopped(e) or (uuid, e.place) in replaced)
+            e.place == text or idx.stopped(e) or (uuid, e.place) in replaced)
         idx.projects, idx.remote = [e for e in idx.projects if keep(e)], [r for r in idx.remote if keep(r)]
         if p.at is None:
             idx.register(p.uuid, Path(p.path), p.name)

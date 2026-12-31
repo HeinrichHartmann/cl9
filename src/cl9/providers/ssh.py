@@ -19,7 +19,6 @@ import threading
 import time
 import unicodedata
 from collections.abc import Sequence
-from typing import IO
 
 from .. import env
 from . import process
@@ -130,20 +129,6 @@ def ask(host: str, args: Sequence[str], input: str | None = None, timeout: float
         r = process.capture(line, input=input or "", timeout=wait) if limit is None else process.bounded(line, limit, wait)
     except process.TooMuch as e:
         raise TooMuch(f"it printed {e}") from None
-    except process.Timeout as e:
-        raise _timed_out(e) from None
-    except OSError as e:
-        raise NotReached(f"cannot run {env.ssh()}: {e}") from None
-    r.stderr = _result(host, port, r.returncode, r.stderr)
-    return r
-
-
-def stream(host: str, args: Sequence[str], stdin: IO[bytes] | None = None, stdout: IO[bytes] | None = None,
-           timeout: float | None = None, *, port: int | None = None) -> process.CompletedProcess[str]:
-    """`ask` for large data: stdin and stdout are binary files with a descriptor (a file or a pipe), None for nothing. Returns
-    exit code and stderr. Without a time limit, unless one is given. NotReached, NoCl9, BrokenOff."""
-    try:
-        r = process.piped(_ssh_line(host, port, _marked(args), batch=True), stdin, stdout, timeout)
     except process.Timeout as e:
         raise _timed_out(e) from None
     except OSError as e:

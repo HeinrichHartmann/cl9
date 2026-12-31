@@ -13,7 +13,6 @@ import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import IO
 
 from .. import privileges
 from . import account
@@ -44,15 +43,6 @@ def as_root(argv: list[str], input: str | None = None) -> int:
     if privileges.is_root():
         return subprocess.run(argv, check=False, cwd="/", input=input, text=True, preexec_fn=privileges.regain if privileges.kept() else None).returncode
     return subprocess.run(["sudo", "--", *argv], check=False, cwd="/", input=input, text=True).returncode
-
-
-def piped(argv: list[str], stdin: IO[bytes] | None, stdout: IO[bytes] | None, timeout: float | None = None) -> subprocess.CompletedProcess[str]:
-    """Run to the end with these files as stdin and stdout (None: nothing), so that large data does not pass through memory;
-    only stderr is returned, its beginning and end. The files are used by their descriptors."""
-    with subprocess.Popen(argv, stdin=subprocess.DEVNULL if stdin is None else stdin, stdout=subprocess.DEVNULL if stdout is None else stdout,
-                          stderr=subprocess.PIPE) as p:
-        _, err = _collect(p, 0, math.inf if timeout is None else timeout)
-    return subprocess.CompletedProcess(argv, p.returncode, "", err.decode(errors="replace"))
 
 
 class TooMuch(Exception):

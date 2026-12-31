@@ -116,9 +116,6 @@ class NoIsolation(Isolation):
     def moves(self) -> bool:
         return False
 
-    def bound(self) -> str:
-        return self._foreign()
-
     def leave(self, to: Path) -> list[str]:
         return []
 

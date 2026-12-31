@@ -27,7 +27,7 @@ from .manifest import (
     find_root,
     manifest_file,
 )
-from .migration import in_migration, moving_lines
+from .migration import in_migration
 from .project import Project
 
 
@@ -86,7 +86,7 @@ def here(path: Path | None = None) -> Project:
     """The project that `-p` chose, else the one this folder, or `path`, is in. The one place where a project is picked, so here
     it is said that it is in migration."""
     project = _picked(path)
-    if line := in_migration(project.path) or moving_lines().get(project.spec.uuid):
+    if line := in_migration(project.path):
         click.echo(f"{project.spec.name}: {line}", err=True)
     return project
 

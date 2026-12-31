@@ -118,9 +118,6 @@ class UnixUser(Isolation):
     def moves(self) -> bool:
         return not self.inside() and not self._settled()
 
-    def bound(self) -> str:
-        return "it has, or is to get, a Linux user of its own, and `cl9 migrate location` does not move such a project yet"
-
     def leave(self, to: Path) -> list[str]:
         """The account stays, with its home. Each command can be run again, and the move comes last: until then the folder is
         where it was, and the operator can reach it at every step."""

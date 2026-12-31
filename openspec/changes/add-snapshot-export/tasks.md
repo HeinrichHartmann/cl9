@@ -30,7 +30,7 @@ Each step: a Sonnet subagent in a worktree of its own, on main, `make test` befo
 - [x] 4b.5 Tests: a folder removed by hand, a node that does not answer, a retired node, forget, two active locations, an archive copy not registered
 
 ## 5. Remove the move
-- [ ] 5.1 `cl9 migrate location`, `moving.py`'s protocol and its records go; README says how to move: export, copy, import
+- [x] 5.1 `cl9 migrate location`, `moving.py`'s protocol and its records go; README says how to move: export, import (nothing is copied by hand)
 
 ## 6. Roll out
 - [ ] 6.1 README, skill, principles and ADR status (0030, 0031 Accepted; 0027 §4 and 0028 superseded in part)

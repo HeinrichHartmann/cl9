@@ -17,7 +17,7 @@ from typing import TypeVar
 
 import click
 
-from . import migration, projects, resticignore, tree
+from . import migration, projects, resticignore
 from .manifest import (
     LOCAL_DIR,
     MANIFEST,
@@ -28,7 +28,7 @@ from .parts import PartError, SnapshotRow
 from .project import Project, listed
 
 # never in a snapshot, relative to the project's folder: what is this machine's or this run's. The rest is `.resticignore`'s
-LEFT_OUT = (str(LOCAL_DIR), *tree.PROCESS_STATE, str(migration.EXPORTED), f"**/*{tree.MOVING}")
+LEFT_OUT = (str(LOCAL_DIR), ".cl9/master.pid", str(migration.RECORD), str(migration.EXPORTED))  # the state of processes here
 # of the harness, in the folder of what was restored
 CONVERSATION, HARNESS = "conversation", "harness.json"
 
@@ -60,7 +60,7 @@ def create(project: Project, force: bool = False, yes: bool = False) -> Snapshot
     """Take a snapshot of the whole project now: the folder with uncommitted work and its secrets, its tickets, and the
     agent's conversation and notes. The first time shows the size and asks, which `yes` answers. A cache folder that nobody has decided about stops it,
     unless `force`."""
-    if why := migration.hindrance(project.path) or migration.moving_lines().get(project.spec.uuid):
+    if why := migration.hindrance(project.path):
         raise click.ClickException(f"no snapshot: {why}")
     caches = project.caches()
     if undecided := undecided_caches(caches):
@@ -178,7 +178,7 @@ def unpack(project: Project, id: str, target: Path) -> None:
 
 
 def _idle(project: Project) -> None:
-    if why := migration.hindrance(project.path) or migration.moving_lines().get(project.spec.uuid):
+    if why := migration.hindrance(project.path):
         raise click.ClickException(f"no restore: {why}")
     if running := project.agent.status():
         raise click.ClickException(f"the agent is running in {running.terminal}: `cl9 agent stop` first; nothing done")

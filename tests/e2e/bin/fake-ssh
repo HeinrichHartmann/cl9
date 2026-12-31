@@ -3,8 +3,8 @@
 
 $FAKE_SSH_DIR/<server> holds the home folder of that machine, with its cl9 state in .cl9 and its cl9 in .local/bin; a server
 without that file is not reached. Beside it, a test may put <server>.slow (does not answer in time), .drop (the connection
-breaks after a command; with a text in it, only after a command that holds that text), .cut (it breaks before such a command), .answer (what a command with `--json`, or `_end`, prints instead) or .watch (what `_watch` prints instead, before
-it waits for stdin to end; with .deaf it never reads, with .mute it also closes its stdout). `calls` has one line per call. As sshd does,
+breaks after a command; with a text in it, only after a command that holds that text), .answer (what a command
+with `--json` prints instead) or .watch (what `_watch` prints instead, before it waits for stdin to end; with .deaf it never reads, with .mute it also closes its stdout). `calls` has one line per call. As sshd does,
 it gives the command line to a shell.
 
 A call without the options cl9 has to give is noted in `violations`, which the tests look at, and fails."""
@@ -62,7 +62,7 @@ if (where / f"{server}.slow").exists():
 home = (where / server).read_text().strip()
 env = {**os.environ, "HOME": home, "CL9_HOME": f"{home}/.cl9", "CLAUDE_CONFIG_DIR": f"{home}/.claude", "PATH": "/usr/bin:/bin"}  # sshd's PATH is short
 os.chdir(home)  # sshd starts there, not where the caller is
-if (where / f"{server}.answer").exists() and (" --json" in command or " _end " in command):
+if (where / f"{server}.answer").exists() and " --json" in command:
     print("cl9-started-there", file=sys.stderr)
     sys.stdout.write((where / f"{server}.answer").read_text())
     sys.exit(0)
@@ -81,9 +81,6 @@ def meant(mode):
     return f.exists() and f.read_text() in command and not command.endswith("--version")
 
 
-if (where / f"{server}.cut").exists() and meant("cut"):
-    print(f"ssh: connect to host {server} port 22: Connection timed out", file=sys.stderr)
-    sys.exit(255)
 if meant("drop"):
     subprocess.run(["/bin/sh", "-c", command], env=env, check=False)
     print(f"Connection to {server} closed by remote host.", file=sys.stderr)

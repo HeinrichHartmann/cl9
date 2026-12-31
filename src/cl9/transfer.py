@@ -54,7 +54,7 @@ def export(project: Project, store: str | None, delete: bool, force: bool, yes: 
     before the agent is stopped."""
     path, ident = project.path, project.spec.uuid
     _operator(project)
-    if why := migration.hindrance(path) or migration.moving_lines().get(ident):
+    if why := migration.hindrance(path):
         raise click.ClickException(f"no export: {why}")
     if index.load().old:
         raise index.IndexOld

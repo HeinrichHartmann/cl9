@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 from .. import env
 from ..parts import ScreenError
-from .process import Timeout, capture, found
+from .process import Timeout, capture
 from .terminals import TIMEOUT, Terminals
 
 
@@ -31,9 +31,6 @@ class Tmux(Terminals):
         here = str(self.project.path.resolve())
         found = [line.partition(" ") for line in r.stdout.splitlines()] if r.returncode == 0 else []
         return [name for name, _, path in found if self._ours(name) and os.path.realpath(path) == here]
-
-    def tools(self) -> dict[str, str | None]:
-        return {"tmux": "" if found("tmux", os.environ) else None}
 
     def run(self, command: Sequence[str]) -> None:
         self._launch("tmux new-session", self._run_argv(command))

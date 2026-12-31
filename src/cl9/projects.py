@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import index, tree
+from . import index
 from .manifest import MANIFEST, MARKER, Manifest, ManifestError, worktree
 from .migration import hindrance
 from .parts import Difference
@@ -25,7 +25,7 @@ UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 NOT_REGISTERED = "not registered here: `cl9 import .`"
 SHORT = 4  # characters of a uuid that are shown, and the fewest that select
 # not looked into for a project below another: what can be built or fetched again, and git's and cl9's own folders
-PASSED_OVER = (*tree.REBUILT, ".cache", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", "target", "dist", ".terraform",
+PASSED_OVER = ("node_modules", ".venv", "__pycache__", ".cache", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", "target", "dist", ".terraform",
                ".git", ".cl9")
 
 

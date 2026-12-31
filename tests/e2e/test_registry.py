@@ -554,14 +554,6 @@ def test_at_takes_only_that_project_and_only_its_commands(sandbox):
         assert sandbox.cl9("--local", "_at", mars, uuid(mars), *words, check=False).returncode == 2, words
 
 
-def test_a_project_that_has_moved_away_is_not_imported(sandbox):
-    mars = sandbox.project("mars")
-    (sandbox.cl9_home / "index.toml").write_text("")
-    (mars / ".cl9/migration.json").write_text(json.dumps({"what": "location", "target": "ssh://x/y", "moved": True}))
-    r = imports(sandbox, mars, check=False)
-    assert r.returncode == 1 and not index(sandbox.cl9_home).get("project")
-
-
 def test_local_commands_stay_local(sandbox, server):
     sandbox.project("mars")
     server.project("venus")

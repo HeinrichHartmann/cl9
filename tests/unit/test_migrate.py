@@ -6,7 +6,7 @@ from typing import ClassVar
 import pytest
 from click.testing import CliRunner
 
-from cl9 import index, migrate, privileges, projects
+from cl9 import migrate, privileges
 from cl9.cli import main
 from cl9.manifest import Manifest
 from cl9.migration import RECORD, Migration, Record
@@ -100,13 +100,6 @@ def test_a_failure_blocks_until_the_same_command_goes_on(project, monkeypatch):
 
     monkeypatch.setattr(Probe, "fails", False)
     assert call("probe", "there").exit_code == 0 and not (project / RECORD).exists()
-
-
-def test_what_was_left_behind_is_not_registered_again(project):
-    Record("location", "ssh://server", moved=True).save(project)
-    projects.fix(Project.load(project))
-    assert index.load().projects == []
-    assert any("has moved to ssh://server" in d.text for d in projects.diff(Project.load(project)))
 
 
 def test_a_broken_record_is_not_a_finished_one(project):

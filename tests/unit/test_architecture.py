@@ -18,7 +18,7 @@ SRC = Path(__file__).parents[2] / "src" / "cl9"
 # interface -> (what it has besides COMMON, its providers). Exact: a method more is a decision, made here and in the ADR.
 PARTS = {
     "Storage": ({"changes", "check"}, {"GitHub", "Git", "Fs"}),
-    "Isolation": ({"argv", "inside", "pending", "moves", "bound", "leave", "apply", "trusts_env"}, {"NoIsolation", "UnknownIsolation", "UnixUser", "Nono"}),
+    "Isolation": ({"argv", "inside", "pending", "moves", "leave", "apply", "trusts_env"}, {"NoIsolation", "UnknownIsolation", "UnixUser", "Nono"}),
     "Environment": ({"vars", "argv", "supply", "run", "has", "ready"}, {"Direnv", "Mise"}),
     "Secrets": ({"names", "argv", "get", "set"}, {"Envdir", "NoSecrets"}),
     "Wiki": ({"list", "get"}, {"WikiFolder"}),
@@ -326,9 +326,8 @@ def test_direnv_is_known_only_to_its_provider():
 
 
 # launchd keeps one daemon for all projects, so no Project has it: `cl9 daemon` calls it (ADR 0016 §4, 0018). SSH leads to
-# other machines, not to a project: `registry.py` calls it (ADR 0025), and `migrate_location.py`, whose other end may be there.
-BESIDE_PROJECT = {"cli.py": {"providers", "providers.launchd"}, "registry.py": {"providers", "providers.ssh"},
-                  "migrate_location.py": {"providers", "providers.ssh"}}
+# other machines, not to a project: `registry.py` calls it (ADR 0025).
+BESIDE_PROJECT = {"cli.py": {"providers", "providers.launchd"}, "registry.py": {"providers", "providers.ssh"}}
 
 
 def test_providers_are_reached_only_through_project():
