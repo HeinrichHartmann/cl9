@@ -22,10 +22,22 @@ def in_repo(root: Path) -> bool:
     return any((d / ".git").exists() for d in (root, *root.parents))
 
 
+def own_repo(root: Path) -> bool:
+    """Is the folder a repository itself? `.git` is a file in a worktree or submodule. One around it is not the project's."""
+    return (root / ".git").exists()
+
+
 def git(root: Path, *args: str) -> str | None:
-    """What git prints; None when it fails or there is no repository."""
-    if not in_repo(root):
-        return None
+    """What git prints about the project's own repository; None when it fails or there is none."""
+    return _git(root, *args) if own_repo(root) else None
+
+
+def around(root: Path, *args: str) -> str | None:
+    """The same, of whichever repository holds the folder. Only to look: nothing of it is the project's."""
+    return _git(root, *args) if in_repo(root) else None
+
+
+def _git(root: Path, *args: str) -> str | None:
     r = capture(["git", "-C", str(root), *args], cwd=root)
     return r.stdout.strip() if r.returncode == 0 else None
 
@@ -48,7 +60,7 @@ def slug(url: str) -> str:
 
 def foreign_top(root: Path) -> str:
     """The enclosing repository when the project is only a folder in it, else empty."""
-    top = git(root, "rev-parse", "--show-toplevel")
+    top = around(root, "rev-parse", "--show-toplevel")
     return top if top and Path(top).resolve() != root.resolve() else ""
 
 

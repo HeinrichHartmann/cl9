@@ -438,10 +438,10 @@ def test_bd_init_skipped_when_its_integration_files_are_dirty(repo):
     assert subprocess.run(["git", "-C", str(repo), "diff", "--quiet", "--", "AGENTS.md"], check=False).returncode == 1  # still uncommitted
 
 
-def test_bd_init_note_says_it_creates_a_git_repo(tmp_path):
+def test_bd_init_in_a_plain_folder_creates_no_repository(tmp_path):
     d = tmp_path / "plain"
     d.mkdir()
-    assert "creates a git repo" in init(d, storage="none")[1]
+    assert "creates a git repo" not in init(d, storage="none")[1] and not (d / ".git").exists()
 
 
 def test_env_defaults_and_overrides(monkeypatch, tmp_path):

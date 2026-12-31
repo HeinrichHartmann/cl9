@@ -55,10 +55,11 @@ class Beads(Listed):
 
     def _call(self, argv: list[str], **more) -> CompletedProcess[str]:
         """bd in the project's environment: loaded into it, or, when cl9 may not load it, started by it. It is told where the
-        project's database is, so that it never searches upward and finds a parent's (principle 13). By `env`, inside all of
-        that: the environment does not override it, and it reaches a project that runs as a user of its own."""
+        project's database is, so that it never searches upward and finds a parent's (principle 13), and its git is not to look
+        for a repository above the folder, where `bd init` would commit. By `env`, inside all of that: the environment does not
+        override it, and it reaches a project that runs as a user of its own."""
         e = self.project.environment
-        argv = ["env", f"BEADS_DIR={self.project.path / '.beads'}", *argv]
+        argv = ["env", f"BEADS_DIR={self.project.path / '.beads'}", f"GIT_CEILING_DIRECTORIES={self.project.path.parent}", *argv]
         r = capture(argv if self.project.isolation.trusts_env() else e.argv(argv), cwd=self.project.path, env={**e.vars(), "NO_COLOR": "1"}, **more)
         if r.returncode == 127:  # what `env` says when there is no such program
             raise FileNotFoundError(env.bd())
@@ -105,8 +106,7 @@ class Beads(Listed):
                 raise PartError(f"bd bootstrap failed: {(r.stderr or r.stdout).strip()}")
         if self._exists() or self._blocked():
             return
-        new_repo = "" if self.project.storage.changes() is not None else "; it creates a git repo"
-        print(f"  run {' '.join(init_cmd())}; bd commits its config{new_repo}")
+        print(f"  run {' '.join(init_cmd())}; in a git repository bd commits its config")
         init(self.project.path, self._call)
 
     def _named(self) -> str:

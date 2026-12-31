@@ -9,7 +9,7 @@ from pathlib import Path
 from ..manifest import MANIFEST
 from ..parts import Credential, Difference, Home, Missing, PartError, Storage
 from .process import capture
-from .repo import git, git_global, in_repo, origin, slug
+from .repo import around, git, git_global, in_repo, origin, own_repo, slug
 
 
 class Fs(Storage):
@@ -26,11 +26,11 @@ class Fs(Storage):
     def changes(self, *paths: str, prepared: bool = False) -> list[str] | None:
         """An untracked folder with its own .git (nested repository, worktree, submodule) is not part of this project."""
         root = self.project.path
+        if not own_repo(root):
+            return None
         if prepared:
             out = git(root, "diff", "--cached", "--name-only", "--", *paths)
             return None if out is None else out.splitlines()
-        if not in_repo(root):
-            return None
         r = capture(["git", "-C", str(root), "status", "--porcelain", "-z", "--untracked-files=all", "--", *paths], cwd=root)
         if r.returncode != 0:
             return None
@@ -51,9 +51,9 @@ class Fs(Storage):
         root, out = self.project.path, []
         if not in_repo(root):
             return []
-        if (root / ".cl9").is_dir() and git(root, "check-ignore", "-q", MANIFEST.as_posix()) is None:
+        if (root / ".cl9").is_dir() and around(root, "check-ignore", "-q", MANIFEST.as_posix()) is None:
             out.append(Difference("error", ".cl9/ is not gitignored: portfolio facts would be committed"))
-        if tracked := git(root, "ls-files", "--", ".cl9"):
+        if tracked := around(root, "ls-files", "--", ".cl9"):
             out.append(Difference("error", f"{len(tracked.splitlines())} files under .cl9/ are tracked in git: git rm -r --cached .cl9"))
         return out
 
@@ -63,7 +63,7 @@ class Git(Fs):
 
     def diff(self) -> list[Difference]:
         root = self.project.path
-        if not in_repo(root):
+        if not own_repo(root):
             return [Difference("warn", "not a git repository: no durable history, no remote sessions")]
         out = self._private()
         upstream = git(root, "rev-parse", "--abbrev-ref", "@{u}")
@@ -107,7 +107,7 @@ class Git(Fs):
 
     def fix(self) -> None:
         root = self.project.path
-        if in_repo(root):
+        if own_repo(root):
             return
         print("  run git init")
         r = capture(["git", "-C", str(root), "init", "-q"], cwd=root)
