@@ -4,7 +4,7 @@ UV ?= uv
 JOBS ?= $(if $(CI),5,auto)
 PYTEST = $(UV) run pytest -q -n $(JOBS) --maxprocesses 5 --dist worksteal
 NORMAL = not real_bd and not real_sudo and not real_nono
-test: $(if $(CI),test-all,typecheck)  # the fast ones; on CI all
+test: lint $(if $(CI),test-all,typecheck)  # the fast ones; on CI all
 	$(if $(CI),,$(PYTEST) -m 'not slow and $(NORMAL)')
 test-all: typecheck
 	$(PYTEST) -m '$(NORMAL)'
