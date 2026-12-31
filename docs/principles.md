@@ -79,7 +79,8 @@ is trusted within its project:
   permission prompts where the isolation allows it. It briefs the owner on what it did; the owner asks and gives direction,
   but does not double-check the work.
 - **It leads; subagents do the work.** The master works like an engineering lead: it hands out work to cheaper subagents
-  (for Claude: Sonnet builds) where appropriate.
+  (for Claude: Sonnet builds) where appropriate. **A subagent that changes files works in a worktree of its own**, never in
+  the master's folder: no two writers share a working tree.
 - **It answers for quality and accuracy.** In a development project the master is accountable for the codebase: it reviews,
   or has a review agent do it, and makes sure the owner's intent is met.
 
