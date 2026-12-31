@@ -106,14 +106,16 @@ def test_a_repository_is_made_only_when_there_is_none(sandbox, code, says):
     assert says in sandbox.cl9("doctor", cwd=p, check=False).stdout
 
 
-def test_a_mise_shim_without_a_version_says_so(sandbox):
+@pytest.mark.parametrize(("version", "says"), [(":", "restic does not run: "),
+                                               ("echo restic 0.18.0; exit 0", "restic failed (exit 1): ")])
+def test_the_reason_is_shown_when_other_lines_follow(sandbox, version, says):
     p = project(sandbox)
     shim = sandbox.root / "restic-shim"
-    shim.write_text("#!/bin/sh\nprintf 'mise ERROR %s\\n' 'No version is set for shim: restic' 'Version: 1' "
-                    "'Run with --verbose or MISE_VERBOSE=1 for more information' >&2\nexit 1\n")
+    shim.write_text(f'#!/bin/sh\n[ "$1" != version ] || {{ {version}; }}\n'
+                    "printf '%s\\n' 'ERROR No version is set for shim: restic' 'ERROR Version: 1' 'Run with --verbose' >&2\nexit 1\n")
     shim.chmod(0o755)
     r = sandbox.cl9("backup", "list", cwd=p, env={"CL9_RESTIC": str(shim)}, check=False)
-    assert r.returncode == 1 and "No version is set for shim: restic" in r.stderr, r.stderr
+    assert r.returncode == 1 and says in r.stderr and "No version is set for shim: restic" in r.stderr, r.stderr
 
 
 def test_an_incomplete_backup_counts_as_failed(sandbox):
@@ -128,7 +130,7 @@ def test_an_incomplete_backup_counts_as_failed(sandbox):
     assert "the last backup failed" in sandbox.cl9("doctor", cwd=p, check=False).stdout
 
 
-def test_doctor_never_asks_restic(sandbox):
+def test_doctor_never_asks_the_repository(sandbox):
     p = project(sandbox)
     assert "no backup yet" in sandbox.cl9("doctor", cwd=p, check=False).stdout
     (p / ".cl9/local/backup.json").write_text('{"time": "2020-01-01T00:00:00+00:00", "error": "", "done": "2020-01-01T00:00:00+00:00"}')

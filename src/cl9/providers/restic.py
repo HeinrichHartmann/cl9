@@ -94,7 +94,7 @@ echo "secrets are not in a backup; give these again, in the restored project:"
 LC_ALL=C grep -x "[A-Za-z0-9._-]*" "$f" | sed "s/^/  cl9 secrets set /"
 exit 0'''
 
-MISE_TRAILER = re.compile(r"mise ERROR (Version:|Run with --verbose)")
+OLDEST = (0, 17)  # the first restic with the exit codes above
 
 
 class Restic(Backup):
@@ -175,6 +175,8 @@ class Restic(Backup):
         out = [] if self.project.spec.backup_location else ['there is no location: set `backup.location` in .cl9/project.toml']
         if not self.project.environment.has(env.restic()):
             out.append(f"the program `{env.restic()}` is not installed: restic 0.17 or newer")
+        elif unfit := self._unfit():
+            out.append(unfit)
         try:
             there = self.project.secrets.names()
         except PartError as e:
@@ -185,6 +187,24 @@ class Restic(Backup):
         return out + [f"the secret {s} is missing; the owner sets it: cl9 -p {name} secrets set {s}"
                       + ("   # from your password manager; without it nobody can restore" if s == "BACKUP_RESTIC_PASSWORD" else "")
                       for s in backup_secrets(self.project.spec.backup_location) if s not in (there or [])]
+
+    def _unfit(self) -> str:
+        """Why the restic that is there cannot be used, or nothing. It is run for this, without the secrets: a program can be on
+        PATH and still not run."""
+        e = self.project.environment
+        line = [env.restic(), "version"]
+        try:
+            r = capture(line if self.project.isolation.trusts_env() else e.argv(line), cwd=self.project.path, env=e.vars(), input="")
+        except OSError as error:
+            return f"restic does not run: {error}"
+        if r.returncode != 0:
+            return f"restic does not run: {_said(r.stderr)}"
+        version = re.match(r"restic (\d+)\.(\d+)", r.stdout)
+        if not version:
+            return "restic does not run: `restic version` did not say which version it is"
+        if (there := (int(version[1]), int(version[2]))) < OLDEST:
+            return f"restic {there[0]}.{there[1]} is too old, {OLDEST[0]}.{OLDEST[1]} or newer is needed"
+        return ""
 
     def _ready(self) -> None:
         location = self.project.spec.backup_location
@@ -230,9 +250,7 @@ class Restic(Backup):
         if r.returncode == WRONG_PASSWORD:
             raise PartError("wrong password: BACKUP_RESTIC_PASSWORD does not open the repository")
         if r.returncode != 0:
-            # mise's shim ends with two lines that say nothing; what is wrong stands before them
-            said = [ln.strip() for ln in r.stderr.splitlines() if ln.strip() and not MISE_TRAILER.match(ln)]
-            raise PartError(f"restic failed (exit {r.returncode}): {' '.join(said[-2:]) or 'no message'}")
+            raise PartError(f"restic failed (exit {r.returncode}): {_said(r.stderr)}")
 
     def _create(self, paths: Mapping[str, Path | str], exclude: Sequence[str], agree: Callable[[int], None]) -> Snapshot:
         r = self._capture([env.restic(), "cat", "config", "--no-lock"])
@@ -319,6 +337,15 @@ class Restic(Backup):
             os.replace(tmp, path)  # a link at `path` is replaced, not followed
         except OSError as e:
             print(f"cannot write {path}, so `cl9 doctor` does not know of this run: {e}")
+
+
+def _said(stderr: str) -> str:
+    """What a failed run says is wrong: it may stand first, with other lines after it, or last, after warnings."""
+    lines = [ln.strip() for ln in stderr.splitlines() if ln.strip()]
+    said = " ".join(lines)
+    if len(said) > 300:
+        said = f"{said[:300]} ... {lines[-1][-300:]}"
+    return said or "no message"
 
 
 def _no_follow(path: str, flags: int) -> int:

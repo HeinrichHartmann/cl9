@@ -10,6 +10,9 @@ import shutil
 import sys
 from pathlib import Path
 
+if sys.argv[1:] == ["version"]:  # cl9's check of the program, not a call on a repository: not in `calls`
+    print("restic 0.18.0 compiled with go1.24.0 on linux/amd64")
+    sys.exit(0)
 where = Path(os.environ["FAKE_RESTIC_DIR"])
 where.mkdir(exist_ok=True)
 args = sys.argv[1:]

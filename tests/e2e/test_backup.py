@@ -7,7 +7,6 @@ import re
 import select
 import shutil
 import subprocess
-import tempfile
 import time
 import tomllib
 from pathlib import Path
@@ -16,28 +15,26 @@ import pytest
 from conftest import DEV_CL9, FAKE_SSH
 from machines import Machine
 
+from cl9 import env
 
 
-def find_restic():
-    """A restic that runs, or "". One on PATH may be a mise shim with no version selected: then the one mise has installed."""
-    for ask in (["restic", "version"], ["mise", "which", "restic", "--tool", "restic@latest"]):
-        if not shutil.which(ask[0]):
-            continue
-        r = subprocess.run(ask, cwd=tempfile.gettempdir(), capture_output=True, text=True, check=False)
-        if not r.returncode:
-            return shutil.which("restic") if ask[0] == "restic" else r.stdout.strip()
-    return ""
+def restic_problem():
+    """Why the restic that cl9 would call does not run, or nothing."""
+    if not shutil.which(env.restic()):
+        return "restic is not installed"
+    r = subprocess.run([env.restic(), "version"], capture_output=True, text=True, check=False)
+    if not r.returncode:
+        return ""
+    return f"restic on PATH does not run: {next(iter(r.stderr.strip().splitlines()), f'exit {r.returncode}')}"
 
 
-RESTIC = find_restic()
-pytestmark = [pytest.mark.slow,
-              pytest.mark.skipif(not RESTIC, reason="no restic that runs (not on PATH, none installed by mise): `cl9 backup` is not run against it")]
+PROBLEM = restic_problem()
+pytestmark = [pytest.mark.slow, pytest.mark.skipif(bool(PROBLEM), reason=f"{PROBLEM}: `cl9 backup` is not run against it")]
 PASSWORD = "correct-horse-battery-staple"
 
 
 @pytest.fixture(autouse=True)
 def cache(sandbox):
-    sandbox.env["CL9_RESTIC"] = RESTIC
     sandbox.env["RESTIC_CACHE_DIR"] = str(sandbox.root / "restic-cache")  # not the operator's
 
 
