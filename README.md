@@ -147,7 +147,8 @@ root = "~/work"            # optional: where projects without a user of their ow
 A project says `[isolation]` only where it differs. When its `provider` is not the node's default, `cl9 agent start` (also `restart`) asks
 once, "NAME runs with none, this node's default is unix-user. Start it so?", and asks again only when either of the two changes. `--yes`
 answers, also the one of `cl9 broadcast`; without a terminal and without `--yes` nothing is started. `cl9 doctor` reports a `node.toml` it
-cannot read, and then nothing without its own `[isolation]` starts.
+cannot read, and then nothing without its own `[isolation]` starts; a project that has one is only warned. Inside nono, which closes the
+operator's folder, the provider is nono and an unreadable file is no error.
 
 **nono** ([nono.sh](https://nono.sh)) prevents accidents, not sabotage. The host provides `nono` on PATH: cl9 does not install it, also not through mise, and nothing starts without it.
 It needs `nono pull nolabs-ai/claude`. Then

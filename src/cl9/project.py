@@ -12,6 +12,7 @@ What a provider may know and must do: `cl9/parts.py` and `cl9/providers/`. `test
 from __future__ import annotations
 
 import datetime as dt
+import os
 import re
 import shutil
 from pathlib import Path
@@ -55,6 +56,7 @@ from .providers.none import (
     UnknownAgent,
     UnknownIsolation,
 )
+from .providers.nono import MARK as INSIDE_NONO
 from .providers.nono import Nono
 from .providers.opencode import OpenCode
 from .providers.repo import unlisted
@@ -103,12 +105,14 @@ class Project:
 
     def _use(self, spec: Manifest) -> None:
         self.spec = spec
-        self.node = node.load()
+        inside = INSIDE_NONO in os.environ
+        self.node = node.load(isolated=inside)
         # A project that says nothing runs with the node's default (ADR 0031 §2). One with a user of its own is `unix-user` also where
-        # that user's cl9 reads no node.toml of the operator's: /etc/passwd is the record.
-        declared = spec.isolation or ("unix-user" if account.owner(self.path) else "")
+        # that user's cl9 reads no node.toml of the operator's: /etc/passwd is the record. Inside nono it is nono, whatever the file says.
+        declared = spec.isolation or ("unix-user" if account.owner(self.path) else "nono" if inside else "")
         isolation = declared or self.node.isolation or "none"
-        self.isolation: Isolation = BrokenNode(self) if self.node.problem and not declared else ISOLATION.get(isolation, UnknownIsolation)(self)
+        self.node_blocks = bool(self.node.problem) and not declared  # it is left to the node, whose file cannot be read
+        self.isolation: Isolation = BrokenNode(self) if self.node_blocks else ISOLATION.get(isolation, UnknownIsolation)(self)
         self.storage: Storage = STORAGE.get(str(spec.storage), Fs)(self)
         self.environment: Environment = ENVIRONMENTS.get(spec.environment or ENVIRONMENT_WITH.get(isolation, ""), Direnv)(self)
         self.secrets: Secrets = SECRETS.get(spec.secrets, NoSecrets)(self)
@@ -207,7 +211,7 @@ class Project:
         m = self.spec
         out = [Difference("error", f"{p}: edit {MANIFEST}") for p in m.problems()]
         if self.node.problem:
-            out.append(Difference("error", self.node.problem))
+            out.append(Difference("error" if self.node_blocks else "warn", self.node.problem))
         if why := nesting(self.path, registry=not self.isolation.inside(), walk=False):  # `fix` looks down the tree
             out.append(Difference("error", why))
         if not re.fullmatch(r"[A-Za-z0-9]*", self.state.tasks_project):

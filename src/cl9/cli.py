@@ -329,8 +329,10 @@ def _may_start(project: Project, yes: bool) -> None:
     m, node = project.spec, project.node
     if m.standard < STANDARD:
         raise click.ClickException("needs `cl9 doctor --fix`")
-    if node.problem:
+    if project.node_blocks:
         raise click.ClickException(node.problem)
+    if node.problem or node.unseen:  # nothing to compare with: what was agreed to stays
+        return
     differs = bool(m.isolation and node.isolation) and m.isolation != node.isolation
     now = (m.isolation, node.isolation) if differs else ("", "")
     if now == (project.state.isolation_agreed, project.state.isolation_default):
