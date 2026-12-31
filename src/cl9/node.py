@@ -17,18 +17,22 @@ class Node:
     isolation: str = ""  # of a project that says none itself; empty: no default
     root: Path | None = None  # where projects without a user of their own are put
     problem: str = ""  # why the file cannot be read as it is meant; then nothing else here is set
+    unseen: bool = False  # isolation keeps this process from reading the file: what the node says is not known, and no problem
 
 
 def file() -> Path:
     return env.home() / "node.toml"
 
 
-def load() -> Node:
+def load(isolated: bool = False) -> Node:
+    """`isolated`: cl9 runs inside isolation, which may close the operator's folder to it."""
     try:
         data = tomllib.loads(file().read_text())
         isolation, root = data.get("isolation", {}).get("default", ""), data.get("projects", {}).get("root", "")
     except FileNotFoundError:
         return Node()
+    except PermissionError as e:
+        return Node(unseen=True) if isolated else Node(problem=f"{file()}: {e}")
     except (OSError, ValueError, AttributeError) as e:  # not readable, not TOML, or a value where a table belongs
         return Node(problem=f"{file()}: {e}")
     if isolation not in ("", *ISOLATION_PROVIDERS):

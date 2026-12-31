@@ -209,3 +209,18 @@ def test_a_project_that_differs_from_the_node_needs_a_yes(sandbox, tmux):
     r = sandbox.cl9("agent", "restart", "--force", cwd=a, check=False)
     assert r.returncode == 1 and "default is unix-user" in r.stderr and len(sessions(tmux)) == 2  # still running
     sandbox.cl9("agent", "restart", "--force", "--yes", cwd=a)
+
+
+def test_inside_nono_an_unreadable_node_file_is_no_error(sandbox):
+    p = sandbox.project("p")
+    sandbox.cl9_home.mkdir(exist_ok=True)
+    node = sandbox.cl9_home / "node.toml"
+    node.write_text('[isolation]\ndefault = "none"\n')
+    node.chmod(0)
+    try:
+        outside = sandbox.cl9("doctor", p, check=False)
+        assert outside.returncode == 1 and "node.toml" in outside.stdout
+        inside = sandbox.cl9("doctor", p, check=False, env={"NONO_CAP_FILE": "/x/caps"})
+        assert "node.toml" not in inside.stdout + inside.stderr
+    finally:
+        node.chmod(0o600)

@@ -1,13 +1,16 @@
 """The node's default isolation, `$CL9_HOME/node.toml` (ADR 0031 §1, §2)."""
 
 import json
+from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
-from cl9 import cli, node
+from cl9 import cli, index, node
 from cl9.manifest import Manifest
 from cl9.project import Project
-from cl9.providers import nono
+from cl9.providers import account, nono
+from cl9.providers.claude import ClaudeCode
 from cl9.providers.none import NoIsolation
 from cl9.providers.unix_user import UnixUser
 from cl9.state import STATE, State
@@ -58,7 +61,74 @@ def test_a_malformed_file_is_an_error_and_nothing_left_to_it_starts(make, text):
     with pytest.raises(cli.PartError, match="node.toml"):
         p.isolation.argv(["true"])
     with pytest.raises(cli.click.ClickException, match="node.toml"):
-        cli._may_start(make("none"), True)
+        cli._may_start(make(), True)
+    own = make("none")  # it says its isolation itself: warned, and started
+    assert [d.severity for d in own.diff("project") if "node.toml" in d.text] == ["warn"]
+    assert own.isolation.argv(["true"]) == ["true"] and own.diff("isolation") == []
+    cli._may_start(own, False)
+
+
+def test_a_malformed_file_keeps_what_was_agreed_to(make):
+    default("nono")
+    cli._may_start(make("none"), True)
+    node.file().write_text("[isolation")
+    cli._may_start(make("none"), False)
+    assert State.load(make("none").path).isolation_agreed == "none"
+
+
+@pytest.fixture
+def closed(make, monkeypatch):
+    """node.toml is there, and reading it is refused, as by nono."""
+    default("unix-user")
+    read = Path.read_text
+
+    def refused(self, *args, **kwargs):
+        if self == node.file():
+            raise PermissionError(1, "Operation not permitted", str(self))
+        return read(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "read_text", refused)
+
+
+def test_inside_nono_the_provider_is_nono_without_the_file(make, closed, monkeypatch):
+    monkeypatch.setenv(nono.MARK, "/x/caps")
+    p = make()
+    assert isinstance(p.isolation, nono.Nono) and p.diff("isolation") == []
+    assert p.isolation.argv(["true"]) == ["true"]
+    assert not any("node.toml" in d.text for d in p.diff("project"))
+    cli._may_start(p, False)
+    own = make("none")
+    assert not any("node.toml" in d.text for d in own.diff("project"))
+    cli._may_start(own, False)
+
+
+def test_outside_an_unreadable_file_is_an_error(make, closed):
+    p = make()
+    assert any(d.severity == "error" and "node.toml" in d.text for d in p.diff("project"))
+    with pytest.raises(cli.click.ClickException, match="node.toml"):
+        cli._may_start(p, True)
+
+
+def test_a_folder_of_a_cl9_user_is_unix_user_when_undeclared(make, monkeypatch):
+    node.file().write_text("[isolation")  # that user's cl9 does not depend on it
+    monkeypatch.setattr(account, "owner", lambda path: "cl9-penny")
+    p = make()
+    assert isinstance(p.isolation, UnixUser) and not p.node_blocks
+
+
+def test_broadcast_yes_answers_agent_start(make, monkeypatch, tmp_path):
+    default("nono")
+    idx = index.Index()
+    started = []
+    for name in ("mars", "venus"):
+        root = tmp_path / name
+        (root / ".cl9").mkdir(parents=True)
+        Manifest(name=name, type="research", uuid=name, isolation="none", screen_manager="none", labels={"status": "active"}).save(root)
+        idx.register(name, root)
+    idx.save()
+    monkeypatch.setattr(ClaudeCode, "status", lambda self: None)
+    monkeypatch.setattr(cli, "_start", lambda project: started.append(project.spec.name))
+    r = CliRunner().invoke(cli.main, ["broadcast", "--local", "--yes", "agent", "start"])
+    assert r.exit_code == 0 and sorted(started) == ["mars", "venus"], r.output
 
 
 def test_the_default_applies_to_a_project_that_says_nothing(make):
