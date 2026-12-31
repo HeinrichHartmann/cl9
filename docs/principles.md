@@ -97,6 +97,12 @@ deleted or a customer dropped. Its means is a small blast radius: an agent sees 
 against an agent that turns rogue and tries to break out, and adds no machinery for it (a second approver, rights an agent cannot write).
 A safeguard is worth having when it stops an accident cheaply: a yes on the terminal before something unusual, a record of what was agreed.
 
+### Flags every command shares
+- **Infos and warnings never stop a command; errors stop it.**
+- **`--fix`** repairs what the command found, then goes on (as in `cl9 doctor --fix`).
+- **`--yes`** answers the command's question on the terminal. Without a terminal, a command that would only warn goes on, printing the warning; one
+  that needs a yes stops.
+
 ## 11. One standard, no legacy paths
 There is one current standard. `cl9 doctor --fix` upgrades every project to it (ADR 0004); there is no code for older shapes.
 
