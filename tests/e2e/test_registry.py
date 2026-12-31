@@ -641,6 +641,40 @@ def test_a_retired_node_and_a_project_imported_elsewhere(sandbox, server):
     assert set(states(sandbox).values()) == {"active"} and "node" not in index(sandbox.cl9_home)
 
 
+def test_one_import_from_a_retired_node_brings_back_only_that(sandbox, server):
+    venus = server.project("venus")
+    io = server.project("io")
+    imports(sandbox, "ssh://server")
+    sandbox.cl9("registry", "retire", "ssh://server")
+    assert "changed 1" in imports(sandbox, f"ssh://server{venus}").stdout
+    assert states(sandbox) == {("venus", f"ssh://server{venus}"): "active", ("io", f"ssh://server{io}"): "stopped"}
+    assert "node" not in index(sandbox.cl9_home)
+    assert "found again" in sandbox.cl9("registry", "refresh").stdout
+    assert set(states(sandbox).values()) == {"active"}
+
+
+@pytest.mark.parametrize(("closed", "mode"), [(".cl9", 0), ("cl9.toml", 0), (".", 0o400), (".cl9 of standard 5", 0)])
+def test_what_may_not_be_looked_at_is_not_gone(sandbox, closed, mode):
+    mars = sandbox.project("mars")
+    if closed == ".cl9 of standard 5":  # its only manifest is in the closed folder
+        (mars / ".cl9").mkdir(exist_ok=True)
+        (mars / "cl9.toml").rename(mars / ".cl9/project.toml")
+        closed = ".cl9"
+    path = mars / closed
+    if closed == ".cl9":
+        path.mkdir(exist_ok=True)
+    before, was = (sandbox.cl9_home / "index.toml").read_text(), path.stat().st_mode
+    path.chmod(mode)
+    try:
+        r = sandbox.cl9("registry", "refresh", check=False)
+    finally:
+        path.chmod(was)
+    assert "stopped" not in r.stdout and "Traceback" not in r.stderr, r.stdout + r.stderr
+    assert index(sandbox.cl9_home)["project"][0]["found"] and list(states(sandbox).values()) == ["active"]
+    if r.returncode:  # it could not be told: nothing is noted
+        assert "cannot be read" in r.stdout and (sandbox.cl9_home / "index.toml").read_text() == before
+
+
 def test_forget(sandbox):
     mars = sandbox.project("mars")
     venus = sandbox.project("venus")
@@ -710,3 +744,30 @@ def test_the_index_of_before_is_converted_once(sandbox):
     assert [b.read_text() for b in (sandbox.cl9_home / "backups").glob("*/index.toml")] == [before]
     states(sandbox)
     assert path.read_text() == after and len(list((sandbox.cl9_home / "backups").iterdir())) == 1
+
+
+def test_a_conversion_that_cannot_be_saved_is_backed_up_once(sandbox):
+    mars = sandbox.project("mars")
+    before = f'[[project]]\nuuid = "{uuid(mars)}"\npath = "{mars}"\n'
+    (sandbox.cl9_home / "index.toml").write_text(before)
+    backups = sandbox.cl9_home / "backups"
+    shutil.rmtree(backups, ignore_errors=True)
+    backups.mkdir()
+    sandbox.cl9_home.chmod(0o500)  # the backup can be made, the index not replaced
+    try:
+        for _ in range(3):
+            assert list(states(sandbox)) == [("mars", str(mars))]
+    finally:
+        sandbox.cl9_home.chmod(0o755)
+    assert (sandbox.cl9_home / "index.toml").read_text() == before
+    assert [b.read_text() for b in backups.glob("*/index.toml")] == [before]
+
+
+def test_refresh_of_an_index_with_numbers_says_that_nothing_is_written(sandbox):
+    mars = sandbox.project("mars")
+    before = f'next_id = 2\n\n[[project]]\nid = 1\nuuid = "{uuid(mars)}"\npath = "{mars}"\n'
+    (sandbox.cl9_home / "index.toml").write_text(before)
+    shutil.rmtree(mars)
+    r = sandbox.cl9("registry", "refresh", check=False)
+    assert r.returncode == 1 and "stopped" not in r.stdout and "nothing was written" in r.stderr, r.stdout + r.stderr
+    assert (sandbox.cl9_home / "index.toml").read_text() == before

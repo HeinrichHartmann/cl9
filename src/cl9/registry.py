@@ -25,8 +25,9 @@ import click
 
 from . import env, index, location, projects
 from .location import Location
-from .manifest import Manifest, ManifestError, manifest_file, worktree
+from .manifest import MANIFEST, Manifest, ManifestError, manifest_file, worktree
 from .migration import Record, hindrance, in_migration
+from .migrations import m0006
 from .project import Project
 from .providers import ssh
 
@@ -84,18 +85,29 @@ def _save_seen(uuids: list[str]) -> None:
 
 # ---- looking at folders -------------------------------------------------------------------------
 
+def _tell(file: Path) -> None:
+    """OSError when it cannot be told whether the file is there. `Path.is_file` does not say: from Python 3.14 on it is False
+    also for what may not be looked at."""
+    try:
+        os.stat(file)
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+
+
 def _at_path(path: Path) -> dict:
     """What is at this folder: the project, what its agent does, or what is wrong."""
     row = {"path": str(path), "uuid": "", "project": "", "agent": None, "outdated": False, "problem": ""}
     try:
         os.listdir(path)
+        for file in (path / MANIFEST, path / m0006.OLD):  # silence is not absence (ADR 0031 §7)
+            _tell(file)
         if not manifest_file(path):
             return row | {"problem": NOTHING}
         m = Manifest.load(path)
         record = Record.load(path)
     except (FileNotFoundError, NotADirectoryError):
         return row | {"problem": NOTHING}
-    except PermissionError:
+    except OSError:  # no permission, a broken mount: it may well be there
         return row | {"problem": CLOSED}
     except (ManifestError, RuntimeError):
         return row | {"problem": BROKEN}
@@ -461,9 +473,15 @@ def _place(p: Place, idx: index.Index, answers: dict[Location, Answer], out: Imp
 
 def apply(places: list[Place], replaced: Collection[tuple[str, str]] = (), only: bool = False) -> None:
     """Record them, found now, at their places. Entries of the same uuid that are stopped, or in `replaced`, or with `only` all
-    of them, are dropped. A node that something is added from is not retired. The index is read anew: the owner may have taken a
-    while."""
+    of them, are dropped. A node that something is added from is not retired; its other projects are noted as not there, until
+    `refresh` sees them. The index is read anew: the owner may have taken a while."""
     idx = index.load()
+    back = {str(p.at.machine) for p in places if p.at} & idx.retired.keys()
+    for r in idx.remote:
+        if index.node_of(r.location) in back:
+            r.found, r.observed = False, index.now()
+    for node in back:
+        del idx.retired[node]
     for p in places:
         text = str(p)
         keep = lambda e, uuid=p.uuid, text=text: e.uuid != uuid or not (
@@ -472,7 +490,6 @@ def apply(places: list[Place], replaced: Collection[tuple[str, str]] = (), only:
         if p.at is None:
             idx.register(p.uuid, Path(p.path), p.name)
         else:
-            idx.retired.pop(str(p.at.machine), None)
             idx.remote.append(index.RemoteEntry(p.uuid, text, p.name, True, index.now()))
     idx.save()
     saw(p.uuid for p in places)
@@ -546,8 +563,11 @@ class Observed:
 
 def refresh(local: bool) -> list[Observed]:
     """Look at every entry: a folder here, or on a machine that answers, is found or not there, and that is noted. What cannot be
-    told changes nothing, and no entry is removed. Returns what changed and what could not be looked at."""
+    told changes nothing, and no entry is removed. Returns what changed and what could not be looked at. IndexOld: nothing
+    could be noted, so nothing is looked at."""
     before = index.load()
+    if before.old:
+        raise index.IndexOld
     looked = before.projects if local else before.entries()
     ats = {r.location: where(r) for r in looked if isinstance(r, index.RemoteEntry)}
     answers = _ask_for(list(ats.values()))
@@ -578,14 +598,13 @@ def refresh(local: bool) -> list[Observed]:
         elif not e.found and not problem:
             out.append(Observed(e.uuid, name, e.place, "found again"))
     idx = index.load()  # asking took a while
-    if not idx.old:
-        now = index.now()
-        for e in idx.entries():
-            if (e.uuid, e.place) in seen_now:
-                e.found, e.name = seen_now[(e.uuid, e.place)]
-                e.observed = now
-        if seen_now:
-            idx.save()
+    now = index.now()
+    for e in idx.entries():
+        if (e.uuid, e.place) in seen_now:
+            e.found, e.name = seen_now[(e.uuid, e.place)]
+            e.observed = now
+    if seen_now:
+        idx.save()
     saw(reached)
     return out
 

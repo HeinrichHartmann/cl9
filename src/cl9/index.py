@@ -154,6 +154,12 @@ def backup(*files: Path) -> Path:
     return bdir
 
 
+def _backed_up(path: Path) -> bool:
+    """Whether a backup holds the file as it is now. OSError."""
+    content = path.read_bytes()
+    return any(f.read_bytes() == content for f in (env.home() / "backups").glob(f"*/{path.name}"))
+
+
 def load() -> Index:
     try:
         data = tomllib.loads(file().read_text())
@@ -192,7 +198,8 @@ def _convert(idx: Index, rows: list[dict]) -> None:
     if idx.old:
         return
     try:
-        backup(file())
+        if not _backed_up(file()):  # once: a save that fails is tried again at every load
+            backup(file())
         idx.save()
     except OSError:
         pass  # not ours to write: what was read holds
