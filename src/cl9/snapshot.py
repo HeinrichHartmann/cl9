@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -177,6 +178,9 @@ def _say_rest(target: Path) -> None:
     restored = own / "restored"
     secrets = target / "secrets"
     try:
+        for folder in (target, restored):  # asked outright: whether `Path.is_dir` says that it may not look depends on Python's version
+            with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+                os.listdir(folder)
         if not secrets.is_symlink() and secrets.is_dir() and any(f.name != ".gitignore" for f in secrets.iterdir()):
             click.echo(f"the secrets are in {secrets}")
         if own.is_symlink() or restored.is_symlink() or (target / MANIFEST).is_symlink():

@@ -11,7 +11,7 @@ import pytest
 from conftest import HERE
 from test_snapshot import PASSWORD, first, ids, tty, uuid_of, with_snapshot
 
-from cl9 import resticignore
+from cl9 import resticignore, snapshot
 from cl9.providers.restic import CLEAR, PUT, STAGE
 
 pytestmark = pytest.mark.slow
@@ -478,6 +478,18 @@ def test_links_are_not_followed(tmp_path):
     (tmp_path / "web/dist").mkdir(parents=True)
     (tmp_path / "build").symlink_to(tmp_path / "web")
     assert resticignore.scan(tmp_path).unconsidered == ["web/dist"]
+
+
+@pytest.mark.skipif(not os.geteuid(), reason="root may read anything")
+def test_a_restore_closed_to_whoever_runs_cl9_is_said(tmp_path, capsys):
+    """As with a project that has a user of its own: DIR is that user's alone."""
+    closed = tmp_path / "closed"
+    closed.mkdir(mode=0)
+    try:
+        snapshot._say_rest(closed)
+    finally:
+        closed.chmod(0o700)
+    assert "is closed to you" in capsys.readouterr().out
 
 
 def test_a_conversation_that_is_not_there_is_named(sandbox):
