@@ -26,6 +26,8 @@ Work is driven from beads (`bd ready`). Each bead has a label saying who does it
 
 The master agent picks one ready bead at a time and delegates it. Everything goes straight to main: no branches, no pull requests (owner, 2026-12-31). CI runs on every push to main; a red run is fixed first.
 
+**Every subagent that changes files works in a worktree of its own**, never in the master's folder: `git worktree add --detach .claude/worktrees/<bead-id> origin/main`. It commits there, then `git pull --rebase origin main` and `git push origin HEAD:main`, and the worktree is removed. The master commits only named paths (`git commit -- PATHS`), never `-a`.
+
 **Escalation.** A subagent that does not know what to do stops and reports a question; the master
 records it as a bead (`bd create ... -l question`, blocking the work). If the master cannot answer
 it from the ADRs and specs either, it creates an `owner` bead that blocks the affected work and
