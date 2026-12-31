@@ -1,6 +1,6 @@
 # cl9 v2 design
 
-Status: draft, 2026-12-24. Decisions are recorded as ADRs in `adr/`; this document is the
+Status: draft, 2026-12-24. Decisions are recorded as ADRs in `adr/` and measured against `principles.md`; this document is the
 overall picture that ties them together. Read it before building a feature.
 
 ## 1. What cl9 is

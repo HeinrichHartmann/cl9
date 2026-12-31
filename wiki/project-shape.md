@@ -3,7 +3,7 @@ type: topic
 id: project-shape
 title: The project shape
 updated: '2026-12-24'
-sources: [adr/0001-v2-project-standard.md, adr/0003-agents-md-cl9-section.md]
+sources: [docs/adr/0001-v2-project-standard.md, docs/adr/0003-agents-md-cl9-section.md]
 tags: [standard]
 ---
 # The project shape

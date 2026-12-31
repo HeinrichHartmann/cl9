@@ -3,7 +3,7 @@ type: topic
 id: what-is-cl9
 title: What cl9 is
 updated: '2026-12-26'
-sources: [adr/0001-v2-project-standard.md]
+sources: [docs/adr/0001-v2-project-standard.md]
 tags: [overview]
 ---
 # What cl9 is

@@ -3,7 +3,7 @@ type: topic
 id: wiki
 title: The wiki
 updated: '2026-12-24'
-sources: [adr/0001-v2-project-standard.md]
+sources: [docs/adr/0001-v2-project-standard.md]
 tags: [standard, knowledge]
 ---
 # The wiki

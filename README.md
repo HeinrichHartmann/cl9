@@ -5,7 +5,7 @@
 `cl9` scaffolds and lints projects so a federation of agent-run workspaces looks and
 works the same way. It does **not** start, configure or track agent sessions; harnesses
 (Claude Code, OpenCode) run stock, inside a screen manager (Herdr) and optionally a
-sandbox (nono). Design: [`adr/0001-v2-project-standard.md`](adr/0001-v2-project-standard.md).
+sandbox (nono). Design: [`docs/adr/0001-v2-project-standard.md`](docs/adr/0001-v2-project-standard.md).
 v1 (the session manager) lives on the `v1` branch.
 
 ## The standard
@@ -55,7 +55,7 @@ cl9 cron list [--json]                                         # each scheduled 
 `cl9 doctor` and `cl9 global doctor` warn when the project's folder, `$CL9_HOME` or the swap is not on an encrypted disk: on Linux a `crypt` device below the
 file system (LUKS), on macOS FileVault; what lies in memory only, such as zram swap, needs none. Where they cannot tell, such as in a container or on a network file system, they say so. It is
 a warning only: the exit code stays as it is, also with `--strict`, and `--fix` does not change it. Encrypting the disk is up to you; for a recommended setup see the
-appendix of [`adr/0029-trusted-disk-and-secret-files.md`](adr/0029-trusted-disk-and-secret-files.md).
+appendix of [`docs/adr/0029-trusted-disk-and-secret-files.md`](docs/adr/0029-trusted-disk-and-secret-files.md).
 
 Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index.toml`). Skills install under
 `$CL9_SKILL_HOME` (default `HOME`).
@@ -63,7 +63,7 @@ Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index
 ### Which project
 
 A project has a `uuid`, made once, and a `name`, the owner's to change. It has no number
-([`adr/0026-uuids-and-names.md`](adr/0026-uuids-and-names.md)). Wherever a command takes a project, give its name or the
+([`docs/adr/0026-uuids-and-names.md`](docs/adr/0026-uuids-and-names.md)). Wherever a command takes a project, give its name or the
 beginning of its uuid (at least 4 characters); upper and lower case do not matter. It must fit exactly one project, else cl9
 lists what fits and does nothing. Lists show 4 characters of the uuid, more where 4 are not unique; `--json` has all of it.
 
@@ -104,7 +104,7 @@ cl9 daemon install                 # cl9d does not start on records with numbers
 
 ### The agent
 
-A project's agent is a conversation; a process is brought up to work on it and ended again ([`adr/0024-agents.md`](adr/0024-agents.md)).
+A project's agent is a conversation; a process is brought up to work on it and ended again ([`docs/adr/0024-agents.md`](docs/adr/0024-agents.md)).
 
 ```toml
 [agent]
@@ -121,7 +121,7 @@ cl9 agent reset                # forget the conversation; the next start begins 
 
 ### Isolation
 
-`provider` under `[isolation]` in `.cl9/project.toml` ([`adr/0021-isolation.md`](adr/0021-isolation.md)):
+`provider` under `[isolation]` in `.cl9/project.toml` ([`docs/adr/0021-isolation.md`](docs/adr/0021-isolation.md)):
 
 | | Writes | Reads | On |
 |---|---|---|---|
@@ -145,7 +145,7 @@ cd /home/cl9-NAME/FOLDER && cl9 activate && cl9 agent start
 ```
 
 A running agent first writes down what is in work, is stopped, and is started again in the new place
-([`adr/0027-migrations.md`](adr/0027-migrations.md)). After a failure the same command goes on. `cl9 doctor --fix --yes` moves nothing;
+([`docs/adr/0027-migrations.md`](docs/adr/0027-migrations.md)). After a failure the same command goes on. `cl9 doctor --fix --yes` moves nothing;
 for a project that is set up it repairs what the user's home lacks and the sudo rule.
 
 **The way back**, `cl9 migrate isolation none --to PATH`, moves the folder to PATH, which must not exist or be empty, and makes it
@@ -155,7 +155,7 @@ yours again. The Linux user stays, with its home. From then on what the agent wr
 Always do this from the same account of yours, a normal user with `sudo`, not root. cl9 gives that account access to the
 project and offers a sudo rule that lets it act as the project users, and only as them, without a password.
 
-It also fills the new home ([`adr/0022-tools-and-home-of-a-project-user.md`](adr/0022-tools-and-home-of-a-project-user.md)): answers to
+It also fills the new home ([`docs/adr/0022-tools-and-home-of-a-project-user.md`](docs/adr/0022-tools-and-home-of-a-project-user.md)): answers to
 Claude's first questions, the name for commits, the key named in `core.sshCommand`, cl9's skill. The tools come from mise at the first
 `cl9 agent start`, which takes a moment. `CLAUDE_CODE_OAUTH_TOKEN` is passed on when the terminal has it; otherwise log in to Claude once as that
 user. For GitHub, see Secrets.
@@ -165,7 +165,7 @@ The conversation does not move along; a new one begins.
 
 With `provider = "envdir"` under `[secrets]`, the default for new projects, there is one file for each secret, `secrets/NAME` in the project's
 folder: the file's name is the variable, its content the value
-([`adr/0029-trusted-disk-and-secret-files.md`](adr/0029-trusted-disk-and-secret-files.md)). `cl9 agent start` and `cl9 run` set them all for
+([`docs/adr/0029-trusted-disk-and-secret-files.md`](docs/adr/0029-trusted-disk-and-secret-files.md)). `cl9 agent start` and `cl9 run` set them all for
 what they start; one line end at the end of a file is left out. A file whose name cannot be a variable, such as `server.pem`, is not set, nor is one with NUL bytes or too large for one (about 128 KB), and
 hidden files are no secrets. `cl9 init` and `cl9 doctor --fix` make the folder, with a `.gitignore` of its own, so that git takes nothing of it.
 A folder `secrets` that has files and not that `.gitignore` is left alone, and `cl9 doctor` says so. With `provider = "none"`, which a manifest
@@ -186,7 +186,7 @@ With `-p` the commands also work for a project on another machine, `set` and `li
 ### Backup
 
 A project backs itself up with [restic](https://restic.net) 0.17 or newer, if its manifest says where to
-([`adr/0028-backup.md`](adr/0028-backup.md)):
+([`docs/adr/0028-backup.md`](docs/adr/0028-backup.md)):
 
 ```toml
 [backup]
@@ -229,7 +229,7 @@ cl9 -p planets backup create                              # the first time: show
 ### Scheduled prompts
 
 `cl9 daemon run` sends the prompts of `$CL9_HOME/cron.toml` to the projects' master agents
-([`adr/0018-daemon-and-scheduled-prompts.md`](adr/0018-daemon-and-scheduled-prompts.md)). Only the owner writes this file;
+([`docs/adr/0018-daemon-and-scheduled-prompts.md`](docs/adr/0018-daemon-and-scheduled-prompts.md)). Only the owner writes this file;
 cl9 reads it, and there is none in a project.
 
 ```toml
@@ -303,7 +303,7 @@ cl9 -p math migrate location ssh://box/~/Projects/math    # between two others; 
 ```
 
 It runs where you type it, also with `-p`, and shows a plan before it asks
-([`adr/0027-migrations.md`](adr/0027-migrations.md) §4).
+([`docs/adr/0027-migrations.md`](docs/adr/0027-migrations.md) §4).
 
 - **Comes along**: the folder with uncommitted work, local tickets and `secrets/`, what the agent noted for itself about the project, uuid and name.
 - **Does not**: logins and keys outside the folder, the conversation (the agent writes `.cl9/handover.md` first), `node_modules`, `.venv`, `__pycache__`, and links that
@@ -330,7 +330,7 @@ make install # uv tool install
 ```
 
 A project is made of parts (storage, environment, wiki, tasks, presentations, screen, agent), each run by a provider:
-[`adr/0016-project-and-providers.md`](adr/0016-project-and-providers.md). The rules for a new provider are in
+[`docs/adr/0016-project-and-providers.md`](docs/adr/0016-project-and-providers.md). The rules for a new provider are in
 `src/cl9/parts.py`; `tests/unit/test_architecture.py` checks them.
 
 ## UI
@@ -359,5 +359,5 @@ tmux server. They are isolated only through `CL9_HOME`, `CL9_SKILL_HOME`, `CL9_C
 playground with the real `bd` (skipped without it). To extend the harness, use the `sandbox` fixture
 (`sandbox.project(...)`, `playground(sandbox)`, `old_project(sandbox)`, `sandbox.cl9(...)`, the `tmux`
 fixture) and add a stage to `tests/e2e/test_lifecycle.py`. Philosophy:
-[`adr/0007-testing-philosophy.md`](adr/0007-testing-philosophy.md); contract:
+[`docs/adr/0007-testing-philosophy.md`](docs/adr/0007-testing-philosophy.md); contract:
 `openspec/specs/e2e-harness/spec.md`.

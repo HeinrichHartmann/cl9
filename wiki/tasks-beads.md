@@ -3,7 +3,7 @@ type: topic
 id: tasks-beads
 title: Tasks are beads
 updated: '2026-12-26'
-sources: [adr/0002-tasks-beads-only.md]
+sources: [docs/adr/0002-tasks-beads-only.md]
 tags: [standard, tasks]
 ---
 # Tasks are beads

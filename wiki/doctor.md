@@ -3,7 +3,7 @@ type: topic
 id: doctor
 title: doctor and --fix
 updated: '2026-12-26'
-sources: [adr/0004-versioned-migrations.md, adr/0008-doctor-fix-plan-and-apply.md, adr/0016-project-and-providers.md]
+sources: [docs/adr/0004-versioned-migrations.md, docs/adr/0008-doctor-fix-plan-and-apply.md, docs/adr/0016-project-and-providers.md]
 tags: [commands]
 ---
 # doctor and --fix
