@@ -37,6 +37,7 @@ from . import (
     sending,
     skills,
     snapshot,
+    transfer,
 )
 from .broadcast import (
     CHOSEN,
@@ -138,7 +139,10 @@ def _for_project(ctx: click.Context, which: str, local: bool, words: list[str]) 
             ctx.exit(registry.run(found, ["secrets", "set", "--", secret], os.fsencode(value)))
         if sys.stdin.isatty() and not sys.stdout.isatty():
             raise click.UsageError("the value would show on the screen: do not pipe the output of `secrets set`")
-    ctx.exit(registry.run(found, words))
+    code = registry.run(found, words)
+    if name is export_ and code == 0:
+        registry.gone(found.uuid, str(found.at))
+    ctx.exit(code)
 
 
 def _moved_from(which: str, local: bool, target: str | None) -> registry.Place:
@@ -554,6 +558,43 @@ def snapshot_restore(id: str) -> None:
 def snapshot_drop(wanted: str) -> None:
     """Delete one snapshot, and what only it needed; asks on the terminal. It cannot be undone."""
     snapshot.drop(here(), wanted)
+
+
+@main.command("export", cls=OneProject)
+@click.option("--to", "store", metavar="STORE", help="A restic repository location; default: `snapshot.location` in cl9.toml")
+@click.option("--delete", is_flag=True, help="Remove the folder, once the snapshot is listed")
+@click.option("--force", is_flag=True, help="Also when the agent is working or waits, or cache folders are undecided")
+@click.option("--yes", is_flag=True, help="Do not ask: make the repository for the first snapshot, and remove the folder with --delete")
+def export_(store: str | None, delete: bool, force: bool, yes: bool) -> None:
+    """Take this project off this machine: stop its agent, take a snapshot, note it as not there. The folder says where it went,
+    and cl9 starts nothing in it any more. The operator's command, not the project's agent's."""
+    transfer.export(here(), store, delete, force, yes)
+
+
+@main.command("import")
+@click.argument("source", metavar="STORE/UUID|DIR")
+@click.argument("node", required=False, metavar="[ssh://NODE]")
+@click.option("--to", metavar="DIR", help="Where to put it; default: the folder NAME in `projects.root` of node.toml")
+@click.option("--yes", is_flag=True, help="Start the agent although its isolation differs from the node's default, and open an "
+              "exported folder again, without asking. Commands as root are asked nevertheless")
+def import_(source: str, node: str | None, to: str | None, yes: bool) -> None:
+    """Open a project here or on NODE: STORE/UUID unpacks its latest snapshot, registers it and resumes its conversation; DIR, a
+    folder with cl9.toml such as a clone, is registered where it is."""
+    if node is not None:
+        at = _location(node)
+        if at is None or at.path:
+            raise click.UsageError("give the machine alone, ssh://[user@]server; the folder there with --to")
+        if click.get_current_context().meta[LOCAL_ONLY]:
+            raise click.UsageError("--local: the node is another machine")
+        transfer.import_there(at, source, to, yes)
+        return
+    if (project := transfer.import_(source, to, yes)) is None:
+        return
+    try:
+        _may_start(project, yes)
+        _start(project)
+    except click.ClickException as e:
+        click.echo(f"warning: not started: {e.format_message()}\n`cl9 agent start` in {project.path} resumes the conversation", err=True)
 
 
 command(group(BOTH, "wiki", "This project's knowledge, in wiki/."), "list", changes=False)(_json(lists.pages))

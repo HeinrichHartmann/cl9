@@ -16,14 +16,14 @@ Each step: a Sonnet subagent in a worktree of its own, on main, `make test` befo
 - [x] 3.2 `agent start` asks once when the project's isolation differs from the node's default; `--yes`; kept in `state.json`
 
 ## 4. Export and import
-- [ ] 4.1 `cl9 export [--to STORE] [--delete]`: close the sessions, snapshot, record the observation "not there" in the registry (the entry stays, ADR 0031 §7), mark the folder; with `--delete` remove it after the snapshot was checked; it refuses on undecided cache folders unless `--force` (reuses `snapshot.undecided_caches`)
-- [ ] 4.2 `cl9 import STORE/UUID [ssh://NODE] [--to DIR]`: unpack, place (`none`/`nono`: `--to` or `ROOT/NAME`; `unix-user`: the user and its home), register, resume
-- [ ] 4.3 `cl9 import DIR`: a plain clone registered in place
-- [ ] 4.4 A CI test moves a Claude conversation to another folder and resumes it (fake claude), and the import refuses an older harness
+- [x] 4.1 `cl9 export [--to STORE] [--delete]`: close the sessions, snapshot, record the observation "not there" in the registry (the entry stays, ADR 0031 §7), mark the folder; with `--delete` remove it after the snapshot was checked; it refuses on undecided cache folders unless `--force` (reuses `snapshot.undecided_caches`)
+- [x] 4.2 `cl9 import STORE/UUID [ssh://NODE] [--to DIR]`: unpack, place (`none`/`nono`: `--to` or `ROOT/NAME`; `unix-user`: the user and its home), register, resume
+- [x] 4.3 `cl9 import DIR`: a plain clone registered in place
+- [x] 4.4 A CI test moves a Claude conversation to another folder and resumes it (fake claude), and the import refuses an older harness
 
 ## 4b. Registry (ADR 0031 §7)
 - [x] 4b.1 Entries keep facts: uuid, name, location, last observation (found / not there, time); nodes keep `retired` with its time; state is derived (active, stopped, unknown), never set
-- [x] 4b.2 `refresh` observes only and never removes; `export` observes "not there" (with 4.1, `export` is not built yet); `cl9 registry retire ssh://NODE`; `cl9 registry forget UUID`
+- [x] 4b.2 `refresh` observes only and never removes; `export` observes "not there"; `cl9 registry retire ssh://NODE`; `cl9 registry forget UUID`
 - [x] 4b.3 Two active locations for one uuid: flagged by `cl9 list` and `doctor`; `list` hides stopped entries, `--all` shows them
 - [x] 4b.4 Only `init` and `import` register; other commands in an unregistered folder with `cl9.toml` say `cl9 import .`; `global doctor --fix` no longer removes entries
 - [x] 4b.5 Tests: a folder removed by hand, a node that does not answer, a retired node, forget, two active locations, an archive copy not registered

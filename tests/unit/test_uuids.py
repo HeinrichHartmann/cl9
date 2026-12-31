@@ -293,7 +293,7 @@ def test_an_index_with_numbers_is_read_and_not_written(fleet, tmp_path):  # noqa
     for root in (fleet.root / "alpha", new, tmp_path / "moved"):
         r = CliRunner().invoke(main, ["doctor", str(root), "--fix"])
         assert r.exit_code == 0 and "failed" not in r.output, r.output
-    assert "not registered here" not in r.output or "cl9 registry import ." in r.output
+    assert "not registered here" not in r.output or "cl9 import ." in r.output
     assert tomllib.loads((new / "cl9.toml").read_text())["uuid"]
     other = tmp_path / "other"
     other.mkdir()

@@ -37,6 +37,18 @@ SKILL = ".agents/skills/cl9/SKILL.md"
 HARNESS = "harness.json"  # in a snapshot: the harness and its version
 SESSION = re.compile(r"[A-Za-z0-9_-]+")
 SUFFIX = '.cl9/hooks/status.sh"'  # recognises cl9's entries whatever root they point at
+# $1 what a snapshot kept, which is removed once all is copied; then pairs: the name's source, its place. No link is copied over as
+# the file it points to
+PLACE = '''umask 077
+root=$1; shift
+while [ $# -gt 0 ]; do
+  if [ -L "$1" ]; then :
+  elif [ -d "$1" ]; then mkdir -p "$2" && chmod -R u+w "$2" && cp -Rpf "$1/." "$2/" || exit 1
+  elif [ -e "$1" ]; then mkdir -p "$(dirname "$2")" && cp -pf "$1" "$2" || exit 1
+  fi
+  shift 2
+done
+chmod -R u+w "$root" && rm -rf "$root"'''
 
 
 class SettingsError(PartError):
@@ -236,6 +248,15 @@ class ClaudeCode(Agent):
             files |= {f"{session}.jsonl": notes.parent / f"{session}.jsonl", session: notes.parent / session,
                       f"file-history/{session}": home / "file-history" / session}
         return files
+
+    def place(self, source: Path) -> None:
+        files = self.memory()
+        if files is None:
+            raise PartError(f"cl9 cannot carry the conversation of {self.project.spec.agent.provider}")
+        pairs = [str(x) for name, there in files.items() for x in (source / name, there)]
+        r = capture(["sh", "-c", PLACE, "sh", str(source), *pairs], cwd=self.project.path)
+        if r.returncode != 0:
+            raise PartError(f"the conversation is not in its place, it stays in {source}: {r.stderr.strip()[-300:]}")
 
     def export(self) -> dict[str, str]:
         """Which harness, in which version, and whether its conversation is there to be taken."""

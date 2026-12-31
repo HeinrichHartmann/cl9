@@ -11,3 +11,5 @@ the build.
 - **The isolation question** is kept in `.cl9/state.json` as `{"isolation": {"agreed": "<provider>", "default": "<node default>"}}`.
 - **A plain clone**: `cl9 import DIR` on a folder that has `cl9.toml` and is not registered registers it in place, after the nesting check.
 - **Nested projects** are refused everywhere (owner, 2026-12-31).
+- **Placing the conversation** is the `Agent`'s `place` (ADR 0031 §4), run as the user the project runs as.
+- **The harness's version** is compared only with the recorded one. Nothing cheap says what the latest release is, so `export` warns of none.

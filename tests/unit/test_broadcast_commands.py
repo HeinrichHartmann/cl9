@@ -10,8 +10,8 @@ from cl9.broadcast import DEEPEST, _parse, gather
 from cl9.cli import main
 from cl9.manifest import Manifest
 
-# not about one project, so there is nothing to repeat; and `migrate`: each project's plan needs a yes of its own (ADR 0027)
-ABOUT_ALL = {"migrate", "list", "init", "ui", "broadcast", "skill", "global", "daemon", "cron", "registry", "_look", "_at", "_watch", "_end"}
+# not about one project, so there is nothing to repeat (`import` makes one); and `migrate`: each project's plan needs a yes of its own (ADR 0027)
+ABOUT_ALL = {"import", "migrate", "list", "init", "ui", "broadcast", "skill", "global", "daemon", "cron", "registry", "_look", "_at", "_watch", "_end"}
 
 
 def leaves(group: click.Group, path: tuple[str, ...] = ()) -> dict[tuple[str, ...], click.Command]:
@@ -22,7 +22,7 @@ def leaves(group: click.Group, path: tuple[str, ...] = ()) -> dict[tuple[str, ..
 
 
 def per_project() -> dict[tuple[str, ...], click.Command]:
-    one = {("secrets", "get"), ("snapshot", "restore"), ("snapshot", "drop")}  # a value, a folder, a yes, a terminal: for one
+    one = {("secrets", "get"), ("snapshot", "restore"), ("snapshot", "drop"), ("export",)}  # a value, a folder, a yes, a terminal, leaving: for one
     return {p: c for p, c in leaves(main).items() if p[0] not in ABOUT_ALL and p not in one}
 
 

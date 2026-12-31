@@ -82,7 +82,8 @@ Claude Code keeps a conversation in `~/.claude/projects/<the folder's path, enco
 tool results) and `memory/`; and checkpoints in `~/.claude/file-history/<id>/`. A snapshot takes them; import puts them under the encoded name
 of the new path. Tried on 2026-12-31 (Claude Code 2.1.358): `claude --resume ID` in another folder knew the conversation, also with the old
 paths left inside the file.
-- The snapshot records the harness's version. `export` warns when the installed Claude Code is not the latest.
+- The snapshot records the harness's version, and `import` refuses an older one. (A warning by `export` when the installed Claude Code
+  is not the latest is not built: nothing cheap says what the latest is.)
 - The format is not a documented interface: a test on CI moves a conversation as above, so a change shows.
 - Each `Agent` provider (0016) knows its own files; one that cannot carry them says so.
 

@@ -308,7 +308,7 @@ def test_doctor_moved_copied_symlinked(tmp_path):
     shutil.rmtree(copy)
     moved = tmp_path / "moved"
     a.rename(moved)
-    assert "moved" in texts(moved) and "cl9 registry import ." in texts(moved)
+    assert "moved" in texts(moved) and "cl9 import ." in texts(moved)
     fix(moved)
     assert [e.path for e in index.load().projects] == [str(a.resolve())]
     import_(moved)

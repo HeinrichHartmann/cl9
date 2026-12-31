@@ -14,7 +14,7 @@
 # Notification events carry "notification_type": permission_prompt for the trust question and the block;
 # FAKE_CLAUDE_IDLE_PROMPT=1 adds an idle_prompt Notification after each finished turn.
 # Each command gets {"session_id", "hook_event_name", "cwd"} on stdin. No hooks: skipped silently.
-[ "$1" != --version ] || { echo "2.1.358 (Claude Code)"; exit 0; }
+[ "$1" != --version ] || { echo "${FAKE_CLAUDE_VERSION:-2.1.358} (Claude Code)"; exit 0; }
 session=""
 question='"notification_type":"permission_prompt"'
 while [ $# -gt 0 ]; do

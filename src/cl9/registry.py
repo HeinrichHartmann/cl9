@@ -26,7 +26,7 @@ import click
 from . import env, index, location, projects
 from .location import Location
 from .manifest import MANIFEST, Manifest, ManifestError, manifest_file, worktree
-from .migration import Record, hindrance, in_migration
+from .migration import Record, exported, hindrance, in_migration
 from .migrations import m0006
 from .project import Project
 from .providers import ssh
@@ -36,8 +36,9 @@ MISSING = "(manifest missing)"  # what `list` says instead of a name
 PROBLEMS = {ssh.NotReached: "not reached", ssh.NoCl9: "no cl9 there", ssh.BrokenOff: "broken off", ssh.TooMuch: "wrong answer"}
 # what is wrong at a location, as `_look` says it; other machines read these
 NOTHING, OTHER, MOVED = "nothing at the location", "another project there", "moved away"  # the project is not there
+EXPORTED = "exported"  # the folder is, the project is not
 CLOSED, BROKEN = "folder cannot be read", "manifest cannot be read"  # it may well be
-GONE = (NOTHING, OTHER, MOVED)
+GONE = (NOTHING, OTHER, MOVED, EXPORTED)
 NOT_THERE = 96  # exit code of `_at` when the project is not at the path
 LOOK_LIMIT = 1024 * 1024  # bytes another machine may answer `_look` with: thousands of projects
 NAME_LIMIT, TEXT_LIMIT = 200, 4096  # characters of a name, and of anything else in that answer
@@ -119,7 +120,7 @@ def _at_path(path: Path) -> dict:
     if line := in_migration(path):  # only when there is one: fields are only added
         row["migration"] = line
     return row | {"uuid": m.uuid, "project": m.name, "agent": rec.state if rec else None,
-                  "outdated": bool(rec and agent.outdated()), "problem": MOVED if record and record.moved else ""}
+                  "outdated": bool(rec and agent.outdated()), "problem": MOVED if record and record.moved else EXPORTED if exported(path) else ""}
 
 
 def look(asked: Sequence[str]) -> list[dict]:
@@ -493,6 +494,25 @@ def apply(places: list[Place], replaced: Collection[tuple[str, str]] = (), only:
             idx.remote.append(index.RemoteEntry(p.uuid, text, p.name, True, index.now()))
     idx.save()
     saw(p.uuid for p in places)
+
+
+def imported(at: Location, uuid: str) -> Place:
+    """The project `cl9 import` has just opened on another machine, found in the registry there."""
+    a = _ask(at.machine, [])
+    rows = [r for r in a.rows if r["uuid"] == uuid and not r["problem"]]
+    if len(rows) != 1:
+        raise click.ClickException(f"{at.label}: imported there, but not added here ({a.detail or 'not found'}): `cl9 registry import {at}`")
+    r = rows[0]
+    return Place(uuid, r["project"], r["path"], Location(at.server, at.user, at.port, r["path"]))
+
+
+def gone(uuid: str, place: str) -> None:
+    """Note that the project is no longer at this place: it was just exported."""
+    idx = index.load()
+    if found := [e for e in idx.entries() if (e.uuid, e.place) == (uuid, place)]:
+        for e in found:
+            e.found, e.observed = False, index.now()
+        idx.save()
 
 
 def made(at: Location) -> Place:

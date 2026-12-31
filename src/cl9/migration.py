@@ -22,6 +22,28 @@ if TYPE_CHECKING:
 
 RECORD = Path(".cl9/migration.json")
 HANDOVER = Path(".cl9/handover.md")
+EXPORTED = Path(".cl9/exported.json")  # the mark `cl9 export` leaves: {to: STORE/UUID, snapshot, time}
+
+
+def exported(root: Path) -> str:
+    """The line that says where the project in this folder was exported to; empty when it was not."""
+    try:
+        said = json.loads((root / EXPORTED).read_text())
+        where = f"to {said['to']}, snapshot {str(said['snapshot'])[:8]}"
+    except (FileNotFoundError, NotADirectoryError):
+        return ""
+    except (OSError, ValueError, KeyError, TypeError):
+        where = f"({root / EXPORTED} cannot be read)"
+    return f"this project was exported {''.join(c for c in where if c.isprintable())}: `cl9 import {shlex.quote(str(root))}` opens it here again"
+
+
+def mark_exported(root: Path, to: str, snapshot: str) -> None:
+    path = root / EXPORTED
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.unlink(missing_ok=True)
+    with open(tmp, "x") as f:  # new: never through a link
+        f.write(json.dumps({"to": to, "snapshot": snapshot, "time": now()}) + "\n")
+    os.replace(tmp, path)
 
 
 @contextlib.contextmanager
@@ -132,6 +154,8 @@ def moving_lines() -> dict[str, str]:
 
 def hindrance(root: Path) -> str:
     """Why nothing of this project may be started or registered here now; empty when nothing speaks against it."""
+    if gone := exported(root):
+        return gone
     try:
         record = Record.load(root)
     except RuntimeError as e:

@@ -713,7 +713,7 @@ def test_a_copy_in_an_archive_is_not_registered(sandbox):
     before = (sandbox.cl9_home / "index.toml").read_text()
     for args in (["doctor"], ["doctor", "--fix"], ["info"]):
         r = sandbox.cl9(*args, cwd=old, check=False)
-        assert "cl9 registry import ." in r.stdout + r.stderr, args
+        assert "cl9 import ." in r.stdout + r.stderr, args
         assert (sandbox.cl9_home / "index.toml").read_text() == before, args
     assert "registry import" not in sandbox.cl9("info", cwd=mars).stderr
 
@@ -722,7 +722,7 @@ def test_only_init_and_import_register(sandbox):
     mars = sandbox.project("mars")
     (sandbox.cl9_home / "index.toml").write_text("")
     r = sandbox.cl9("doctor", "--fix", cwd=mars, check=False)
-    assert "not registered here: `cl9 registry import .`" in r.stdout and not (sandbox.cl9_home / "index.toml").read_text()
+    assert "not registered here: `cl9 import .`" in r.stdout and not (sandbox.cl9_home / "index.toml").read_text()
     sandbox.cl9("registry", "import", ".", "--yes", cwd=mars)
     assert [p["path"] for p in index(sandbox.cl9_home)["project"]] == [str(mars)]
 

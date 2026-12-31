@@ -225,5 +225,8 @@ class UnknownAgent(Agent):
     def here(self) -> str:
         return ""
 
+    def place(self, source: Path) -> None:
+        raise PartError("the agent's provider is unknown to this cl9: its conversation is not carried")
+
     def command(self) -> list[str]:
         raise PartError(f"unknown agent provider {self.project.spec.agent.provider!r}")

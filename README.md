@@ -45,6 +45,8 @@ cl9 msg ls|show <id> [--json]                                  # messages sent t
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
 cl9 snapshot create | list                                   # the whole project, with restic and the password and key of whoever runs it; see Snapshots
 cl9 snapshot restore [ID] | drop SNAPSHOT-ID
+cl9 export [--to STORE] [--delete] [--force] [--yes]           # take the project off this machine, see "Moving a project"
+cl9 import STORE/UUID [ssh://NODE] [--to DIR] [--yes] | DIR    # open it here or there; or register a folder with cl9.toml, such as a clone
 cl9 broadcast [-p PROJECTS] [-l key=value]... [--local] [--yes] [--keep-going] [--json] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt), see "Broadcast"
 cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
@@ -219,11 +221,19 @@ The password and the bucket key are **the owner's** (cl9 never makes one) and co
 of whoever runs `cl9 snapshot`, as it is, so the project and its agent need not hold them
 ([ADR 0031](docs/adr/0031-node-and-project.md) §6).
 
+Set them for the command only, never in the shell's profile, where every agent started from that shell would have them: a small wrapper
+of your own, readable by you alone, does it.
+
 ```bash
+#!/bin/sh
+# ~/bin/cl9-store: `cl9-store -p planets snapshot create`
 export RESTIC_PASSWORD_COMMAND='pass show restic'            # or RESTIC_PASSWORD_FILE, or RESTIC_PASSWORD; without it nobody can restore
 export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…           # these two for s3:
-cl9 -p planets snapshot create                               # the first time: shows the size and asks
+exec cl9 "$@"
 ```
+
+The first snapshot shows the size and asks. `import` also starts the agent: where that starts the screen manager's server (tmux not yet
+running, say), the server and the agent inherit these variables. Have it running before.
 
 - A project that is to snapshot itself (a scheduled run on a node) gets its own as [secrets](#secrets), an explicit grant:
   `cl9 -p planets secrets set SNAPSHOT_RESTIC_PASSWORD` (and `SNAPSHOT_AWS_ACCESS_KEY_ID`, `SNAPSHOT_AWS_SECRET_ACCESS_KEY`).
@@ -240,7 +250,7 @@ cl9 -p planets snapshot create                               # the first time: s
 
 - **Restore** replaces the project in place: the snapshot is unpacked into `.<folder>.cl9-restoring` beside it, then the two change
   places. The folder from before stays as `.<folder>.cl9-before-<UTC time>`, with what snapshots leave out; remove it when you are sure.
-  Refused while the agent runs, and for a project with a user of its own. Restoring elsewhere will be `cl9 import`; until then, and for
+  Refused while the agent runs, and for a project with a user of its own. Restoring elsewhere is `cl9 import`; for
   checking a repository, use restic itself: `restic -r <location>/<uuid> restore latest --target DIR`, `… check`, `… forget`.
 - **In it**: the folder with uncommitted work, `.git`, `.cl9` with local tickets, the secrets (encrypted by restic, like all of it), the agent's
   conversation and notes, and the harness's name and version. Claude Code: the recorded conversation, `memory/` and the file checkpoints.
@@ -312,7 +322,7 @@ cl9 registry forget UUID                            # stop tracking a project; i
 ```
 - It needs SSH access that works without a question, and cl9 on the other machine (`~/.local/bin` is searched too). Nothing else runs there.
 - Each machine has a registry of its own, and they are never synchronized. A project made elsewhere appears here after an import.
-- If a project has moved, commands for it stop with an error, and importing it again offers the new location. Only `cl9 init` and `cl9 registry import` add projects.
+- If a project has moved, commands for it stop with an error, and importing it again offers the new location. Only `cl9 init`, `cl9 import` and `cl9 registry import` add projects.
 - A project's state is read from what was last observed, never set: active, stopped (not there, or its machine retired; `cl9 list --all` shows them) or unknown (its machine did not answer). One uuid active at two locations is an error that `list` and `doctor` report; cl9 does not choose.
 - `cl9 --local` leaves other machines out. The schedule is about the projects of its own machine.
 - `cl9 migrate location` moves a project to another machine or fetches it, see "Moving a project".
@@ -335,6 +345,28 @@ cl9 broadcast -p math,penny secrets set API_KEY             # asks once, or read
 - Of `snapshot`, `create` and `list` work under broadcast, `restore` and `drop` do not.
 
 ## Moving a project
+
+Export it here, import it there ([`docs/adr/0031-node-and-project.md`](docs/adr/0031-node-and-project.md) §3). Both are the operator's
+commands, typed outside the project, and both use [restic](#snapshots) with your credentials:
+
+```bash
+cl9-store -p planets export --to s3:https://s3.example.com/my-backups   # ends the agent, takes a snapshot; prints STORE/UUID
+cl9-store import s3:https://s3.example.com/my-backups/UUID              # here, or on a node: add ssh://server, or run it there
+```
+
+- **Export** stops the agent (`--force` when it is working or waits), takes a snapshot (`--to`, else the project's `snapshot.location`),
+  notes the project as not there in the registry and marks the folder (`.cl9/exported.json`): cl9 starts nothing in it, and `cl9 doctor`
+  says where it went. `--delete` removes the folder, once the snapshot is listed; what `.resticignore` excludes and `.cl9/local` are lost
+  with it. `cl9 import DIR` opens an exported folder again, after a yes.
+- **Import** unpacks the latest snapshot and places the project by that machine's `~/.cl9/node.toml`: `--to DIR`, else `projects.root`/NAME;
+  where projects have a user of their own, it makes the user as `cl9 migrate isolation unix-user` does (the commands as root are shown and
+  asked). It puts the conversation where Claude Code looks for the new folder, registers the project and starts the agent, which resumes it.
+  It refuses while the uuid is active elsewhere (`cl9 registry refresh` notes what is gone), inside or around a cl9 project, and with a
+  harness older than the one that wrote the conversation.
+- Over `ssh://`, the other machine's own environment has to have the credentials: yours are not sent.
+- A clone or a copy of a project is registered with `cl9 import DIR`.
+
+`cl9 migrate location` moves a folder directly, without the conversation:
 
 ```bash
 cl9 migrate location ~/Projects/algebra                   # another path on this machine

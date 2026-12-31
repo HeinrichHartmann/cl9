@@ -28,7 +28,7 @@ from .parts import PartError, SnapshotRow
 from .project import Project, listed
 
 # never in a snapshot, relative to the project's folder: what is this machine's or this run's. The rest is `.resticignore`'s
-LEFT_OUT = (str(LOCAL_DIR), *tree.PROCESS_STATE, f"**/*{tree.MOVING}")
+LEFT_OUT = (str(LOCAL_DIR), *tree.PROCESS_STATE, str(migration.EXPORTED), f"**/*{tree.MOVING}")
 # of the harness, in the folder of what was restored
 CONVERSATION, HARNESS = "conversation", "harness.json"
 
@@ -56,12 +56,12 @@ def _part(do: Callable[[], T]) -> T:
         raise click.ClickException(str(e)) from None
 
 
-def create(project: Project, force: bool = False, yes: bool = False) -> None:
+def create(project: Project, force: bool = False, yes: bool = False) -> SnapshotRow:
     """Take a snapshot of the whole project now: the folder with uncommitted work and its secrets, its tickets, and the
     agent's conversation and notes. The first time shows the size and asks, which `yes` answers. A cache folder that nobody has decided about stops it,
     unless `force`."""
     if why := migration.hindrance(project.path) or migration.moving_lines().get(project.spec.uuid):
-        raise click.ClickException(f"no snapshot, the project is in migration: {why}")
+        raise click.ClickException(f"no snapshot: {why}")
     caches = project.caches()
     if undecided := undecided_caches(caches):
         if not force:
@@ -89,6 +89,7 @@ def create(project: Project, force: bool = False, yes: bool = False) -> None:
     harness = paths.get(HARNESS)
     if isinstance(harness, str) and (missing := json.loads(harness)["missing"]):
         click.echo(f"warning: the conversation is not in it: {missing}", err=True)
+    return done
 
 
 def undecided_caches(caches: resticignore.Caches) -> str:
@@ -178,7 +179,7 @@ def unpack(project: Project, id: str, target: Path) -> None:
 
 def _idle(project: Project) -> None:
     if why := migration.hindrance(project.path) or migration.moving_lines().get(project.spec.uuid):
-        raise click.ClickException(f"no restore, the project is in migration: {why}")
+        raise click.ClickException(f"no restore: {why}")
     if running := project.agent.status():
         raise click.ClickException(f"the agent is running in {running.terminal}: `cl9 agent stop` first; nothing done")
 
@@ -220,15 +221,25 @@ def _say_rest(target: Path) -> None:
         return
 
 
-def _say_harness(record: Path) -> None:
-    """The harness the snapshot was made with. What the file says is the agent's to write, so only plain words of it are shown."""
+def harness(record: Path) -> dict[str, str]:
+    """What a snapshot says of the harness it was made with: name, version, session, missing. Empty when it does not say. The file is
+    the agent's to write: only plain words are taken."""
+    if record.is_symlink():
+        return {}
     try:
         with record.open() as f:
             said = json.loads(f.read(65536))
-        name, version, missing = (str(said[k]) for k in ("name", "version", "missing"))
-    except (ValueError, KeyError, TypeError):
+        out = {k: str(said.get(k, "")) for k in ("name", "version", "session", "missing")}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    plain = re.fullmatch(r"[\w-]{1,30}", out["name"]) and re.fullmatch(r"[\w.+-]{0,40}", out["version"])
+    return out if plain else {}
+
+
+def _say_harness(record: Path) -> None:
+    """The harness the snapshot was made with."""
+    if not (said := harness(record)):
         return
-    if re.fullmatch(r"[\w-]{1,30}", name) and re.fullmatch(r"[\w.+-]{0,40}", version):
-        click.echo(f"made with {name} {version or '(version unknown)'}")
-    if missing and missing.isprintable():
+    click.echo(f"made with {said['name']} {said['version'] or '(version unknown)'}")
+    if (missing := said["missing"]) and missing.isprintable():
         click.echo(f"the conversation is not in it: {missing[:300]}")

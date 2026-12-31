@@ -41,6 +41,19 @@ class _Isolation(Migration):
             raise PartError(f"{e}\n{self.project.path} has been moved, the `mv` above says where to: run the command there") from None
 
 
+def set_up(there: Project, shown: list[str]) -> Project:
+    """Do what the owner agreed to, `shown`, to give this project a user of its own; the project where it is then. PartError."""
+    # asked again: the agent may have written to its memory until it was stopped
+    if new := [ln for ln in there.isolation.pending() if ln not in shown]:
+        raise PartError("more to do than you agreed to, run the command again:\n" + "\n".join(f"  {ln}" for ln in new))
+    path = there.isolation.apply()
+    project = Project.load(path)
+    if left := [ln for ln in project.isolation.pending() if ln not in shown]:
+        raise PartError("not all is set up yet, run the command again:\n" + "\n".join(f"  {ln}" for ln in left))
+    (path / AGREED).unlink(missing_ok=True)
+    return project
+
+
 class ToUser(_Isolation):
     _there: Project
     _shown: list[str]
@@ -66,16 +79,9 @@ class ToUser(_Isolation):
         return self._finding(self._set_up)
 
     def _set_up(self) -> Project:
-        # asked again: the agent may have written to its memory until it was stopped
-        if new := [ln for ln in self._there.isolation.pending() if ln not in self._shown]:
-            raise PartError("more to do than you agreed to, run the command again:\n" + "\n".join(f"  {ln}" for ln in new))
-        path = self._there.isolation.apply()
-        project = Project.load(path)
-        # before registering: the index still says where the agent's memory was
-        if left := [ln for ln in project.isolation.pending() if ln not in self._shown]:
-            raise PartError("not all is set up yet, run the command again:\n" + "\n".join(f"  {ln}" for ln in left))
-        (path / AGREED).unlink(missing_ok=True)
-        self._register(path)
+        project = set_up(self._there, self._shown)
+        # before anything asks: the index still says where the agent's memory was until now
+        self._register(project.path)
         project.secrets.fix()  # the rights given for the move opened them, as far as the file's mode says
         return project
 

@@ -373,3 +373,14 @@ def test_an_unreadable_file_makes_the_snapshot_incomplete(sandbox):
     lines = sandbox.cl9("snapshot", "list", cwd=p).stdout.splitlines()
     assert ["incomplete" in ln for ln in lines] == [False, True], lines
     assert restored(sandbox, p).stderr.count("is incomplete") == 2
+
+
+def test_export_and_import(sandbox):
+    p = sandbox.project("p")
+    with_snapshot(sandbox, p, password="")
+    (p / "draft.txt").write_text("not committed\n")
+    ident, key = uuid_of(p), {"RESTIC_PASSWORD": PASSWORD}
+    sandbox.cl9("export", "--yes", "--delete", cwd=p, env=key)
+    there = sandbox.root / "there"
+    r = sandbox.cl9("import", f"{sandbox.root / 'backups'}/{ident}", "--to", there, env=key)
+    assert "imported to" in r.stdout and (there / "draft.txt").read_text() == "not committed\n" and not p.exists()

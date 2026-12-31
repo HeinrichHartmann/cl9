@@ -26,7 +26,7 @@ PARTS = {
     "Presentations": ({"list", "get"}, {"SlidesFolder"}),
     "Snapshot": ({"create", "list", "restore", "drop"}, {"Restic", "NoSnapshot"}),
     "Screen": ({"run", "send", "close", "terminals"}, {"Herdr", "Tmux", "NoScreen"}),
-    "Agent": ({"status", "start", "stop", "outdated", "here", "memory", "command"}, {"ClaudeCode", "OpenCode", "UnknownAgent"}),
+    "Agent": ({"status", "start", "stop", "outdated", "here", "memory", "place", "command"}, {"ClaudeCode", "OpenCode", "UnknownAgent"}),
 }
 COMMON = {"diff", "fix", "help"}  # every provider has these three
 OPTIONAL = {"needs", "tools", "home", "credentials", "export"}  # with a default in Part: most parts have nothing to say to them

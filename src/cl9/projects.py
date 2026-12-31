@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 Registered = list[tuple[index.Entry, Manifest | None]]
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
-NOT_REGISTERED = "not registered here: `cl9 registry import .`"
+NOT_REGISTERED = "not registered here: `cl9 import .`"
 SHORT = 4  # characters of a uuid that are shown, and the fewest that select
 # not looked into for a project below another: what can be built or fetched again, and git's and cl9's own folders
 PASSED_OVER = (*tree.REBUILT, ".cache", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", "target", "dist", ".terraform",

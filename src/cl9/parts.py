@@ -320,6 +320,11 @@ class Agent(Part):
         cannot take any of it."""
 
     @abstractmethod
+    def place(self, source: Path) -> None:
+        """For `import`: put what a snapshot kept, in `source` by the names of `memory()`, where the harness looks for this folder, as
+        the user the project runs as, and remove `source`. PartError when it cannot."""
+
+    @abstractmethod
     def command(self) -> list[str]:
         """The whole command line that brings it back, in the project's environment."""
 
