@@ -348,7 +348,8 @@ make test    # typecheck (pyright on src), then the fast tests: unit, and short 
 make test-all  # typecheck and all tests, 5 at a time at most (JOBS=2 for fewer); CI does this
 make typecheck  # pyright on src only
 make e2e     # only the end-to-end tests (-m e2e)
-make e2e-real  # the one test against the real bd (slow, marked real_bd; not in make test)
+make e2e-real  # the tests against the real bd (marked real_bd; not in make test or CI)
+make smoke     # all tests against the real tools: bd, restic, nono (real_*); before a release, never on CI
 ```
 
 A file of tests that take long is marked `pytestmark = pytest.mark.slow`. Run the one you work on by its name: `uv run pytest tests/e2e/test_backup.py`.

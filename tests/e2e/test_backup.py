@@ -29,7 +29,7 @@ def restic_problem():
 
 
 PROBLEM = restic_problem()
-pytestmark = [pytest.mark.slow, pytest.mark.skipif(bool(PROBLEM), reason=f"{PROBLEM}: `cl9 backup` is not run against it")]
+pytestmark = [pytest.mark.real_restic, pytest.mark.skipif(bool(PROBLEM), reason=f"{PROBLEM}: `cl9 backup` is not run against it")]
 PASSWORD = "correct-horse-battery-staple"
 
 

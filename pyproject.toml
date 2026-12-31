@@ -43,6 +43,7 @@ markers = [
     "slow: a file whose tests take long; `make test` leaves it out, CI and `make test-all` run it",
     "real_bd: runs the real bd (slow); excluded by default, run with make e2e-real",
     "real_nono: runs the real nono and writes a temporary folder in the home; excluded by default, run with make e2e-nono",
+    "real_restic: runs the real restic (slow); excluded by default, run with make smoke",
     "real_sudo: creates Unix accounts; only with CL9_TEST_SUDO=1 on a throwaway Linux machine, make e2e-sudo",
 ]
-addopts = "-m 'not real_bd and not real_sudo and not real_nono'"
+addopts = "-m 'not real_bd and not real_sudo and not real_nono and not real_restic'"

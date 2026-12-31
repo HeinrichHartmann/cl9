@@ -1,9 +1,9 @@
-.PHONY: test test-all typecheck e2e e2e-real e2e-sudo e2e-nono vm-test vm-clean lint install ui ui-check ui-dev
+.PHONY: test test-all typecheck e2e e2e-real e2e-sudo e2e-nono smoke vm-test vm-clean lint install ui ui-check ui-dev
 UV ?= uv
 # tests at the same time: 5 on CI, else as many as there are CPUs, at most 5
 JOBS ?= $(if $(CI),5,auto)
 PYTEST = $(UV) run pytest -q -n $(JOBS) --maxprocesses 5 --dist worksteal
-NORMAL = not real_bd and not real_sudo and not real_nono
+NORMAL = not real_bd and not real_sudo and not real_nono and not real_restic
 test: lint $(if $(CI),test-all,typecheck)  # the fast ones; on CI all
 	$(if $(CI),,$(PYTEST) -m 'not slow and $(NORMAL)')
 test-all: typecheck
@@ -18,6 +18,8 @@ e2e-sudo:  # creates and removes Unix accounts: for CI and the VM, never on your
 	CL9_TEST_SUDO=1 $(UV) run pytest -q -m real_sudo tests/e2e/test_unix_user.py
 e2e-nono:
 	$(UV) run pytest -q -m real_nono
+smoke:  # against the real tools (bd, restic, nono): before a release and on a test machine, never on CI
+	$(UV) run pytest -q -m 'real_bd or real_restic or real_nono'
 vm-test:  # the same in a Debian VM on this machine (needs Lima)
 	tests/vm/run.sh make e2e-sudo
 vm-clean:

@@ -23,6 +23,13 @@ not have caught them.
 - **Never real Claude, never the owner's state.** Tests use only the cl9 overrides (`CL9_HOME`, `CL9_SKILL_HOME`, `CL9_CLAUDE`, `CL9_BD`, `CL9_BIN`); `CL9_CLAUDE` and `CL9_BD` only configure a provider's executable, never a redirected `HOME`.
 - **Fast**: the whole suite under 30 s; e2e marked (`-m e2e`) and skipped, not failed, when `tmux`
   (or, for `real_bd`, `bd`) is missing.
+- **Fakes on CI, real tools in a smoke test** (2026-12-31). Every outside tool cl9 calls has a fake in
+  `tests/e2e/bin/`: a small executable under the tool's name that answers simply and records the arguments
+  it got, so a test checks cl9's side of the contract (arguments, answers, errors). `make test`, `make
+  test-all` and CI use only fakes and need no tool installed. Tests against the real tool are marked
+  `real_<tool>` (`real_bd`, `real_restic`, `real_nono`), skipped when the tool does not run, and run together
+  by `make smoke`: before a release and on a test machine, never on CI. Each fake is kept honest by at least
+  one smoke test against its real tool.
 - **Spec-driven**: new behaviour starts as an OpenSpec change whose scenarios become the tests.
 
 ## Consequences
