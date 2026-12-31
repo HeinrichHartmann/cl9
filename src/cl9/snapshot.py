@@ -7,10 +7,11 @@ import contextlib
 import json
 import os
 import re
+import shlex
+import stat
 import sys
-import tempfile
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TypeVar
 
@@ -20,9 +21,8 @@ from . import migration, projects, resticignore, tree
 from .manifest import (
     LOCAL_DIR,
     MANIFEST,
+    Manifest,
     ManifestError,
-    location_problem,
-    snapshot_keys,
 )
 from .parts import PartError, SnapshotRow
 from .project import Project, listed
@@ -104,11 +104,6 @@ def snapshots(project: Project) -> None:
         click.echo(_line(s))
 
 
-def check(project: Project) -> None:
-    """Is the repository intact and readable? Reads a sample of the data."""
-    _part(project.snapshot.check)
-
-
 def drop(project: Project, wanted: str) -> None:
     if not re.fullmatch(r"[0-9a-f]+", wanted):
         raise click.ClickException(f"{wanted!r} is no ID: name one snapshot by its ID, whole or its beginning, as `cl9 snapshot list` shows it")
@@ -126,52 +121,76 @@ def drop(project: Project, wanted: str) -> None:
     _part(lambda: project.snapshot.drop(found[0].id))
 
 
-def _outside(target: Path) -> None:
-    """`target` is to be new or empty, so no project can be in it; none may be around it."""
-    if why := projects.nested(target):
-        raise click.ClickException(why)
-
-
-def restore(project: Project, id: str, to: str) -> None:
-    target = Path(os.path.abspath(os.path.expanduser(to)))
-    _outside(target)
+def restore(project: Project, id: str) -> None:
+    """Put the project back as the latest snapshot, or ID, has it: unpacked beside its folder, then the two change places.
+    The folder from before stays, under a name with the time."""
+    path = project.path
+    # the new folder is its maker's: of another user's project the one who runs cl9 could neither swap nor open it
+    if path.stat().st_uid != os.geteuid() or project.isolation.inside():
+        raise click.ClickException("restore replaces the folder, which cl9 cannot do from inside an isolation or for a project "
+                                   "with a user of its own; nothing done")
+    _idle(project)
     there = _part(project.snapshot.list)
     found = there[-1:] if id == "latest" else [s for s in there if s.id.startswith(id)]
     one = found[0] if len(found) == 1 else None  # else the tool says what is wrong
     warning = one and not one.whole and f"the snapshot {one.id[:8]} is incomplete: not all of the project could be read when it was made"
     if warning:
         click.echo(f"warning: {warning}", err=True)
-    _part(lambda: project.snapshot.restore(one.id if one else id, target))
-    click.echo(f"restored to {target}; it is not registered")
-    _say_rest(target)
-    if warning:
-        click.echo(f"warning: {warning}; what is in {target} is not all of the project", err=True)
-
-
-def restore_from(source: str, id: str, to: str, ask: Callable[[str], str]) -> None:
-    """Without the project: LOCATION/UUID says where, and the password and keys come from the environment or the terminal."""
-    location, _, uuid = source.rstrip("/").rpartition("/")
-    if not projects.UUID.fullmatch(uuid):
-        raise click.ClickException(f"--from takes LOCATION/UUID, the project's uuid last (got {source!r})")
-    if problem := location_problem(location):
-        raise click.ClickException(problem.replace("`snapshot.location`", "the location"))
-    target = Path(os.path.abspath(os.path.expanduser(to)))
+    unpacked = path.with_name(f".{path.name}.cl9-restoring")
+    if os.path.lexists(unpacked):
+        raise click.ClickException(f"{unpacked} is left from an earlier restore: look at it and remove it, then again; nothing done")
+    _part(lambda: unpack(project, one.id if one else id, unpacked))
+    _same(project, unpacked)
+    _idle(project)  # it may have been started meanwhile
+    kept = _free(path.with_name(f".{path.name}.cl9-before-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"))
     try:
-        taken = target.exists() and (not target.is_dir() or any(target.iterdir()))
+        unpacked.chmod(stat.S_IMODE(path.stat().st_mode))
+        os.rename(path, kept)
+        try:
+            os.rename(unpacked, path)
+        except OSError:
+            os.rename(kept, path)
+            raise
     except OSError as e:
-        raise click.ClickException(str(e)) from None
-    if taken:
-        raise click.ClickException(f"{target} is not a new or empty folder")
-    _outside(target)
-    missing = [n for n in snapshot_keys(location) if not (os.environ.get(n) or os.environ.get(f"SNAPSHOT_{n}"))]
-    if missing and not sys.stdin.isatty():
-        raise click.ClickException(f"set {', '.join(missing)} in the environment, or run it on a terminal to be asked")
-    for name in missing:
-        if not (value := ask(name).removesuffix("\n")):
-            raise click.ClickException("empty value, nothing restored")
-        os.environ[name] = value
-    with tempfile.TemporaryDirectory() as empty:
-        restore(Project.of_snapshot(Path(empty), location, uuid), id, str(target))
+        raise click.ClickException(f"not swapped, the project is as it was and the snapshot is in {unpacked}: {e}") from None
+    click.echo(f"{project.spec.name}: restored {path}")
+    click.echo(f"as it was before: {kept}; a shell that is in it stays there until `cd {shlex.quote(str(path))}`")
+    _say_rest(path)
+    if warning:
+        click.echo(f"warning: {warning}; what is in {path} is not all of the project", err=True)
+
+
+def _free(path: Path) -> Path:
+    """`path`, or with a number where that is taken: two restores within a second."""
+    found, nth = path, 1
+    while os.path.lexists(found):
+        nth += 1
+        found = path.with_name(f"{path.name}-{nth}")
+    return found
+
+
+def unpack(project: Project, id: str, target: Path) -> None:
+    """One snapshot of this project into `target`, a new or empty folder that is in no project. PartError when it cannot."""
+    if why := projects.nested(target):  # `target` is to be new or empty, so no project can be in it
+        raise click.ClickException(why)
+    project.snapshot.restore(id, target)
+
+
+def _idle(project: Project) -> None:
+    if why := migration.hindrance(project.path) or migration.moving_lines().get(project.spec.uuid):
+        raise click.ClickException(f"no restore, the project is in migration: {why}")
+    if running := project.agent.status():
+        raise click.ClickException(f"the agent is running in {running.terminal}: `cl9 agent stop` first; nothing done")
+
+
+def _same(project: Project, unpacked: Path) -> None:
+    """What takes the project's place has to be this project. A link in the manifest's place is the agent's to make."""
+    try:
+        same = not (unpacked / MANIFEST).is_symlink() and Manifest.load(unpacked).uuid == project.spec.uuid
+    except (OSError, ManifestError):
+        same = False
+    if not same:
+        raise click.ClickException(f"the snapshot has no {MANIFEST} of this project: nothing replaced, it is unpacked in {unpacked}")
 
 
 def _say_rest(target: Path) -> None:

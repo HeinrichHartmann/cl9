@@ -56,7 +56,7 @@ class Part(ABC):
 | `Tasks` | `list()`, `get(id)`, `comments(id)`, `create(title, text, sender, public)` | `GitHubIssues`, `Beads`, `Todoist`, `Linear`, `NoTasks` |
 | `Presentations` | `list()`, `get(id)` | `SlidesFolder` |
 | `Screen` | `run(command)`, `send(terminal, text)`, `close(terminal)`, `terminals()` (ADR 0027); step 3: `open()` | `Herdr`, `Tmux`, `NoScreen` |
-| `Snapshot` | `create(paths, exclude, agree)`, `list()`, `restore(id, target)`, `check()`, `drop(id)`, `run(args)` (ADR 0028, 0031; was `Backup`) | `Restic`, `NoSnapshot` |
+| `Snapshot` | `create(paths, exclude, agree)`, `list()`, `restore(id, target)`, `drop(id)` (ADR 0028, 0031; was `Backup`) | `Restic`, `NoSnapshot` |
 | `Agent` | `status()`, `start()`, `command()`, `memory()` (ADR 0027); step 3: `suspend()` | `ClaudeCode`, `OpenCode` |
 
 This list is exact. A further public method is a decision, made here and in the architecture test; what a

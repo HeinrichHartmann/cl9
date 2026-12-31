@@ -5,8 +5,8 @@
 secrets, and the harness's files for its conversation and notes, with the harness's version, encrypted by restic.
 
 #### Scenario: Restored elsewhere
-- **WHEN** a snapshot is restored with `--from LOCATION/UUID --to DIR` on another machine
-- **THEN** DIR has the folder, the secrets and the conversation's files, and the output names the harness's version
+- **WHEN** a snapshot is restored
+- **THEN** the folder has the files, the secrets and the conversation's files in `.cl9/restored/`, and the output names the harness's version
 
 #### Scenario: What the harness cannot give
 - **WHEN** the harness's conversation cannot be taken, or its file is not there
@@ -48,16 +48,24 @@ without `--yes` it SHALL stop, naming `--yes`.
 - **WHEN** `cl9 snapshot create --yes` runs without a terminal and there is no repository
 - **THEN** the size is shown and the snapshot is taken
 
-### Requirement: Credentials come from the caller
-cl9 SHALL pass to restic, from its own environment, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `RESTIC_PASSWORD_FILE`,
-`RESTIC_PASSWORD_COMMAND` and `RESTIC_PASSWORD`, and no other `RESTIC_*` or `AWS_*` variable except `RESTIC_CACHE_DIR`. Only what is
-missing there SHALL come from the project's `SNAPSHOT_*` secrets. Without a password from either, it SHALL be asked for on a terminal, and
-without a terminal the command SHALL stop, naming `RESTIC_PASSWORD_COMMAND` and `RESTIC_PASSWORD_FILE`. Where restic runs as a user of the
-project's own, the caller's credentials SHALL NOT be given to it. `doctor` SHALL NOT report missing secrets as errors.
+### Requirement: The environment is inherited
+restic SHALL inherit cl9's environment as it is. The project's `SNAPSHOT_*` secrets SHALL be supplied like any secret, without the
+prefix; the rule is never to have both. When restic fails for want of a password, cl9 SHALL name `RESTIC_PASSWORD_COMMAND` and
+`RESTIC_PASSWORD_FILE`. `doctor` SHALL NOT ask for secrets.
 
 #### Scenario: The operator takes it
-- **WHEN** the caller's environment has a password and the project has `SNAPSHOT_RESTIC_PASSWORD`
+- **WHEN** the caller's environment has the password and bucket key and the project has no `SNAPSHOT_*` secret
 - **THEN** restic gets the caller's
+
+### Requirement: Restore replaces the project in place
+`cl9 snapshot restore [ID]` SHALL unpack into `.<folder>.cl9-restoring` beside the project and then swap: the folder is renamed to
+`.<folder>.cl9-before-<UTC time>` and kept, its path printed, and the unpacked one takes the project's path. Uuid and registry stay.
+It SHALL refuse while the agent runs, from inside an isolation, for a folder of another user, and when what was unpacked is not this
+project.
+
+#### Scenario: The agent runs
+- **WHEN** the agent is running
+- **THEN** nothing is unpacked or renamed, and `cl9 agent stop` is named
 
 ### Requirement: The run ends with figures
 `cl9 snapshot create` SHALL end with the files new and changed, the bytes added, the total size and the cache folders left out.

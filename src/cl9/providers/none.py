@@ -49,13 +49,7 @@ class NoSnapshot(Snapshot):
     def restore(self, id: str, target: Path) -> None:
         raise PartError(NO_SNAPSHOT)
 
-    def check(self) -> None:
-        raise PartError(NO_SNAPSHOT)
-
     def drop(self, id: str) -> None:
-        raise PartError(NO_SNAPSHOT)
-
-    def run(self, args: Sequence[str]) -> int:
         raise PartError(NO_SNAPSHOT)
 
 

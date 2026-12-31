@@ -26,7 +26,17 @@ if (forced := where / f"exit-{command}").exists():
 url = os.environ["RESTIC_REPOSITORY"]
 repo = where / hashlib.sha256(url.encode()).hexdigest()[:16]
 password = os.environ.get("RESTIC_PASSWORD", "")
+
+
+def locked():
+    """As restic does when nothing gives it a password and nobody can be asked."""
+    if not any(os.environ.get(f"RESTIC_PASSWORD{s}") for s in ("", "_FILE", "_COMMAND")):
+        print("Fatal: an empty password is not allowed by default", file=sys.stderr)
+        sys.exit(1)
+
+
 if command == "init":
+    locked()
     repo.mkdir()
     (repo / "password").write_text(password)
     sys.exit(0)
@@ -36,6 +46,7 @@ if command == "backup" and "--dry-run" in args:
 if not repo.is_dir():
     print("Fatal: repository does not exist", file=sys.stderr)
     sys.exit(10)
+locked()
 if (repo / "password").read_text() != password:
     print("Fatal: wrong password or no key found", file=sys.stderr)
     sys.exit(12)

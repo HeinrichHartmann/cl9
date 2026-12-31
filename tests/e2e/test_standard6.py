@@ -302,7 +302,18 @@ def test_the_move_warns_where_a_line_now_matches_deeper(tmp_path, capsys):
     assert warned == {"trash": "sub/trash", "web/out": "apps/web/out", "*.log": "deep/er/b.log", "gone": "lib/gone"}
 
 
-def test_a_snapshot_is_not_restored_into_a_project(sandbox):
-    p = sandbox.project("host")
-    r = sandbox.cl9("snapshot", "restore", "--to", p / "copy", cwd=p, check=False)
-    assert r.returncode == 1 and "nested cl9 projects are not supported" in r.stderr and not (p / "copy").exists()
+@pytest.mark.parametrize(("section", "kept"), [
+    ('[isolation]\nprovider = "none"      # none | nono | unix-user\n', False),
+    ('[isolation]\nprovider = "none"\npreset = "project"\n\n', False),
+    ('[isolation]\nprovider = "nono"\n', True),
+    ('[isolation]\nprovider = "unix-user"\n', True)])
+@pytest.mark.parametrize("last", [False, True])
+def test_isolation_none_is_no_longer_declared(tmp_path, capsys, section, kept, last):
+    (tmp_path / ".cl9").mkdir()
+    head, tail = 'standard = 5\nname = "p"\n\n', '# about the agent\n[agent]\nprovider = "claude"\n'
+    (tmp_path / ".cl9/project.toml").write_text(head + (tail + "\n" + section.rstrip("\n") if last else section + tail))
+    m0006.run(tmp_path)
+    text = (tmp_path / "cl9.toml").read_text()
+    assert ("isolation" in tomllib.loads(text)) is kept and "# about the agent\n[agent]" in text
+    said = capsys.readouterr().out.splitlines()
+    assert said == ([] if kept else ['  p: removed [isolation] provider = "none" from the manifest: this node\'s default applies'])

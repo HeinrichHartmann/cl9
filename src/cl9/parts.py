@@ -197,8 +197,6 @@ NO_SECRETS = 'this project keeps no secrets: set [secrets] provider = "envdir" i
 class Secrets(Part):
     """Keeps the project's secrets, each under a name. It does not know what they are for."""
 
-    settable: bool = True  # is there a project whose secrets the owner could set
-
     @abstractmethod
     def names(self) -> list[str] | None:
         """The names there are; None: the project keeps no secrets. PartError when it cannot look."""
@@ -251,16 +249,8 @@ class Snapshot(Part):
         secrets are for their owner only."""
 
     @abstractmethod
-    def check(self) -> None:
-        """Is what is kept intact and readable, with a sample of the data? Prints what it finds; PartError when not."""
-
-    @abstractmethod
     def drop(self, id: str) -> None:
         """Delete the snapshot with this whole id, and what only it needed."""
-
-    @abstractmethod
-    def run(self, args: Sequence[str]) -> int:
-        """The tool itself, with these arguments, set up for this project's snapshots, in the user's terminal; its exit code."""
 
 
 class ScreenError(PartError):

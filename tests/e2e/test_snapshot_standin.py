@@ -10,6 +10,7 @@ import subprocess
 import pytest
 from conftest import HERE
 from test_snapshot import PASSWORD, first, ids, tty, uuid_of, with_snapshot
+from test_start import wait_for
 
 from cl9 import resticignore, snapshot
 from cl9.providers.restic import CLEAR, PUT, STAGE
@@ -47,7 +48,7 @@ def fail(sandbox, command, code):
 
 def test_what_restic_is_given(sandbox):
     p = project(sandbox)
-    inherited = {"RESTIC_KEY_HINT": "of-somebody-else", "AWS_SESSION_TOKEN": "of-somebody-else", "RESTIC_REPOSITORY": "/elsewhere"}
+    inherited = {"RESTIC_COMPRESSION": "max", "AWS_DEFAULT_REGION": "there", "RESTIC_REPOSITORY": "/elsewhere"}
     sandbox.env.update(inherited)
     out = first(sandbox, p)
     assert "4.2 KiB" in out
@@ -58,7 +59,8 @@ def test_what_restic_is_given(sandbox):
         env = c["env"]
         assert env["RESTIC_PASSWORD"] == PASSWORD and env["AWS_ACCESS_KEY_ID"] == "the-key-id"
         assert env["AWS_SECRET_ACCESS_KEY"] == "the-secret-key" and env["RESTIC_CACERT"] == "/ca"
-        assert not set(env) & {"OTHER", "RESTIC_KEY_HINT", "AWS_SESSION_TOKEN"} and not [n for n in env if n.startswith("SNAPSHOT_")]
+        assert env["RESTIC_COMPRESSION"] == "max" and env["AWS_DEFAULT_REGION"] == "there"  # as cl9 has them
+        assert not [n for n in env if n.startswith("SNAPSHOT_")]
         assert not [v for v in (PASSWORD, "the-key-id", "the-secret-key") if v in " ".join(c["args"])]
     assert done[4]["env"]["RESTIC_REPOSITORY"] == f"{LOCATION}/{uuid_of(p)}"
     args = done[4]["args"]
@@ -70,34 +72,85 @@ def test_what_restic_is_given(sandbox):
     assert PASSWORD not in record + out and "the-secret-key" not in record + out
 
 
-def test_list_restore_check_drop_and_passing_on(sandbox):
+def restored(sandbox, p, *args, **kw):
+    return sandbox.cl9("snapshot", "restore", *args, cwd=p, **kw)
+
+
+def kept(p):
+    """The folders that restores have put aside."""
+    return sorted(p.parent.glob(f".{p.name}.cl9-before-*"))
+
+
+def test_list_and_drop(sandbox):
     p = project(sandbox)
-    (p / "f").write_text("one")
     first(sandbox, p)
-    (p / "f").write_text("two")
     sandbox.cl9("snapshot", "create", cwd=p)
     one, two = ids(sandbox, p)
-    whole = json.loads(sandbox.cl9("snapshot", "restic", "snapshots", "--json", cwd=p).stdout)[0]["id"]
     assert "4.2 KiB" in sandbox.cl9("snapshot", "list", cwd=p).stdout
-    assert "no errors" in sandbox.cl9("snapshot", "check", cwd=p).stdout
-    assert calls(sandbox)[-1]["args"] == ["check", "--read-data-subset=5%"]
-    out = sandbox.root / "out"
-    r = sandbox.cl9("snapshot", "restore", one, "--to", out, cwd=p)
-    assert (out / "f").read_text() == "one" and f"the secrets are in {out / 'secrets'}" in r.stdout
-    assert (out / "secrets/OTHER").read_text() == "for-work-only" and not (out / ".cl9/snapshot").exists() and not (p / ".cl9/snapshot").exists()
-    r = sandbox.cl9("snapshot", "restore", "--to", out, cwd=p, check=False)
-    assert r.returncode == 1 and "not a new or empty folder" in r.stderr
-
     r = sandbox.cl9("snapshot", "drop", one, cwd=p, check=False)
     assert r.returncode == 1 and "terminal" in r.stderr and not [c for c in calls(sandbox) if "forget" in c["args"]]
     code, said = tty(sandbox, p, ["snapshot", "drop", one], "y")
     assert code == 0 and ids(sandbox, p) == [two], said
-    assert [c["args"] for c in calls(sandbox) if "forget" in c["args"]] == [["forget", "--prune", whole]] and len(whole) == 64
+    [forgot] = [c["args"] for c in calls(sandbox) if "forget" in c["args"]]
+    assert forgot[:2] == ["forget", "--prune"] and forgot[2].startswith(one) and len(forgot[2]) == 64
 
-    sandbox.cl9("snapshot", "restic", "forget", "--keep-monthly", "24", "--prune", "-h", cwd=p, check=False)
-    assert calls(sandbox)[-1]["args"] == ["forget", "--keep-monthly", "24", "--prune", "-h"]
-    fail(sandbox, "stats", 7)
-    assert sandbox.cl9("snapshot", "restic", "stats", cwd=p, check=False).returncode == 7
+
+def test_restore_puts_the_project_back_and_keeps_the_folder_from_before(sandbox):
+    p = project(sandbox)
+    p.chmod(0o750)
+    (p / "f").write_text("one")
+    first(sandbox, p)
+    (p / "f").write_text("two")
+    sandbox.cl9("snapshot", "create", cwd=p)
+    (p / "f").write_text("three")
+    (p / "since").write_text("only here")
+    registry = sandbox.cl9("registry", "list").stdout
+    r = restored(sandbox, p, ids(sandbox, p)[0])
+    assert (p / "f").read_text() == "one" and not (p / "since").exists() and p.stat().st_mode & 0o777 == 0o750
+    [before] = kept(p)
+    assert (before / "f").read_text() == "three" and (before / "since").exists() and str(before) in r.stdout
+    assert f"the secrets are in {p / 'secrets'}" in r.stdout and not (p / ".cl9/snapshot").exists()
+    assert not list(p.parent.glob("*.cl9-restoring")) and not list(p.parent.glob(".*.cl9-restoring"))
+    assert sandbox.cl9("registry", "list").stdout == registry and len(ids(sandbox, p)) == 2  # the same project
+
+
+def test_restore_is_refused_while_the_agent_runs(sandbox, tmux):
+    p = project(sandbox)
+    (p / "cl9.toml").write_text((p / "cl9.toml").read_text().replace('manager = "herdr"', 'manager = "tmux"'))
+    (p / "f").write_text("one")
+    first(sandbox, p)
+    (p / "f").write_text("two")
+    sandbox.cl9("agent", "start", cwd=p)
+    wait_for(lambda: (p / ".cl9/master.pid").exists())
+    before = len(calls(sandbox))
+    r = restored(sandbox, p, check=False)
+    assert r.returncode == 1 and "the agent is running" in r.stderr and "cl9 agent stop" in r.stderr, r.stderr
+    assert (p / "f").read_text() == "two" and len(calls(sandbox)) == before and not kept(p)
+
+
+def test_restore_leaves_an_earlier_unpacking_alone(sandbox):
+    p = project(sandbox)
+    first(sandbox, p)
+    left = p.parent / ".p.cl9-restoring"
+    left.mkdir()
+    r = restored(sandbox, p, check=False)
+    assert r.returncode == 1 and "left from an earlier restore" in r.stderr and left.exists() and not kept(p)
+
+
+@pytest.mark.parametrize("manifest", ["gone", "another", "link"])
+def test_only_the_project_itself_takes_its_place(sandbox, manifest):
+    p = project(sandbox)
+    first(sandbox, p)
+    (p / "f").write_text("now")
+    at = stored(sandbox) / "cl9.toml"
+    if manifest == "another":
+        at.write_text(at.read_text().replace(uuid_of(p), "11111111-2222-3333-4444-555555555555"))
+    else:
+        at.unlink()
+        if manifest == "link":
+            at.symlink_to(p / "cl9.toml")
+    r = restored(sandbox, p, check=False)
+    assert r.returncode == 1 and "nothing replaced" in r.stderr and (p / "f").read_text() == "now" and not kept(p), r.stderr
 
 
 @pytest.mark.parametrize(("code", "says"), [(12, "wrong password"), (1, "restic failed (exit 1)"), (11, "restic failed (exit 11)")])
@@ -149,60 +202,41 @@ def test_the_first_run_without_a_terminal(sandbox):
     assert ["init"] not in [c["args"] for c in calls(sandbox)] and not (p / ".cl9/local/snapshot.json").exists()
 
 
-ENV = {"AWS_ACCESS_KEY_ID": "callers-id", "AWS_SECRET_ACCESS_KEY": "callers-key", "RESTIC_PASSWORD": "callers-password"}
-
-
 def bare(sandbox):
     """A project that holds no credentials."""
     p = sandbox.project("p")
     return with_snapshot(sandbox, p, password="", location=LOCATION)
 
 
-def test_the_callers_environment_is_passed_through_and_nothing_else_of_it(sandbox):
+ENV = {"AWS_ACCESS_KEY_ID": "callers-id", "AWS_SECRET_ACCESS_KEY": "callers-key", "RESTIC_PASSWORD": "callers-password"}
+
+
+def test_restic_inherits_the_environment(sandbox):
     p = bare(sandbox)
-    other = {"AWS_SESSION_TOKEN": "t", "AWS_PROFILE": "x", "RESTIC_REPOSITORY": "/elsewhere", "RESTIC_KEY_HINT": "h", "RESTIC_COMPRESSION": "max"}
+    other = {"AWS_SESSION_TOKEN": "t", "RESTIC_COMPRESSION": "max"}
     r = sandbox.cl9("snapshot", "create", "--yes", cwd=p, env={**ENV, **other})
     assert "snapshot taken" in r.stdout and not [v for v in ENV.values() if v in r.stdout + r.stderr]
     for c in calls(sandbox):
-        assert {k: c["env"].get(k) for k in ENV} == ENV and not set(c["env"]) & (set(other) - {"RESTIC_REPOSITORY"}), c["env"]
-        assert c["env"]["RESTIC_REPOSITORY"] != "/elsewhere" and not [v for v in ENV.values() if v in " ".join(c["args"])]
+        if c["args"][:2] != ["--no-cache", "init"]:  # the throwaway repository for the size
+            assert c["env"]["RESTIC_REPOSITORY"] == f"{LOCATION}/{uuid_of(p)}" or "--dry-run" in c["args"]
+        assert {k: c["env"].get(k) for k in {**ENV, **other}} == {**ENV, **other}, c["env"]
+        assert not [v for v in ENV.values() if v in " ".join(c["args"])]
 
 
-@pytest.mark.parametrize("name", ["RESTIC_PASSWORD_FILE", "RESTIC_PASSWORD_COMMAND"])
-def test_the_callers_password_replaces_the_projects(sandbox, name):
-    p = project(sandbox)
-    r = sandbox.cl9("snapshot", "list", cwd=p, env={name: "/the/callers", "AWS_ACCESS_KEY_ID": "callers-id"})
-    env = calls(sandbox)[-1]["env"]
-    assert r.returncode == 0 and env[name] == "/the/callers" and "RESTIC_PASSWORD" not in env
-    assert env["AWS_ACCESS_KEY_ID"] == "callers-id" and env["AWS_SECRET_ACCESS_KEY"] == "the-secret-key"  # each on its own
-
-
-def test_the_projects_secrets_are_the_fallback(sandbox):
-    p = project(sandbox)
-    sandbox.cl9("snapshot", "list", cwd=p, env={"AWS_ACCESS_KEY_ID": ""})
-    env = calls(sandbox)[-1]["env"]
-    assert env["RESTIC_PASSWORD"] == PASSWORD and env["AWS_ACCESS_KEY_ID"] == "the-key-id"
-
-
-@pytest.mark.parametrize("command", [("create",), ("create", "--yes"), ("list",), ("check",), ("restore", "--to", "../out"), ("restic", "snapshots")])
-def test_no_password_and_no_terminal(sandbox, command):
+@pytest.mark.parametrize("command", [("create",), ("list",)])
+def test_without_a_password_restic_says_so_and_cl9_how_to_give_one(sandbox, command):
     p = bare(sandbox)
-    r = sandbox.cl9("snapshot", *command, cwd=p, env={k: v for k, v in ENV.items() if k.startswith("AWS")}, check=False)
-    assert r.returncode == 1 and "RESTIC_PASSWORD_COMMAND or RESTIC_PASSWORD_FILE" in r.stderr and not calls(sandbox), r.stderr
-
-
-def test_without_a_password_it_is_asked_for_and_twice_for_a_new_repository(sandbox):
-    p = bare(sandbox)
-    keys = {k: v for k, v in ENV.items() if k.startswith("AWS")}
-    code, out = tty(sandbox, p, ["snapshot", "create", "--yes"], "typed-password", env=keys)
-    assert code == 0 and "snapshot taken" in out and "again" in out and "typed-password" not in out, out
-    assert calls(sandbox)[-1]["env"]["RESTIC_PASSWORD"] == "typed-password"
+    if command == ("list",):
+        sandbox.cl9("snapshot", "create", "--yes", cwd=p, env=ENV)
+    r = sandbox.cl9("snapshot", *command, cwd=p, check=False)
+    assert r.returncode == 1 and "an empty password" in r.stderr, r.stderr
+    assert "set RESTIC_PASSWORD_COMMAND or RESTIC_PASSWORD_FILE" in r.stderr
 
 
 def test_doctor_asks_for_no_secret(sandbox):
     p = bare(sandbox)
     r = sandbox.cl9("doctor", cwd=p, check=False)
-    assert "come from whoever runs" in r.stdout and "SNAPSHOT_" not in r.stdout and "cannot take a snapshot" not in r.stdout, r.stdout
+    assert "SNAPSHOT_" not in r.stdout and "cannot take a snapshot" not in r.stdout, r.stdout
 
 
 def test_what_is_missing_without_the_program(sandbox):
@@ -222,23 +256,6 @@ def test_a_manifest_without_the_section(sandbox):
     assert r.returncode == 1 and "has no snapshots" in r.stderr
     sandbox.cl9("activate", cwd=p)
     assert "[snapshot]" not in (p / "cl9.toml").read_text()
-
-
-def test_from_without_the_project(sandbox):
-    p = project(sandbox)
-    (p / "f").write_text("kept")
-    first(sandbox, p)
-    source = f"{LOCATION}/{uuid_of(p)}"
-    out = sandbox.root / "out"
-    given = {"SNAPSHOT_RESTIC_PASSWORD": PASSWORD, "SNAPSHOT_AWS_ACCESS_KEY_ID": "a"}
-    r = sandbox.cl9("snapshot", "restore", "--from", source, "--to", out, cwd=sandbox.root, env=given, check=False)
-    assert r.returncode == 1 and "set AWS_SECRET_ACCESS_KEY in the environment" in r.stderr
-    for wrong in ("b2:bucket/x", f"{LOCATION}/not-a-uuid", uuid_of(p)):
-        r = sandbox.cl9("snapshot", "restore", "--from", wrong, "--to", out, cwd=sandbox.root, env=given, check=False)
-        assert r.returncode == 1 and not out.exists(), wrong
-    sandbox.cl9("snapshot", "restore", "--from", source, "--to", out, cwd=sandbox.root, env={**given, "SNAPSHOT_AWS_SECRET_ACCESS_KEY": "b"})
-    assert (out / "f").read_text() == "kept"
-    assert calls(sandbox)[-1]["env"]["AWS_SECRET_ACCESS_KEY"] == "b"
 
 
 def stored(sandbox):
@@ -270,13 +287,13 @@ def test_restore_writes_through_no_link_of_the_snapshot(sandbox, link):
     if at.exists():
         shutil.rmtree(at)
     at.symlink_to(o if link == ".cl9" else o / "restored")
-    out = sandbox.root / "out"
-    r = sandbox.cl9("snapshot", "restore", "--to", out, cwd=p, check=False)
+    r = restored(sandbox, p, check=False)
     assert snapshot_of(o) == before
     if link == ".cl9/restored":  # the link itself is replaced by what the backup brought
-        assert r.returncode == 0 and not (out / link).is_symlink() and (out / link / "harness.json").is_file(), r.stderr
+        assert r.returncode == 0 and not (p / link).is_symlink() and (p / link / "harness.json").is_file(), r.stderr
     else:
-        assert r.returncode == 1 and "is a link or no folder" in r.stderr and (out / link).is_symlink(), r.stderr
+        unpacked = p.parent / ".p.cl9-restoring"
+        assert r.returncode == 1 and "is a link or no folder" in r.stderr and (unpacked / link).is_symlink() and not kept(p), r.stderr
 
 
 def test_what_is_told_after_a_restore_follows_no_link(sandbox):
@@ -288,7 +305,7 @@ def test_what_is_told_after_a_restore_follows_no_link(sandbox):
     (stored(sandbox) / ".cl9/restored").mkdir()
     (stored(sandbox) / ".cl9/restored/harness.json").symlink_to(o / "secret-of-somebody")
     (stored(sandbox) / ".cl9/restored/tickets.jsonl").symlink_to(o / "secret-of-somebody")
-    r = sandbox.cl9("snapshot", "restore", "--to", sandbox.root / "out", cwd=p)
+    r = restored(sandbox, p)
     assert "not-to-be-shown" not in r.stdout + r.stderr and "tickets" not in r.stdout and "made with" not in r.stdout
 
 
@@ -336,13 +353,9 @@ def test_an_incomplete_snapshot_is_marked(sandbox):
     assert [c["args"][:3] for c in calls(sandbox) if c["args"][0] == "tag"] == [["tag", "--add", "incomplete"]]
     lines = sandbox.cl9("snapshot", "list", cwd=p).stdout.splitlines()
     assert ["incomplete" in ln for ln in lines] == [False, True]
-    r = sandbox.cl9("snapshot", "restore", "--to", sandbox.root / "out", cwd=p)
+    r = restored(sandbox, p)
     assert r.stderr.count("is incomplete") == 2 and "is not all of the project" in r.stderr
-    given = {"SNAPSHOT_RESTIC_PASSWORD": PASSWORD, "SNAPSHOT_AWS_ACCESS_KEY_ID": "a", "SNAPSHOT_AWS_SECRET_ACCESS_KEY": "b"}
-    r = sandbox.cl9("snapshot", "restore", "--from", f"{LOCATION}/{uuid_of(p)}", "--to", sandbox.root / "from", cwd=sandbox.root, env=given)
-    assert r.stderr.count("is incomplete") == 2
-    r = sandbox.cl9("snapshot", "restore", lines[0].split()[0], "--to", sandbox.root / "whole", cwd=p)
-    assert "incomplete" not in r.stderr
+    assert "incomplete" not in restored(sandbox, p, lines[0].split()[0]).stderr
 
 
 def test_a_run_that_loses_what_comes_along_fails(sandbox):
@@ -354,29 +367,6 @@ def test_a_run_that_loses_what_comes_along_fails(sandbox):
     assert r.returncode == 1 and "was removed during the run" in r.stderr, r.stderr
     assert "incomplete" in sandbox.cl9("snapshot", "list", cwd=p).stdout.splitlines()[-1]
     assert "the last snapshot failed" in sandbox.cl9("doctor", cwd=p, check=False).stdout
-
-
-def test_the_mode_of_a_new_target_and_of_an_old_one(sandbox):
-    p = project(sandbox)
-    first(sandbox, p)
-    (sandbox.root / "there").mkdir(mode=0o750)
-    (sandbox.root / "there").chmod(0o750)
-    for name, mode in (("new", 0o700), ("there", 0o750)):
-        sandbox.cl9("snapshot", "restore", "--to", sandbox.root / name, cwd=p)
-        assert (sandbox.root / name).stat().st_mode & 0o777 == mode, name
-
-
-@pytest.mark.skipif(not os.geteuid(), reason="root may write anywhere")
-def test_a_target_that_is_not_writable(sandbox):
-    p = project(sandbox)
-    first(sandbox, p)
-    closed = sandbox.root / "closed"
-    closed.mkdir()
-    closed.chmod(0o555)
-    for target, says in ((closed, "is not writable for"), (closed / "new", "may not write there")):
-        r = sandbox.cl9("snapshot", "restore", "--to", target, cwd=p, check=False)
-        assert r.returncode == 1 and says in r.stderr and "new or empty" not in r.stderr, r.stderr
-    closed.chmod(0o755)
 
 
 def claude_folder(sandbox, p):
@@ -395,19 +385,18 @@ def test_secrets_and_the_conversation_are_stored_and_come_back(sandbox):
         file.write_text(name)
     out = first(sandbox, p)
     assert "warning" not in out
-    kept = stored(sandbox)
-    assert (kept / "secrets/OTHER").read_text() == "for-work-only" and (kept / "secrets/SNAPSHOT_RESTIC_PASSWORD").read_text() == PASSWORD
-    there = {f.relative_to(kept / ".cl9/snapshot/conversation").as_posix() for f in (kept / ".cl9/snapshot/conversation").rglob("*") if f.is_file()}
+    there_ = stored(sandbox)
+    assert (there_ / "secrets/OTHER").read_text() == "for-work-only" and (there_ / "secrets/SNAPSHOT_RESTIC_PASSWORD").read_text() == PASSWORD
+    there = {f.relative_to(there_ / ".cl9/snapshot/conversation").as_posix() for f in (there_ / ".cl9/snapshot/conversation").rglob("*") if f.is_file()}
     assert there == set(wanted)
-    assert json.loads((kept / ".cl9/snapshot/harness.json").read_text()) == {"name": "claude", "version": "2.1.358", "session": session, "missing": ""}
+    assert json.loads((there_ / ".cl9/snapshot/harness.json").read_text()) == {"name": "claude", "version": "2.1.358", "session": session, "missing": ""}
     assert not (p / ".cl9/snapshot").exists()
 
-    for f in (kept / "secrets").iterdir():  # whatever the modes were
+    for f in (there_ / "secrets").iterdir():  # whatever the modes were
         f.chmod(0o644)
-    (kept / "secrets").chmod(0o755)
-    back = sandbox.root / "back"
-    given = {"SNAPSHOT_RESTIC_PASSWORD": PASSWORD, "SNAPSHOT_AWS_ACCESS_KEY_ID": "a", "SNAPSHOT_AWS_SECRET_ACCESS_KEY": "b"}
-    r = sandbox.cl9("snapshot", "restore", "--from", f"{LOCATION}/{uuid_of(p)}", "--to", back, cwd=sandbox.root, env=given)
+    (there_ / "secrets").chmod(0o755)
+    back = p
+    r = restored(sandbox, p)
     assert "made with claude 2.1.358" in r.stdout and str(back / ".cl9/restored/conversation") in r.stdout
     assert str(back / "secrets") in r.stdout and "for-work-only" not in r.stdout + r.stderr
     for name in wanted:
@@ -422,8 +411,8 @@ def test_a_secrets_folder_that_is_not_cl9s_keeps_its_modes(sandbox):
     first(sandbox, p)
     (stored(sandbox) / "secrets/.gitignore").unlink()
     (stored(sandbox) / "secrets/OTHER").chmod(0o755)
-    sandbox.cl9("snapshot", "restore", "--to", sandbox.root / "out", cwd=p)
-    assert (sandbox.root / "out/secrets/OTHER").stat().st_mode & 0o777 == 0o755
+    restored(sandbox, p)
+    assert (p / "secrets/OTHER").stat().st_mode & 0o777 == 0o755
 
 
 def cache_folders(p):
@@ -564,8 +553,7 @@ def test_a_conversation_that_is_not_there_is_named(sandbox):
     (p / ".cl9/state.json").write_text('{"agent": {"session": "gone-session"}}')
     out = first(sandbox, p)
     assert "the conversation is not in it" in out and "gone-session.jsonl" in out
-    r = sandbox.cl9("snapshot", "restore", "--to", sandbox.root / "out", cwd=p)
-    assert "the conversation is not in it" in r.stdout
+    assert "the conversation is not in it" in restored(sandbox, p).stdout
     (p / ".cl9/state.json").write_text('{"agent": {"session": "../../outside"}}')
     r = sandbox.cl9("snapshot", "create", cwd=p)
     assert "no name of a conversation" in r.stderr
@@ -615,7 +603,8 @@ def test_a_read_only_folder_in_the_notes(sandbox):
     assert not (p / ".cl9/snapshot").exists()
     sandbox.cl9("snapshot", "create", cwd=p)
     assert not (p / ".cl9/snapshot").exists()
-    for name in ("out", "again"):  # also into a folder whose snapshot holds one
-        sandbox.cl9("snapshot", "restore", "--to", sandbox.root / name, cwd=p)
-        assert (sandbox.root / name / ".cl9/restored/conversation/memory/kept/a.md").read_text() == "noted"
+    for _ in range(2):  # also over a project that holds a restored one
+        restored(sandbox, p)
+        assert (p / ".cl9/restored/conversation/memory/kept/a.md").read_text() == "noted"
+    assert len(kept(p)) == 2
     (notes / "kept").chmod(0o700)

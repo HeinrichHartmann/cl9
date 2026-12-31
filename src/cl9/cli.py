@@ -538,22 +538,13 @@ def snapshot_create(project: Project, force: bool, yes: bool) -> None:
 
 
 command(SNAPSHOT, "list", changes=False)(snapshot.snapshots)
-command(SNAPSHOT, "check", changes=False)(snapshot.check)
 
 
 @SNAPSHOT[0].command("restore", cls=OneProject)
 @click.argument("id", default="latest")
-@click.option("--to", required=True, metavar="DIR", help="A new or empty folder")
-@click.option("--from", "source", metavar="LOCATION/UUID", help="Without the project: its repository. Takes the password and keys "
-              "from the environment, or asks")
-def snapshot_restore(id: str, to: str, source: str | None) -> None:
-    """Unpack the latest snapshot, or ID, into a folder. Never over anything; registers nothing."""
-    if source is None:
-        snapshot.restore(here(), id, to)
-    elif CHOSEN in click.get_current_context().meta:
-        raise click.UsageError("--from is for a restore without the project: no -p with it")
-    else:
-        snapshot.restore_from(source, id, to, _typed)
+def snapshot_restore(id: str) -> None:
+    """Put the project back as the latest snapshot, or ID, has it. The folder as it is now is kept beside it."""
+    snapshot.restore(here(), id)
 
 
 @SNAPSHOT[0].command("drop", cls=OneProject)
@@ -561,18 +552,6 @@ def snapshot_restore(id: str, to: str, source: str | None) -> None:
 def snapshot_drop(wanted: str) -> None:
     """Delete one snapshot, and what only it needed; asks on the terminal. It cannot be undone."""
     snapshot.drop(here(), wanted)
-
-
-@SNAPSHOT[0].command("restic", cls=OneProject, context_settings={"ignore_unknown_options": True, "allow_interspersed_args": False,
-                                                              "help_option_names": []})
-@click.argument("args", nargs=-1, type=click.UNPROCESSED)
-def snapshot_restic(args: tuple[str, ...]) -> None:
-    """Run restic ARGS with this project's repository and secrets set, such as `forget --keep-monthly 24 --prune`."""
-    try:
-        code = here().snapshot.run(args)
-    except (OSError, PartError) as e:
-        raise click.ClickException(str(e)) from None
-    sys.exit(code)
 
 
 command(group(BOTH, "wiki", "This project's knowledge, in wiki/."), "list", changes=False)(_json(lists.pages))

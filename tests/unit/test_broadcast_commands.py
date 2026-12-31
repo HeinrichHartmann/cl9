@@ -22,7 +22,7 @@ def leaves(group: click.Group, path: tuple[str, ...] = ()) -> dict[tuple[str, ..
 
 
 def per_project() -> dict[tuple[str, ...], click.Command]:
-    one = {("secrets", "get"), ("snapshot", "restore"), ("snapshot", "drop"), ("snapshot", "restic")}  # a value, a folder, a yes, a terminal: for one
+    one = {("secrets", "get"), ("snapshot", "restore"), ("snapshot", "drop")}  # a value, a folder, a yes, a terminal: for one
     return {p: c for p, c in leaves(main).items() if p[0] not in ABOUT_ALL and p not in one}
 
 

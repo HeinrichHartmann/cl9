@@ -38,7 +38,7 @@ from .providers import account, disk
 from .providers.beads import Beads
 from .providers.claude import ClaudeCode
 from .providers.direnv import Direnv
-from .providers.envdir import Envdir, Given
+from .providers.envdir import Envdir
 from .providers.git import Fs, Git
 from .providers.github import GitHub
 from .providers.github_issues import GitHubIssues
@@ -129,9 +129,8 @@ class Project:
 
     @classmethod
     def of_snapshot(cls, folder: Path, location: str, uuid: str) -> Project:
-        """For `restore --from`: of the project there is only its repository. `folder`: an empty one, to run in."""
+        """A project of which there is only its repository, for `import`. `folder`: an empty one, to run in."""
         project = cls(folder, Manifest(name=uuid, type="project", uuid=uuid, secrets="none", isolation="none", snapshot="restic", snapshot_location=location))
-        project.secrets = project.parts["secrets"] = Given(project)
         return project
 
     def save(self) -> None:

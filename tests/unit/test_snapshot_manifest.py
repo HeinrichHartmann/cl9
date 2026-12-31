@@ -2,7 +2,7 @@
 
 import pytest
 
-from cl9.manifest import Manifest, location_problem, snapshot_keys
+from cl9.manifest import Manifest, location_problem
 
 
 @pytest.mark.parametrize("location", ["s3:https://storage.invalid/bucket", "s3:http://storage.invalid:9000/bucket/a/b", "rest:https://storage.invalid/",
@@ -15,11 +15,6 @@ def test_a_full_location(location):
                                       "azure:c:/x", "gs:b:/x", "rclone:r:x", "relative/path", "~/backups", "rest:https://me:secret@host/"])
 def test_what_is_refused(location):
     assert location_problem(location)
-
-
-def test_the_secrets_a_location_needs():
-    assert snapshot_keys("/srv/backups") == ()
-    assert snapshot_keys("s3:https://storage.invalid/b") == ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
 
 
 def test_the_manifest_keeps_the_section_and_writes_none_of_its_own():

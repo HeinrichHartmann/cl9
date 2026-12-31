@@ -91,7 +91,16 @@ def files(root):
     return {p.relative_to(root).as_posix() for p in root.rglob("*")}
 
 
-def test_first_run_second_run_list_check_restore(sandbox):
+def restored(sandbox, path, *args):
+    """What a restore brings: the project is put back, and the folder from before is beside it."""
+    return sandbox.cl9("snapshot", "restore", *args, cwd=path)
+
+
+def aside(path):
+    return sorted(path.parent.glob(f".{path.name}.cl9-before-*"))
+
+
+def test_first_run_second_run_list_restore(sandbox):
     p = sandbox.project("p")
     with_snapshot(sandbox, p)
     sandbox.cl9("secrets", "set", "OTHER", cwd=p, input="not-for-restic")
@@ -125,14 +134,16 @@ def test_first_run_second_run_list_check_restore(sandbox):
     r = sandbox.cl9("snapshot", "create", cwd=p)  # no question any more
     assert "snapshot taken" in r.stdout and "files: " in r.stdout and PASSWORD not in r.stdout + r.stderr
     assert len(ids(sandbox, p)) == 2
-    assert "no errors were found" in sandbox.cl9("snapshot", "check", cwd=p).stdout
     assert not [ln for ln in sandbox.cl9("doctor", cwd=p, check=False).stdout.splitlines() if " snapshot " in ln]
     record = (p / ".cl9/local/snapshot.json").read_text()
     assert PASSWORD not in record and json.loads(record)["error"] == ""
 
-    out = sandbox.root / "out"
-    r = sandbox.cl9("snapshot", "restore", "--to", out, cwd=p)
+    (p / "data.txt").write_text("after the last snapshot\n")
+    r = restored(sandbox, p)
+    out = p
     assert (out / "data.txt").read_text() == "changed, not committed\n"
+    [before] = aside(p)
+    assert (before / "data.txt").read_text() == "after the last snapshot\n" and (before / "node_modules/m").exists()
     there = files(out)
     assert {".git/HEAD", "cl9.toml", ".cl9/restored/conversation/memory/MEMORY.md", ".cl9/restored/harness.json", "secrets/OTHER"} <= there
     gone = {"trash/x", ".cl9/local", ".cl9/snapshot", "c/.cache", "node_modules/m", "sub/.venv/v", "dist/d",
@@ -141,20 +152,9 @@ def test_first_run_second_run_list_check_restore(sandbox):
     # what is kept, a file that is merely called like a cache, and git's branches
     assert {"sub/trash/kept", "build/kept", "web/dist/kept", "scripts/build", ".git/refs/heads/dist", ".git/refs/heads/build/x"} <= there
     assert (out / "secrets/OTHER").read_text() == "not-for-restic" and (out / "secrets/OTHER").stat().st_mode & 0o777 == 0o600
-    assert str(out / "secrets") in r.stdout and str(out / ".cl9/restored/conversation") in r.stdout and "not registered" in r.stdout
-    assert str(out) not in sandbox.cl9("registry", "list").stdout
-    old = sandbox.root / "old"
-    sandbox.cl9("snapshot", "restore", ids(sandbox, p)[0], "--to", old, cwd=p)
-    assert (old / "data.txt").read_text() == "data.txt"
-
-    for taken in (out, p, p / "data.txt"):
-        r = sandbox.cl9("snapshot", "restore", "--to", taken, cwd=p, check=False)
-        assert r.returncode == 1 and ("not a new or empty folder" in r.stderr or "nested cl9 projects" in r.stderr), r.stderr
-    assert (p / "data.txt").read_text() == "changed, not committed\n"
-
-    assert len(sandbox.cl9("snapshot", "restic", "snapshots", "--json", cwd=p).stdout) > 2
-    r = sandbox.cl9("snapshot", "restic", "nonsense", cwd=p, check=False)
-    assert r.returncode == 1 and "unknown command" in r.stderr
+    assert str(out / "secrets") in r.stdout and str(out / ".cl9/restored/conversation") in r.stdout
+    restored(sandbox, p, ids(sandbox, p)[0])
+    assert (p / "data.txt").read_text() == "data.txt" and len(ids(sandbox, p)) == 2
 
 
 @pytest.mark.parametrize("lines", ["node_modules\ndist\n!web/dist\n", "web/dist\nnode_modules/*\n/dist\n",
@@ -175,8 +175,8 @@ def test_cl9_matches_as_restic_does(sandbox, lines):
     wanted = {n for n in names if not excluded(("tree", *n.split("/")))}
     code, out = tty(sandbox, p, ["snapshot", "create", "--force"], "y")
     assert code == 0, out
-    sandbox.cl9("snapshot", "restore", "--to", sandbox.root / "out", cwd=p)
-    there = sandbox.root / "out/tree"
+    restored(sandbox, p)
+    there = p / "tree"
     assert {f.relative_to(there).as_posix() for f in there.rglob("*") if f.is_file()} == wanted
     assert "a/keep.txt" in wanted and len(wanted) < len(names)
     assert "scripts/build" in wanted  # a file that `build/*` leaves
@@ -187,12 +187,12 @@ def test_a_folder_with_a_name_like_a_pattern(sandbox):
     with_snapshot(sandbox, p)
     (p / "keep").write_text("k")
     first(sandbox, p)
-    sandbox.cl9("snapshot", "restore", "--to", sandbox.root / "out", cwd=p)
-    assert (sandbox.root / "out/keep").exists() and (sandbox.root / "out/secrets/SNAPSHOT_RESTIC_PASSWORD").exists()
+    (p / "keep").unlink()
+    restored(sandbox, p)
+    assert (p / "keep").exists() and (p / "secrets/SNAPSHOT_RESTIC_PASSWORD").exists()
 
 
-def test_the_project_is_gone(sandbox):
-    """Location with uuid and the password bring it back, with uncommitted work, tickets and the notes; another password fails."""
+def test_tickets_uncommitted_work_and_notes_come_back(sandbox):
     p = sandbox.project("p", tasks_provider="beads")
     with_snapshot(sandbox, p)
     sandbox.run([sandbox.bd, "create", "remember this", "--json"], cwd=p)
@@ -201,25 +201,11 @@ def test_the_project_is_gone(sandbox):
     memory.mkdir(parents=True)
     (memory / "note.md").write_text("noted\n")
     first(sandbox, p)
-    source = f"{sandbox.root}/backups/{uuid_of(p)}"
-    shutil.move(p, sandbox.root / "gone")  # the project is no more
-    shutil.rmtree(memory)
-
-    out = sandbox.root / "back"
-    args = ["snapshot", "restore", "--from", source, "--to", out]
-    r = sandbox.cl9(*args, cwd=sandbox.root, check=False)
-    assert r.returncode == 1 and "set RESTIC_PASSWORD_COMMAND or RESTIC_PASSWORD_FILE" in r.stderr and not out.exists()
-    r = sandbox.cl9(*args, cwd=sandbox.root, env={"SNAPSHOT_RESTIC_PASSWORD": "wrong"}, check=False)
-    assert r.returncode == 1 and "wrong password" in r.stderr.lower() and not (out / "draft.txt").exists(), r.stderr
-    shutil.rmtree(out, ignore_errors=True)
-    code, said = tty(sandbox, sandbox.root, [str(a) for a in args], PASSWORD)  # asked, and not shown
-    assert code == 0 and PASSWORD not in said, said
-    assert (out / "draft.txt").read_text() == "not committed\n" and (out / ".cl9/restored/conversation/memory/note.md").read_text() == "noted\n"
-    assert "remember this" in (out / ".beads/issues.jsonl").read_text() and "the secrets are in" in said
-    assert "remember this" in (out / ".cl9/restored/tickets.jsonl").read_text() and "tickets.jsonl" in said
-    sandbox.cl9("snapshot", "restore", "--from", source, "--to", sandbox.root / "again", cwd=sandbox.root,
-                env={"SNAPSHOT_RESTIC_PASSWORD": PASSWORD})
-    assert (sandbox.root / "again/draft.txt").exists()
+    (p / "draft.txt").unlink()
+    said = restored(sandbox, p).stdout
+    assert (p / "draft.txt").read_text() == "not committed\n" and (p / ".cl9/restored/conversation/memory/note.md").read_text() == "noted\n"
+    assert "remember this" in (p / ".beads/issues.jsonl").read_text() and "the secrets are in" in said
+    assert "remember this" in (p / ".cl9/restored/tickets.jsonl").read_text() and "tickets.jsonl" in said
 
 
 @pytest.mark.real_bd
@@ -243,8 +229,8 @@ def test_tickets_written_during_the_snapshot(sandbox):
             stop.touch()
             writer.wait(60)
         assert "snapshot taken" in r.stdout
-        out = sandbox.root / f"out{n}"
-        sandbox.cl9("snapshot", "restore", "--to", out, cwd=p)
+        restored(sandbox, p)
+        out = p
         exported = [json.loads(ln) for ln in (out / ".cl9/restored/tickets.jsonl").read_text().splitlines()]
         assert sum(i["title"].startswith("before") for i in exported) == 5
         bd = ["bd", "list", "--all", "-n", "0", "--json"]
@@ -256,32 +242,26 @@ def test_tickets_written_during_the_snapshot(sandbox):
         assert {i["title"] for i in there} >= {i["title"] for i in exported if i.get("title", "").startswith(("before", "during"))}
 
 
-def test_what_is_missing_is_named(sandbox):
+def test_what_is_wrong_is_named(sandbox):
     p = sandbox.project("p")
     with (p / "cl9.toml").open("a") as f:
-        f.write('\n[snapshot]\nprovider = "restic"\nlocation = "s3:http://127.0.0.1:1/bucket"\n')
-    r = sandbox.cl9("snapshot", "create", cwd=p, check=False)
-    assert r.returncode == 1 and "set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY" in r.stderr, r.stderr
-    assert "SNAPSHOT_" not in sandbox.cl9("doctor", cwd=p, check=False).stdout
-    assert not (p / ".cl9/local/snapshot.json").exists()
-    text = (p / "cl9.toml").read_text()
-    (p / "cl9.toml").write_text(text.replace("s3:http://127.0.0.1:1/bucket", "b2:bucket"))
+        f.write('\n[snapshot]\nprovider = "restic"\nlocation = "b2:bucket"\n')
     r = sandbox.cl9("snapshot", "create", cwd=p, check=False)
     assert r.returncode == 1 and "full restic URL" in r.stderr
     assert "full restic URL" in sandbox.cl9("doctor", cwd=p, check=False).stdout
 
 
 def test_the_password_from_outside(sandbox):
-    """A project with no secret of its own: the caller's file and command open the repository."""
+    """A project with no secret of its own: the caller's file and command open the repository, and without either restic's
+    own words are shown."""
     p = sandbox.project("p")
     with_snapshot(sandbox, p, password="")
     (sandbox.root / "password").write_text(PASSWORD)
+    r = sandbox.cl9("snapshot", "create", "--yes", cwd=p, check=False)
+    assert r.returncode == 1 and "an empty password" in r.stderr and "RESTIC_PASSWORD_COMMAND" in r.stderr, r.stderr
     sandbox.cl9("snapshot", "create", "--yes", cwd=p, env={"RESTIC_PASSWORD_FILE": str(sandbox.root / "password")})
     command = {"RESTIC_PASSWORD_COMMAND": f"cat {sandbox.root / 'password'}"}
     assert len(sandbox.cl9("snapshot", "list", cwd=p, env=command).stdout.splitlines()) == 1
-    assert "no errors were found" in sandbox.cl9("snapshot", "check", cwd=p, env=command).stdout
-    code, out = tty(sandbox, p, ["snapshot", "check"], PASSWORD)  # restic asks itself
-    assert code == 0 and "no errors were found" in out, out
 
 
 def test_a_wrong_password_and_no_repository_are_told_apart(sandbox):
@@ -324,9 +304,8 @@ def test_drop(sandbox):
     code, out = tty(sandbox, p, ["snapshot", "drop", two[:6]], "y")
     assert code == 0 and "KiB" in out and "last snapshot" not in out and ids(sandbox, p) == [one, three], out
     for n, snapshot in enumerate((one, three)):
-        sandbox.cl9("snapshot", "restore", snapshot, "--to", sandbox.root / f"out{n}", cwd=p)
-    assert (sandbox.root / "out1/two").stat().st_size == 100_000
-    sandbox.cl9("snapshot", "check", cwd=p)
+        restored(sandbox, p, snapshot)
+    assert (p / "two").stat().st_size == 100_000
     tty(sandbox, p, ["snapshot", "drop", one], "y")
     code, out = tty(sandbox, p, ["snapshot", "drop", three], "y")
     assert code == 0 and "last snapshot" in out and ids(sandbox, p) == [], out
@@ -357,12 +336,9 @@ def test_on_another_machine_and_under_broadcast(sandbox):
     assert code == 0 and "snapshot taken" in out, out
     r = sandbox.cl9("broadcast", "-p", "venus", "snapshot", "list")
     assert re.search(r"venus\| [0-9a-f]{8} ", r.stdout), r.stdout
-    assert "no errors" in sandbox.cl9("broadcast", "-p", "venus", "snapshot", "check").stdout
     code, out = tty(sandbox, sandbox.root, ["-p", "venus", "snapshot", "drop", ids(sandbox, venus)[0]], "y",
                     env=on_a_terminal)
     assert code == 0 and "last snapshot" in out, out
-    r = sandbox.cl9("-p", "venus", "snapshot", "restore", "--from", "/x/y", "--to", "z", check=False)
-    assert r.returncode != 0 and "no -p" in r.stderr
 
 
 def test_links_and_modes(sandbox):
@@ -376,7 +352,8 @@ def test_links_and_modes(sandbox):
     p.chmod(0o700)
     first(sandbox, p)
     out = sandbox.root / "out"
-    sandbox.cl9("snapshot", "restore", "--to", out, cwd=p)
+    restored(sandbox, p)
+    out = p
     there = files(out)
     assert {"data/secrets/content", ".cl9/restored/harness.json"} <= there
     assert not (out / ".cl9/restored").is_symlink() and not list(outside.iterdir())
@@ -395,8 +372,4 @@ def test_an_unreadable_file_makes_the_snapshot_incomplete(sandbox):
     assert r.returncode == 1 and "not whole" in r.stderr and "marked as incomplete" in r.stderr, r.stderr
     lines = sandbox.cl9("snapshot", "list", cwd=p).stdout.splitlines()
     assert ["incomplete" in ln for ln in lines] == [False, True], lines
-    r = sandbox.cl9("snapshot", "restore", "--to", sandbox.root / "out", cwd=p)
-    assert r.stderr.count("is incomplete") == 2
-    r = sandbox.cl9("snapshot", "restore", "--from", f"{sandbox.root}/backups/{uuid_of(p)}", "--to", sandbox.root / "from",
-                    cwd=sandbox.root, env={"SNAPSHOT_RESTIC_PASSWORD": PASSWORD})
-    assert r.stderr.count("is incomplete") == 2
+    assert restored(sandbox, p).stderr.count("is incomplete") == 2

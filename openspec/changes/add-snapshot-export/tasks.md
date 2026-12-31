@@ -7,7 +7,7 @@ Each step: a Sonnet subagent in a worktree of its own, on main, `make test` befo
 - [x] 1.4 Tests: the migration on a standard-5 project (with and without backup, secrets, Todoist id); all fixtures on standard 6
 
 ## 2. Snapshot
-- [x] 2.1 `cl9 snapshot create|list|restore|check|drop|restic` replaces `cl9 backup`; `[snapshot]`; secrets `SNAPSHOT_*`
+- [x] 2.1 `cl9 snapshot create|list|restore|drop` replaces `cl9 backup` (`restore` in place, ADR 0031 §6); `[snapshot]`; secrets `SNAPSHOT_*`
 - [x] 2.2 Secrets are in the snapshot; the conversation's files and the harness's version too
 - [x] 2.3 Tests with the fake and the real restic
 

@@ -236,7 +236,7 @@ def test_snapshot_of_a_project_with_its_own_user(sandbox, make):
         code, out = in_terminal(sandbox, b"y\n", new, DEV_CL9, "snapshot", "create", asked=b"take the snapshot?")
         assert code == 0 and "snapshot taken" in out, out
         calls = [json.loads(ln) for ln in (repos / "calls").read_text().splitlines()]
-        assert calls and all(c["env"]["RESTIC_PASSWORD"] == "the-password" and "OTHER" not in c["env"] for c in calls), calls
+        assert calls and all(c["env"]["RESTIC_PASSWORD"] == "the-password" for c in calls), calls
         sandbox.cl9("snapshot", "create", cwd=new)
         assert len(sandbox.cl9("snapshot", "list", cwd=new).stdout.splitlines()) == 2
         record = json.loads((new / ".cl9/local/snapshot.json").read_text())
@@ -247,18 +247,9 @@ def test_snapshot_of_a_project_with_its_own_user(sandbox, make):
         assert as_user(user, f"test -w {new}/.cl9/local/snapshot.lock && test -w {new}/.cl9/local/snapshot.json && "
                              f"test ! -e {new}/.cl9/snapshot").returncode == 0
 
-        target = f"/home/{user}/restored"
-        r = sandbox.cl9("snapshot", "restore", "--to", target, cwd=new)
-        assert "closed to you" in r.stdout, r.stdout + r.stderr
-        there = as_user(user, f"stat -c '%U %a' {target} && cat {target}/.cl9/restored/conversation/memory/note.md {target}/secrets/OTHER")
-        assert there.stdout.split("\n")[:2] == [f"{user} 700", "noted"] and "for-work" in there.stdout, there.stdout + there.stderr
-
-        mine = shared / "mine"  # the operator's: the project's user may look, not write
-        mine.mkdir()
-        mine.chmod(0o755)
-        for to, says in ((mine, f"is not writable for {user}"), (mine / "new", f"{user} may not write there")):
-            r = sandbox.cl9("snapshot", "restore", "--to", to, cwd=new, check=False)
-            assert r.returncode == 1 and says in r.stderr and "new or empty" not in r.stderr, r.stdout + r.stderr
+        # the folder that would take the project's place would be closed to the operator
+        r = sandbox.cl9("snapshot", "restore", cwd=new, check=False)
+        assert r.returncode == 1 and "with a user of its own" in r.stderr and new.is_dir(), r.stdout + r.stderr
     finally:
         sudo("rm", "-rf", repos, check=False)  # what the project's user made there
 

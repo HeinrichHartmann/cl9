@@ -6,7 +6,7 @@ target is in no history. Decided in ADR 0030 (files: core, admin, internals) and
 ## What Changes
 - **Standard 6** (one migration): `.cl9/project.toml` moves to `cl9.toml` at the root; `[backup]` becomes `[snapshot]`; the secrets
   `BACKUP_*` become `SNAPSHOT_*`; `tasks.project` and `parent_uuid` move to `.cl9/state.json`.
-- **`cl9 snapshot`** replaces `cl9 backup` (create, list, restore, check, drop, restic): it carries the secrets and the agent's conversation,
+- **`cl9 snapshot`** replaces `cl9 backup` (create, list, restore, drop): it carries the secrets and the agent's conversation,
   and records the harness's version.
 - **`~/.cl9/node.toml`**: the node's default isolation and an optional `root`. A project that differs is asked about once at `agent start`.
 - **`cl9 export` and `cl9 import`**: the operator's commands; export closes the agent's sessions, snapshots and leaves the index; import

@@ -36,13 +36,24 @@ def both(root: Path) -> str:
     return f"{root} has both {NEW} and {OLD}: remove the one that does not count"
 
 
+def _no_isolation(data: dict) -> bool:
+    """`init` used to write `provider = "none"` unasked: without the section the node's default applies (ADR 0031 §1)."""
+    there = data.get("isolation")
+    return isinstance(there, dict) and there.get("provider") == "none"
+
+
 def _rewrite(text: str) -> str:
     """The text with comments and order kept."""
     first = re.search(r"^\[", text, re.MULTILINE)
     end = first.start() if first else len(text)
     top = re.sub(r"^parent_uuid[ \t]*=.*\n?", "", text[:end], flags=re.MULTILINE)
     top, found = re.subn(r"^standard[ \t]*=[ \t]*\d+", "standard = 6", top, count=1, flags=re.MULTILINE)
-    rest = re.sub(r"^\[[ \t]*backup[ \t]*\]", "[snapshot]", text[end:], flags=re.MULTILINE)
+    if _no_isolation(tomllib.loads(text)):
+        text_rest = re.sub(r"^\[[ \t]*isolation[ \t]*\][^\n]*\n?(?:[ \t]*(?:(?:provider|preset)[ \t]*=[^\n]*)?(?:\n|\Z))*", "",
+                           text[end:], flags=re.MULTILINE)
+    else:
+        text_rest = text[end:]
+    rest = re.sub(r"^\[[ \t]*backup[ \t]*\]", "[snapshot]", text_rest, flags=re.MULTILINE)
     rest = re.sub(r"^\[[ \t]*tasks[ \t]*\][^\n]*\n(?:(?!\[).*\n?)*",
                   lambda m: re.sub(r"^[ \t]*project[ \t]*=.*\n?", "", m[0], flags=re.MULTILINE), rest, flags=re.MULTILINE)
     rest = re.sub(r"^\[snapshot\][^\n]*\n(?:(?!\[).*\n?)*",  # the array may take several lines
@@ -59,6 +70,8 @@ def _expected(data: dict) -> dict:
         out["snapshot"] = out.pop("backup")
     if isinstance(out.get("snapshot"), dict):
         out["snapshot"].pop("exclude", None)
+    if _no_isolation(out):
+        del out["isolation"]
     if isinstance(out.get("tasks"), dict):
         out["tasks"].pop("project", None)
     return out
@@ -144,3 +157,5 @@ def run(root: Path) -> None:
         _write(root / STATE, json.dumps(state, indent=2) + "\n")
     _write(path, rewritten, like=path)
     os.replace(path, new)
+    if _no_isolation(data):
+        print(f"  {data.get('name', root.name)}: removed [isolation] provider = \"none\" from the manifest: this node's default applies")
