@@ -66,6 +66,7 @@ from .manifest import (
     ManifestError,
     find_root,
     manifest_file,
+    worktree,
 )
 from .parts import NO_SECRETS, PartError
 from .project import Project, nesting
@@ -645,6 +646,8 @@ def init(where: str, name: str | None, ptype: str, parent: str, agent: str, agen
         raise index.IndexOld
     if manifest_file(root):
         raise click.ClickException(f"{root} is already a cl9 project; use `cl9 doctor --fix`")
+    if worktree(root):
+        raise click.ClickException(f"{root} is a git worktree, which cannot be a cl9 project of its own")
     if why := nesting(root):
         raise click.ClickException(why)
     spec = Manifest(

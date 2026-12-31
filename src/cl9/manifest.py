@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -239,10 +240,29 @@ class Manifest:
         )
 
 
+def worktree(folder: Path) -> bool:
+    """Whether this is a git worktree: its `.git` is a file that points into a repository's `.git/worktrees/`. It has the
+    committed manifest of a project and is not one. A submodule, which points into `.git/modules/`, is not meant."""
+    git = os.path.join(folder, ".git")
+    if not os.path.isfile(git):
+        return False
+    try:
+        with open(git, "rb") as f:
+            text = os.fsdecode(f.read(8192))
+    except OSError:
+        return False
+    if not text.startswith("gitdir:"):
+        return False
+    gitdir = Path(os.path.normpath(os.path.join(folder, text.removeprefix("gitdir:").strip())))  # may be relative
+    return gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git"
+
+
 def manifest_file(root: Path) -> Path | None:
     """The file that makes `root` a project. Of one the migration to standard 6 has yet to reach, that migration says which."""
     from .migrations import m0006  # it imports this module
 
+    if worktree(root):
+        return None
     if old := m0006.unmigrated(root):
         return old
     return root / MANIFEST if (root / MANIFEST).is_file() else None

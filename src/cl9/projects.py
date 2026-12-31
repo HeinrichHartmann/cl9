@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import index, tree
-from .manifest import MANIFEST, MARKER, Manifest, ManifestError
+from .manifest import MANIFEST, MARKER, Manifest, ManifestError, worktree
 from .migration import hindrance
 from .parts import Difference
 from .state import State
@@ -23,6 +23,9 @@ if TYPE_CHECKING:
 Registered = list[tuple[index.Entry, Manifest | None]]
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 SHORT = 4  # characters of a uuid that are shown, and the fewest that select
+# not looked into for a project below another: what can be built or fetched again, and git's and cl9's own folders
+PASSED_OVER = (*tree.REBUILT, ".cache", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", "target", "dist", ".terraform",
+               ".git", ".cl9")
 
 
 def registered() -> Registered:
@@ -86,24 +89,46 @@ def shorten(uuid: str, handles: list[tuple[str, str]]) -> str:
 def nested(path: Path) -> str:
     """Why this folder can be no project: one around it is one. Empty when none is. `os.path`: a parent may be closed to us."""
     for parent in path.resolve().parents:
-        if os.path.exists(parent / MARKER):
+        if _marked(parent):
             return _nested(parent)
     return ""
 
 
-def inner(path: Path, skip: Collection[str] = (), registry: bool = True) -> str:
-    """Why this folder can be no project: one in it is one. The registry knows some; the others are looked for, but not in
-    what can be built again, in git's and cl9's own folders, or in `skip`."""
+def inner(path: Path, skip: Collection[str] = (), registry: bool = True, walk: bool = True) -> str:
+    """Why this folder can be no project: one in it is one. The registry knows some; with `walk` the others are looked for,
+    but not in `PASSED_OVER`, in `skip`, or on another device."""
     root = path.resolve()
     for e in index.load().projects if registry else ():
         there = Path(e.path)
-        if there != root and there.is_relative_to(root) and os.path.exists(there / MARKER):
+        if there != root and there.is_relative_to(root) and _marked(there):
             return _nested(there)
+    if not walk:
+        return ""
+    try:
+        device = _device(str(root))
+    except OSError:
+        return ""  # no folder yet, or closed to us
     for at, dirs, files in os.walk(root):  # follows no link, and passes over what is closed to us
-        dirs[:] = sorted(d for d in dirs if d not in (*tree.REBUILT, ".git", ".cl9") and os.path.join(at, d) not in skip)
-        if at != str(root) and MARKER in files:
+        dirs[:] = sorted(d for d in dirs if d not in PASSED_OVER and (sub := os.path.join(at, d)) not in skip and _on(sub, device))
+        if at != str(root) and MARKER in files and not worktree(Path(at)):
             return _nested(Path(at))
     return ""
+
+
+def _marked(folder: Path) -> bool:
+    """Whether this folder has the marker of a project of its own. `os.path`: it may be closed to us."""
+    return os.path.exists(folder / MARKER) and not worktree(folder)
+
+
+def _device(folder: str) -> int:
+    return os.lstat(folder).st_dev
+
+
+def _on(folder: str, device: int) -> bool:
+    try:
+        return _device(folder) == device
+    except OSError:
+        return False
 
 
 def _nested(project: Path) -> str:

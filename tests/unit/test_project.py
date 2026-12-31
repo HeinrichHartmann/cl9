@@ -7,6 +7,7 @@ import subprocess
 import pytest
 from click.testing import CliRunner
 
+from cl9 import projects
 from cl9.cli import main
 from cl9.manifest import Manifest
 from cl9.parts import PartError
@@ -123,3 +124,12 @@ def test_a_refused_envrc_is_told_and_no_command_runs_without_it(envrc, monkeypat
     assert ran == []
     answer.update(code=0, out="")
     assert type(p)(p.path, p.spec).environment.run(("make", "x")) == 3 and ran == [(["make", "x"], p.path)]
+
+
+def test_the_look_down_stays_on_the_device_of_the_project(plain, monkeypatch):
+    (plain.path / "mounted").mkdir()
+    (plain.path / "mounted/cl9.toml").write_text("")
+    assert "nested" in projects.inner(plain.path, registry=False)
+    device = projects._device
+    monkeypatch.setattr(projects, "_device", lambda folder: device(folder) + folder.endswith("mounted"))
+    assert projects.inner(plain.path, registry=False) == ""

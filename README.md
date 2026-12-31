@@ -19,7 +19,7 @@ v1 (the session manager) lives on the `v1` branch.
 | Website | with `[storage] pages = true`: `site/`, published to GitHub Pages by `.github/workflows/cl9-pages.yml` (managed by `cl9 doctor --fix`) |
 | Git | observed: upstream sync, uncommitted changes, wiki and `cl9.toml` committed |
 
-A folder is a cl9 project if it has `cl9.toml`. Projects are not nested: `cl9 init` refuses inside a project and around one.
+A folder is a cl9 project if it has `cl9.toml`. Projects are not nested: `cl9 init` refuses inside a project and around one. A git worktree has the committed `cl9.toml` but is no project of its own: commands in it act on the project around it.
 
 **To standard 6**, `cl9 doctor --fix` in each project moves `.cl9/project.toml` to `cl9.toml`, renames `[backup]` to `[snapshot]` and the
 secrets `BACKUP_…` to `SNAPSHOT_…`, and moves `tasks.project` and `parent_uuid` to `.cl9/state.json`. Commit `cl9.toml` afterwards.

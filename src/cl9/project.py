@@ -84,9 +84,10 @@ def disk_diff(places: dict[str, Path]) -> list[Difference]:
     return disk.diff(places)
 
 
-def nesting(path: Path, registry: bool = True) -> str:
-    """Why this folder can be no project: one is around it, or in it. Empty when none is. `registry`: the index is ours to read."""
-    return projects.nested(path) or projects.inner(path, unlisted(path), registry)
+def nesting(path: Path, registry: bool = True, walk: bool = True) -> str:
+    """Why this folder can be no project: one is around it, or in it. Empty when none is. `registry`: the index is ours to read.
+    `walk`: also look down the tree, which may take long."""
+    return projects.nested(path) or projects.inner(path, unlisted(path) if walk else (), registry, walk)
 
 
 class Project:
@@ -190,7 +191,7 @@ class Project:
     def _diff(self) -> list[Difference]:
         m = self.spec
         out = [Difference("error", f"{p}: edit {MANIFEST}") for p in m.problems()]
-        if why := nesting(self.path, registry=not self.isolation.inside()):
+        if why := nesting(self.path, registry=not self.isolation.inside(), walk=False):  # `fix` looks down the tree
             out.append(Difference("error", why))
         if not re.fullmatch(r"[A-Za-z0-9]*", self.state.tasks_project):
             out.append(Difference("error", f"`tasks.project` in {STATE} must be the id of the project at Todoist or Linear "

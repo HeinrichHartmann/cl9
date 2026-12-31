@@ -211,10 +211,22 @@ def test_doctor_reports_a_project_around_another(sandbox):
     (outer / "inner").mkdir()
     (outer / "inner/cl9.toml").write_text("")
     before = everything(outer)
-    for args in (("doctor",), ("doctor", "--fix")):
-        r = sandbox.cl9(*args, cwd=outer, check=False)
-        assert r.returncode == 1 and "nested cl9 projects are not supported" in r.stdout
+    r = sandbox.cl9("doctor", "--fix", cwd=outer, check=False)
+    assert r.returncode == 1 and "nested cl9 projects are not supported" in r.stdout
     assert everything(outer) == before
+    assert "nested" not in sandbox.cl9("doctor", cwd=outer, check=False).stdout  # plain doctor does not walk the tree
+
+
+def test_doctor_reports_a_registered_project_inside(sandbox):
+    outer = sandbox.projects / "outer"
+    outer.mkdir()
+    sandbox.cl9("init", outer, "-t", "development", "--tasks", "none")
+    other = sandbox.project("other")
+    shutil.move(other, outer / "moved")
+    index = sandbox.cl9_home / "index.toml"
+    index.write_text(index.read_text().replace(str(other.resolve()), str((outer / "moved").resolve())))
+    r = sandbox.cl9("doctor", cwd=outer, check=False)
+    assert r.returncode == 1 and "nested cl9 projects are not supported" in r.stdout
 
 
 def test_a_worktree_of_the_project_is_no_project_inside_it(sandbox):
@@ -222,6 +234,39 @@ def test_a_worktree_of_the_project_is_no_project_inside_it(sandbox):
     sandbox.git(p, "worktree", "add", "-q", "--detach", p / "trees/one")
     assert (p / "trees/one/cl9.toml").is_file()
     assert "nested" not in sandbox.cl9("doctor", cwd=p, check=False).stdout
+
+
+def test_a_command_in_a_worktree_acts_on_the_project(sandbox):
+    p = sandbox.project("main", tasks_provider="beads")
+    tree = p / ".claude/worktrees/x"
+    sandbox.git(p, "worktree", "add", "-q", "--detach", tree)
+    assert (tree / "cl9.toml").is_file()
+    (p / ".beads/list.json").write_text('[{"id": "main-1", "title": "seen from the worktree", "status": "open"}]')  # not committed
+    assert "seen from the worktree" in sandbox.cl9("task", "list", cwd=tree).stdout
+    info = json.loads(sandbox.cl9("info", "--json", cwd=tree).stdout)
+    assert info["path"] == str(p.resolve())
+    r = sandbox.cl9("doctor", cwd=tree, check=False)
+    assert r.stdout.splitlines()[0] == str(p.resolve()) and "nested" not in r.stdout
+    r = sandbox.cl9("init", tree, "-t", "development", check=False)
+    assert r.returncode == 1 and "is a git worktree" in r.stderr
+    assert not (tree / ".cl9").exists()
+
+
+def test_a_submodule_is_still_a_project(sandbox):
+    sub = sandbox.projects / "sub"
+    (sub / ".git").parent.mkdir()
+    (sub / ".git").write_text("gitdir: ../main/.git/modules/sub\n")
+    (sub / "cl9.toml").write_text("")
+    r = sandbox.cl9("init", sandbox.projects, "-t", "development", check=False)
+    assert r.returncode == 1 and f"{sub.resolve()} is a cl9 project" in r.stderr
+
+
+def test_a_cache_folder_is_not_walked_into(sandbox):
+    outer = sandbox.projects / "outer"  # no git: nothing is ignored
+    for where in (".cache", "target", "dist", ".tox", ".terraform"):
+        (outer / where / "a/b/c").mkdir(parents=True)
+        (outer / where / "a/b/c/cl9.toml").write_text("")
+    sandbox.cl9("init", outer, "-t", "development", "--tasks", "none")
 
 
 def test_a_backup_is_not_restored_into_a_project(sandbox):

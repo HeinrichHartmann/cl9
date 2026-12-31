@@ -95,13 +95,22 @@ point to `cl9 doctor --fix`.
 
 ### Requirement: Nested projects are not supported
 `cl9 init` SHALL refuse, without writing anything, when a folder above or below the one given is a cl9 project (it has
-`cl9.toml`). Below, registered projects count, and folders that can be built again, git ignores or are other checkouts of the
-repository are not looked into. `cl9 doctor` SHALL report such a project as an error, and `cl9 doctor --fix` SHALL change
-nothing of it.
+`cl9.toml`). Below, registered projects count, and `init` and `cl9 doctor --fix` also look down the tree, but not into
+folders that can be built or fetched again (dependency and cache folders), that git ignores, that are other checkouts of the
+repository or that are on another device. `cl9 doctor` SHALL report such a project as an error (without `--fix`: a
+registered one, or one above), and `cl9 doctor --fix` SHALL change nothing of it.
+
+A git worktree (its `.git` is a file that points into a repository's `.git/worktrees/`) is not a cl9 project, although it
+has the committed `cl9.toml`: a command run in it acts on the project around it, it does not count as nested, and `init`
+refuses it. A submodule is not a worktree.
 
 #### Scenario: Init around a project
 - **WHEN** `cl9 init` runs on a folder that has a cl9 project below it
 - **THEN** it fails with "nested cl9 projects are not supported", naming the inner project, and no file changes
+
+#### Scenario: A command in a worktree
+- **WHEN** a command runs in a git worktree inside a project
+- **THEN** it acts on that project, and `cl9 doctor` there reports no nesting
 
 #### Scenario: Init inside a project
 - **WHEN** `cl9 init` runs in a folder of a cl9 project
