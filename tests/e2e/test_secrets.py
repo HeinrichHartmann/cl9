@@ -268,7 +268,7 @@ def typed(sandbox, project, data):
     return typed_at(sandbox, project, ["secrets", "set", "TOKEN"], [(b"< FILE): ", data)])
 
 
-@pytest.mark.parametrize("value", ["plain", "  with 'quotes' \"and\" grüße 雪 ", "x" * (1000 if sys.platform == "darwin" else 4094)])
+@pytest.mark.parametrize("value", ["plain", "  with 'quotes' \"and\" grüße 雪 ", "x" * 5000])  # more than a terminal collects by itself
 def test_a_line_typed_on_a_terminal(sandbox, value):
     p = sandbox.project("p")
     out = typed(sandbox, p, value.encode() + b"\n")
@@ -276,9 +276,16 @@ def test_a_line_typed_on_a_terminal(sandbox, value):
     assert (p / "secrets/TOKEN").read_bytes() == value.encode() + b"\n"
 
 
+def test_a_typed_line_can_be_corrected(sandbox):
+    p = sandbox.project("p")
+    out = typed(sandbox, p, "wrong\x15grü雪\x7f\x7fun\r".encode())  # Ctrl-U, Backspace twice, Enter
+    assert "exit 0" in out and "CLEAN" in out, out[-500:]
+    assert (p / "secrets/TOKEN").read_text() == "grun\n"
+
+
 @pytest.mark.parametrize(("data", "says"), [
     (b"first\nsecond\nthird\n", "more than one line"), (b"first\nhalf a li", "more than one line"), (b"first\n\n", "more than one line"),
-    (b"y" * 5000 + b"\n", "longer than a terminal takes"), (b"\n", "empty value")])
+    (b"y" * 5000 + b"\nyyyy\n", "more than one line"), (b"\n", "empty value")])
 def test_what_a_terminal_would_cut_is_not_stored(sandbox, data, says):
     p = sandbox.project("p")
     out = typed(sandbox, p, data)

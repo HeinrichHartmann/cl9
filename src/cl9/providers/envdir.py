@@ -129,7 +129,7 @@ class Envdir(Secrets):
                 "environment from the start. Never write one into another file, a message or a command line. When one is missing, ask the owner.")
 
     def names(self) -> list[str]:
-        return self._sh(LIST).splitlines()
+        return sorted(self._sh(LIST).splitlines())  # the shell's order follows the locale, which differs between machines
 
     def argv(self, command: Sequence[str]) -> list[str]:
         return ["sh", "-c", LOAD, "sh", str(self.project.path), *command] if self._holds() else [*command]

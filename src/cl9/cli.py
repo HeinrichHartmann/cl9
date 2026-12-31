@@ -838,27 +838,36 @@ def skill_status() -> None:
     sys.exit(0 if sev == "ok" else 1)
 
 
-# what a terminal takes of one line, the rest is dropped without a word: MAX_CANON of macOS, and Linux's buffer
-LINE_LIMIT = 1023 if sys.platform == "darwin" else 4095
-
-
 def _typed(name: str) -> str:
-    """One line from the terminal, not shown, with its line end; empty for an empty one. A value that would be stored cut is
-    refused: what follows the line, as when several are pasted, is read away, so that the shell does not get it either."""
+    """One line from the terminal, not shown, with its line end; empty for an empty one. More than one line, as when several are
+    pasted, is refused and read away, so that the shell does not get it either. The terminal is not left to collect the line:
+    it keeps only so much of one (macOS: 1024 bytes, and then not even its end), so erasing is done here."""
     fd = sys.stdin.fileno()
     before = termios.tcgetattr(fd)
     quiet = termios.tcgetattr(fd)
-    quiet[3] = quiet[3] & ~termios.ECHO | termios.ICANON  # the local modes
+    quiet[3] &= ~(termios.ECHO | termios.ICANON)  # the local modes
+    quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
+    erase, kill, end = (before[6][key] for key in (termios.VERASE, termios.VKILL, termios.VEOF))
     try:
         termios.tcsetattr(fd, termios.TCSAFLUSH, quiet)
         click.echo(f"{name} (one line, not shown; for several: cl9 secrets set {name} < FILE): ", nl=False, err=True)
-        line = b""
-        while not line.endswith(b"\n") and (chunk := os.read(fd, 65536)):
-            line += chunk
-        quiet[3] &= ~termios.ICANON  # to see also a line that has not ended
-        quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
-        termios.tcsetattr(fd, termios.TCSANOW, quiet)
-        more = False
+        line, rest, ended = bytearray(), b"", False
+        while not ended and (chunk := os.read(fd, 65536)):
+            for i in range(len(chunk)):
+                key = chunk[i:i + 1]
+                if key in (b"\n", end):
+                    line += key if key == b"\n" else b""
+                    rest, ended = chunk[i + 1:], True
+                    break
+                if key == erase:
+                    while line and line[-1] & 0xC0 == 0x80:  # the bytes that continue a UTF-8 character
+                        line.pop()
+                    del line[-1:]
+                elif key == kill:
+                    line.clear()
+                else:
+                    line += key
+        more = bool(rest)
         while select.select([fd], [], [], 0.3)[0] and os.read(fd, 65536):
             more = True
     finally:
@@ -867,9 +876,7 @@ def _typed(name: str) -> str:
     value = line.removesuffix(b"\n")
     if more:
         raise click.ClickException(f"more than one line, nothing stored: `cl9 secrets set {name} < FILE`")
-    if len(value) >= LINE_LIMIT:
-        raise click.ClickException(f"the line is longer than a terminal takes, nothing stored: `cl9 secrets set {name} < FILE`")
-    return os.fsdecode(line) if value else ""
+    return os.fsdecode(bytes(line)) if value else ""
 
 
 @main.group("global")
