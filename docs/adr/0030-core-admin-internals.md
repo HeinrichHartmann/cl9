@@ -3,7 +3,7 @@
 **Date**: 2026-12-31
 **Status**: Proposed
 **Changes**: ADR 0001 (the manifest leaves `.cl9/`), 0016 (a part declares its paths), 0028 (the backup takes the folder, minus excludes)
-**Related**: `docs/principles.md` 3, 4, 5, 12; ADR 0013 (storage), 0029 (secrets)
+**Related**: `docs/principles.md` 3, 4, 5, 13; ADR 0013 (storage), 0029 (secrets)
 
 ## Context
 A project mixes files of different kinds: the product it makes, the files that run the project around it, and cl9's own machinery. They can
@@ -52,7 +52,7 @@ class Path_:
     cls: str           # core | admin | internal
     rebuilt: bool      # can be made again: excluded from backups and moves
 ```
-- A part gives its tool the path it declared (`BEADS_DIR`, `git -C`). No tool searches upward (principle 12).
+- A part gives its tool the path it declared (`BEADS_DIR`, `git -C`). No tool searches upward (principle 13).
 - The excludes of backups and moves come from `rebuilt`, together with `[backup] exclude`.
 
 ### 5. Later: nested, when storage and versioning part

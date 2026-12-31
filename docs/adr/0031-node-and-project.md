@@ -1,21 +1,20 @@
-# ADR 0031: The node decides how projects run, a project may differ; projects are exported and imported
+# ADR 0031: The node gives the default isolation; projects are snapshotted, exported and imported
 
 **Date**: 2026-12-31
 **Status**: Proposed
-**Changes**: ADR 0021 (the node gives the default isolation), 0027 (§4: a move is an export and an import), 0028 (backup and export are two things)
-**Related**: `docs/principles.md` 1, 4, 7, 9; ADR 0025 (remotes), 0029 (secrets), 0030 (files)
+**Changes**: ADR 0021 (the node gives the default isolation), 0027 (§4: a move is an export and an import), 0028 (backup becomes `snapshot`)
+**Related**: `docs/principles.md` 1, 4, 7, 10; ADR 0025 (remotes), 0029 (secrets), 0030 (files)
 
 ## Context
 Projects should be mobile. After a node is gone, its projects are on GitHub, and bringing one to another node means `git clone`, moving the
 folder, `cl9 doctor --fix` and `cl9 migrate isolation`, by hand, per project. Its conversation is lost, and so are its secrets.
 
-The cause is a mix of layers. How agents are isolated (none, nono, a Unix user of their own) is, as a rule, a property of the node: on this
-laptop everything runs unsandboxed, on that server every project has a user of its own. Where a project's folder lies follows from it
-(`/home/cl9-NAME/FOLDER` under `unix-user`).
+How agents are isolated (none, nono, a Unix user of their own) is, as a rule, a property of the node: on this laptop everything runs
+unsandboxed, on that server every project has a user of its own. Where a project's folder lies follows from it (`/home/cl9-NAME/FOLDER`
+under `unix-user`). One user per project is a good match: the account is the agent's identity, its home the project's home, and on Linux it
+is the isolation that holds (0021). It assumes full access to the node, which is the case for the nodes we have: pets, kept and administered.
 
-One user per project is a good match: the account is the agent's identity, its home the project's home, file permissions work without a
-daemon, and on Linux it is the isolation that holds (0021). It assumes full access to the node. That is the case for the nodes we have: pets,
-kept for a while and administered.
+Isolation guards against accidents, not against sabotage (principle 10). Nothing here defends against an agent that wants out.
 
 ## Decision
 
@@ -23,93 +22,90 @@ kept for a while and administered.
 | Layer | Decides | Where |
 |---|---|---|
 | **Node** | the default isolation, where projects live, the harness's flags, the screen manager | `~/.cl9/node.toml` of the operator |
-| **Project** | what it is: name, uuid, type, parts, tasks, storage, harness; an isolation of its own where it needs one (§3) | `cl9.toml` (0030) |
+| **Project** | what it is: name, uuid, type, parts, tasks, storage, harness; an isolation of its own where it needs one | `cl9.toml` (0030) |
 
-- **The operator** is the user one logs in as over SSH and that runs cl9 (0021 §5): an admin with sudo, or root. The node's settings are in
-  its home. There is nothing in `/etc` and nothing in the projects' homes.
-- The harness stays with the project: its conversation belongs to it. How it is sandboxed and with which flags is the node's.
-
-### 2. `~/.cl9/node.toml`
+The **operator** is the user one logs in as over SSH and that runs cl9 (0021 §5): an admin with sudo, or root. The node's settings are in its
+home; nothing in `/etc`, nothing in the projects' homes.
 ```toml
+# ~/.cl9/node.toml
 [isolation]
-default = "unix-user"          # none | nono | unix-user
-
+default = "unix-user"          # none | nono | unix-user; without it the node has no opinion
 [projects]
 root = "~/Projects"            # where projects live without a user of their own
 ```
-Without the file, the default is `none` and `root` is `~/Projects`: one laptop needs no file (principle 1).
+Without the file there is no default and `root` is `~/Projects`: one laptop needs no file (principle 1).
 
-### 3. A project may choose its own isolation
-Some projects must not run like the others. Example: an admin agent for the node, which runs as the operator with sudo to look after disks,
-network and SSH keys; or an assistant with more rights than a sandbox allows. They are ordinary cl9 projects otherwise: managed through cl9
-and the screen manager, they get tickets and take part in the collaboration.
+### 2. A project may override the default; starting it then asks once
+Some projects must not run like the others, such as an admin agent that looks after its node with sudo, or an assistant with more rights than
+a sandbox allows. They are ordinary projects otherwise: managed by cl9 and the screen manager, they get tickets and take part.
 ```toml
-[isolation]                    # in the project's cl9.toml; without it, the node's default applies
+[isolation]                    # in cl9.toml; without it, the node's default applies
 provider = "none"
 ```
-- **A choice that gives the project more rights than the node's default takes effect only after the operator agreed**, on that node, as
-  today's agreement to isolation (0021, `isolation.agreed.json`). The agent can write its own manifest; it cannot give itself rights.
-- A choice of less rights than the default (`nono` on a `none` node) needs no agreement.
-- A node that cannot provide the chosen isolation refuses the project; it never runs it with less (0027).
+- **Binary, no ranks**: when the project's isolation differs from the node's default, `cl9 agent start` says so and asks: "penny runs with
+  `none`, this node's default is `unix-user`. Start it so?" `--yes` answers for a script.
+- **Asked once**: the answer is kept in the project's local state (`.cl9/state.json`) with the isolation it was given for. It is asked again
+  only when either side changes.
+- A node without a default asks nothing: every project runs as it says.
+- An agent cannot start itself, so the question reaches a person or the operator's script.
+- A node that cannot provide the isolation refuses (0027).
 
-### 4. Export and import: a project leaves a node and opens on another
-A project has one instance (principle 7). It is not cloned; it is exported and imported, as a pool of disks is (`zpool export`, `zpool import`).
+### 3. Snapshot, export, import
+Names as in ZFS: a project is snapshotted while it runs, and exported and imported to leave one node and open on another. There is one
+code path; `export` is a snapshot that ends with the project leaving.
 ```
-cl9 export [--to STORE]            # stop the agent, pack everything, leave the node
-cl9 import STORE/UUID [ssh://NODE] # unpack and open it here, or on that node
+cl9 snapshot [--to STORE]               # a copy of everything, the project keeps running (replaces `cl9 backup create`)
+cl9 snapshot list | restore | check | drop
+cl9 export   [--to STORE] [--delete]    # close the agent's sessions, snapshot, leave the index; --delete removes the folder after
+cl9 import   STORE/UUID [ssh://NODE]    # unpack, place by the target node's policy, register, resume the conversation
 ```
-- **Export** stops the agent, waits until nothing writes, and packs the project into an encrypted restic snapshot (0028) in a store: a bucket
-  or a local disk. Then the project leaves the index; its folder stays, marked as exported and to where, until the owner removes it.
-- **Import** unpacks it on the target, placed by the target node's policy (§2, §3): `ROOT/NAME`, or a user of its own made with its home
-  (0021 §2, 0022; the root commands are shown and asked once). Then it registers the project and resumes its conversation. If an index
-  knows the uuid at another place as not exported, `import` refuses.
-- **Nothing is lost**: the folder with uncommitted work and tickets, the secrets, the agent's notes, and its conversation.
-- **A move** (`cl9 migrate location`, 0027 §4) is an export and an import. With the conversation along, the handover becomes optional.
+- **They are the operator's commands**, typed outside the project, not by its agent.
+- **The store** decides what comes along:
 
-### 5. The conversation comes along
-Claude Code keeps a conversation in `~/.claude/projects/<the folder's path, encoded>/`: `<id>.jsonl`, the folder `<id>/` (subagents, large
-tool results) and `memory/`; and checkpoints in `~/.claude/file-history/<id>/`. Export packs them; import puts them under the encoded name of
-the new path. Tried on 2026-12-31 (Claude Code 2.1.358): `claude --resume ID` in another folder knew the conversation, also with the old paths
-left inside the file.
-- The format is not a documented interface. A test on CI does exactly this, so a change in it shows.
-- Import refuses when the target's Claude Code is older than the one that wrote the conversation.
-- Each harness provider (`Agent`, 0016) knows its own files; one that cannot carry its conversation says so, and the import starts a new one.
-
-### 6. Secrets and conversations never go into git
-Both are only in encrypted restic snapshots. A private repository is one setting away from a public one, and encrypting files in git is a
-can of worms not opened now. So there is no export to git and no import from it.
-
-From git the way is by hand: `git clone`, then `cl9 register` in the folder, which takes up a folder that is a cl9 project already (`cl9 init`
-refuses it). The secrets are given again, and the conversation starts new.
-
-### 7. Backup and export are two things
-| | Export, import | Backup (0028) |
+| Store | Carries | |
 |---|---|---|
-| Meaning | the project leaves the node; one instance | a safety copy; the project keeps running |
-| Contains | everything, secrets and the conversation too | the folder and notes; the names of the secrets |
-| Afterwards | the project is suspended until it is imported | nothing changes |
-| Wants | complete and quick to open | cheap; may be slow, may be on tape |
+| restic (bucket, local disk) | everything: folder, tickets, secrets, notes, conversation | encrypted (0028's password) |
+| git, GitHub | what is committed or can be (0030) | secrets and the conversation stay behind, with a warning saying so |
 
-Both use restic and can share a store.
+  git-crypt, where installed, could take secrets into git later; not now.
+- **Best effort beyond the folder.** The project's files are guaranteed. What a harness keeps elsewhere, the conversation first of all, is
+  taken when its provider can (§4); otherwise the snapshot says it is missing, and the import starts a new conversation.
+- **Snapshots while the agent runs** are fine: conversations and tickets change slowly, and beads' export is taken as well (0028). Export
+  closes the sessions first, so its state is clean.
+- **Import** places the project by the target node's policy: `ROOT/NAME`, or a user of its own with its home (0021 §2, 0022; root commands
+  shown and asked once). If an index knows the uuid elsewhere as not exported, it refuses (principle 7).
+- **From a plain git clone**: `cl9 import` of a folder registers it in place, as `init` cannot (it refuses a cl9 project).
+
+### 4. The conversation
+Claude Code keeps a conversation in `~/.claude/projects/<the folder's path, encoded>/`: `<id>.jsonl`, the folder `<id>/` (subagents, large
+tool results) and `memory/`; and checkpoints in `~/.claude/file-history/<id>/`. A snapshot takes them; import puts them under the encoded name
+of the new path. Tried on 2026-12-31 (Claude Code 2.1.358): `claude --resume ID` in another folder knew the conversation, also with the old
+paths left inside the file.
+- The snapshot records the harness's version. `export` warns when the installed Claude Code is not the latest.
+- The format is not a documented interface: a test on CI moves a conversation as above, so a change shows.
+- Each `Agent` provider (0016) knows its own files; one that cannot carry them says so.
+
+### 5. A move is an export and an import
+`cl9 migrate location` (0027 §4) is replaced: export to a store, or to a temporary folder copied to the other node, and import there. The
+manual says so. With the conversation along, the handover is optional.
 
 ## Consequences
-+ One command to bring a project to any node, with its conversation and secrets; the user and its home are the node's concern.
++ One way to bring a project anywhere, with its conversation and secrets: the same as a backup, a suspension and a move.
 + A project moves between nodes of different isolation without changing its files.
-+ Projects that must run differently, such as an admin agent, are ordinary projects.
++ Projects that must run differently are ordinary projects, with one question at their first start.
 - `import` with `unix-user` changes the node (users, sudo rules); it assumes full access, and asks.
 - The conversation depends on a format of Claude Code's that may change.
-- A migration: `[isolation]` stays only in projects that differ from their node's default.
+- Migrations: `[isolation]` stays only where a project differs from its node; `cl9 backup` becomes `cl9 snapshot`; `migrate location` and its
+  move records go.
 
 ## Considered and rejected
 - **`cl9 clone`**: a clone is a second, independent copy; a project has one instance.
-- **Isolation only in the manifest** (today): every project decides about the node, and a move has to reconcile two policies.
-- **Exceptions only in the node's file**: a project that needs to run differently would have to be set up again on every node; the
-  operator's agreement gives the same protection.
-- **Settings in `/etc/cl9`**: a second place for one operator; nothing needs it.
-- **Export to git, secrets and conversation encrypted in it**: one mistake makes them public.
-- **nono everywhere instead of users**: simpler, but on Linux it cannot close folders inside an open one (0021), and the account as the agent's
-  identity is lost.
+- **Backup and export as two mechanisms**: the same packing twice; they differ only in what happens after it.
+- **An operator's agreement against agent-written rights**: guards against sabotage, which is not the aim (principle 10).
+- **Ranks of isolation** (stronger needs no yes, weaker does): a rule to learn for no gain; any difference asks once.
+- **Settings in `/etc/cl9`**: a second place for one operator.
+- **Secrets and conversations in git, encrypted**: one mistake makes them public; later at most, with git-crypt.
 
 ## Open
 - What `cl9 list` shows of a node: its default isolation, its exported projects.
-- Whether `cl9 register` is a command of its own or `init` taking up an existing project.
+- How long snapshots are kept, and who drops old ones.

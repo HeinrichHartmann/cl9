@@ -78,13 +78,19 @@ The master's trust ends where a step cannot be undone or leaves the project's re
 trusting code to run (`mise trust`, `direnv allow`), commands as root, deleting backups, changing another project. By
 default nothing leaves the machine (ADR 0013, 0021, 0028).
 
-## 10. One standard, no legacy paths
+## 10. Isolation guards against accidents, not against sabotage
+Agents are trusted. What isolation protects against is a mistake: a misunderstood command, an agent that believes the project should be
+deleted or a customer dropped. Its means is a small blast radius: an agent sees its own project and not the others. cl9 does not defend
+against an agent that turns rogue and tries to break out, and adds no machinery for it (a second approver, rights an agent cannot write).
+A safeguard is worth having when it stops an accident cheaply: a yes on the terminal before something unusual, a record of what was agreed.
+
+## 11. One standard, no legacy paths
 There is one current standard. `cl9 doctor --fix` upgrades every project to it (ADR 0004); there is no code for older shapes.
 
-## 11. Finish, mark and resume
+## 12. Finish, mark and resume
 A long operation, such as a move or a backup, can be run again after a failure and goes on where it stopped. Across
 machines nothing promises to be atomic; a step is marked so that the next try knows (ADR 0027).
 
-## 12. Explicit paths
+## 13. Explicit paths
 Every part declares the paths it uses, and gives them to its tool. No tool is left to search upward through parent folders,
 so a project inside another one never uses its parent's tasks, settings or secrets.
