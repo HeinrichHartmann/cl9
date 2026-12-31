@@ -152,9 +152,17 @@ def test_an_agent_that_does_not_come_up_is_a_failure(sandbox, tmux):
     p = make(sandbox, "p")
     r = sandbox.cl9("agent", "start", cwd=p, check=False, env={"CL9_CLAUDE": "/usr/bin/false", "CL9_AGENT_WAIT": "1"})
     assert r.returncode == 1 and "did not report within 1 s" in r.stderr
-    n = make(sandbox, "n", status="")
-    r = sandbox.cl9("agent", "start", cwd=n, check=False)
-    assert r.returncode == 1 and "not active" in r.stderr
+
+
+@pytest.mark.parametrize("status", ["", "inactive"])
+def test_start_sets_the_project_active(sandbox, tmux, status):
+    p = make(sandbox, "p", status=status)
+    r = sandbox.cl9("agent", "start", cwd=p)
+    assert "p: status=active" in r.stdout and running(p)
+    assert tomllib.loads((p / ".cl9/project.toml").read_text())["labels"]["status"] == "active"
+    sandbox.cl9("deactivate", cwd=p)
+    sandbox.cl9("agent", "start", cwd=p)  # it runs already
+    assert tomllib.loads((p / ".cl9/project.toml").read_text())["labels"]["status"] == "active"
 
 
 def test_trust_prompt_left_alone(sandbox, tmux):

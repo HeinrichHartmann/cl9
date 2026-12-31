@@ -142,7 +142,7 @@ It needs `nono pull nolabs-ai/claude`. Then
 ```bash
 cl9 migrate isolation unix-user          # shows the commands that need root, asks, moves the project, sets it up
 sudo "$(command -v cl9)" migrate isolation unix-user     # the same without asking
-cd /home/cl9-NAME/FOLDER && cl9 activate && cl9 agent start
+cd /home/cl9-NAME/FOLDER && cl9 agent start
 ```
 
 A running agent first writes down what is in work, is stopped, and is started again in the new place

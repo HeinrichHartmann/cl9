@@ -230,6 +230,12 @@ def _set_status(project: Project, value: str) -> None:
     click.echo(f"{project.spec.name}: status={value}")
 
 
+def _activate(project: Project) -> None:
+    """Whoever starts an agent wants the project active; one that is stays untouched."""
+    if project.spec.labels.get("status") != "active":
+        _set_status(project, "active")
+
+
 @command(BOTH, "activate", changes=True)
 def activate(project: Project) -> None:
     """Mark this project active (label status=active): it is restored after a reboot."""
@@ -248,8 +254,10 @@ AGENT = group(BOTH, "agent", "Start and end this project's agent. Nothing here c
 @command(AGENT, "start", changes=True)
 def agent_start(project: Project) -> None:
     """Start the agent in the environment and isolation the project declares, with its conversation. Fails when any of it is not
-    there, or the agent does not come up. Never sends input."""
+    there, or the agent does not come up. Never sends input. Sets the project active."""
     if rec := project.agent.status():
+        if project.spec.standard >= STANDARD:
+            _activate(project)
         click.echo(f"{project.spec.name}: already running in {rec.terminal}")
         return
     _start(project)
@@ -313,10 +321,9 @@ def _start(project: Project) -> None:
     m = project.spec
     if m.standard < STANDARD:
         raise click.ClickException("needs `cl9 doctor --fix`")
-    if m.labels.get("status") != "active":
-        raise click.ClickException("the project is not active: `cl9 activate`")
     if why := migration.hindrance(project.path):
         raise click.ClickException(why)
+    _activate(project)
     try:
         project.agent.start()
     except PartError as e:

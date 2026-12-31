@@ -19,13 +19,17 @@ The id of the agent's conversation SHALL be in `.cl9/state.json` and only be wri
 `project.toml`.
 
 #### Scenario: Start writes no setting
-- **WHEN** an agent is started for the first time
+- **WHEN** an agent of an active project is started for the first time
 - **THEN** `project.toml` is byte-identical and `state.json` has the new conversation
 
 ### Requirement: Start starts or fails
-`cl9 agent start` SHALL exit 1 and start nothing when the project is not active, needs a migration, or its isolation, environment or credentials are not in place. It SHALL resume the
+`cl9 agent start` SHALL set the project active (label `status=active`, as `cl9 activate` does) and SHALL exit 1 and start nothing when it needs a migration, or its isolation, environment or credentials are not in place. It SHALL resume the
 registered conversation, or begin one with an id of its own, registered before the launch. It SHALL succeed only after the agent has reported, and SHALL say where to look
 when it does not or asks something. A running agent SHALL be left alone, with exit 0.
+
+#### Scenario: Start activates
+- **WHEN** `cl9 agent start` runs in a project that is not active
+- **THEN** its label is `status=active` and the agent starts
 
 #### Scenario: Agent ends at once
 - **WHEN** the agent's program exits right after the launch
