@@ -74,6 +74,9 @@ class Sandbox:
                    CL9_TMUX=f"cl9-test-{secrets.token_hex(4)}",  # always the private server, never the default one
                    CL9_TMUX_CONF="/dev/null",  # no user tmux.conf in the private server
                    CL9_BIN=str(DEV_CL9), CL9_BD=str(FAKE_BD),
+                   # no background git maintenance: a lock file it writes races the tests' folder copies
+                   GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="gc.auto", GIT_CONFIG_VALUE_0="0",
+                   GIT_CONFIG_KEY_1="maintenance.auto", GIT_CONFIG_VALUE_1="false",
                    CL9_GH=str(FAKE_GH), FAKE_GH_DIR=str(self.github), CL9_GH_PACE="0",
                    CL9_TD=str(FAKE_TD), FAKE_TD_DIR=str(self.todoist),
                    CL9_LINEAR=str(FAKE_LINEAR), FAKE_LINEAR_DIR=str(self.linear),
