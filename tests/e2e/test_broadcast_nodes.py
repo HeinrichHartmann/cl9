@@ -82,6 +82,7 @@ def test_changing_commands_and_exit_codes(sandbox, nodes):
 
 def test_one_message_id_on_all_nodes(sandbox, tmux):
     server = Machine(sandbox, "server")
+    server.has_tmux()
     mars, venus = sandbox.project("mars"), server.project("venus")
     for p, env in ((mars, {}), (venus, server.env)):
         f = p / ".cl9/project.toml"

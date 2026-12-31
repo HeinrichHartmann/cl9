@@ -2,9 +2,10 @@
 # Fake bd for the e2e harness (selected via CL9_BD). Only what cl9 and the tests use:
 # init (creates .beads/ and commits it, like real bd), create <title> [--json], list.
 # Issues live in .beads/issues.jsonl inside the project. Like real bd, without BEADS_DIR it searches upward.
+# ~/.beads with a machine-id is bd's own folder of the user, not a database (a --basetemp below the home has it above).
 set -e
 up=$PWD
-while [ "$up" != / ] && [ ! -d "$up/.beads" ]; do up=$(dirname "$up"); done
+while [ "$up" != / ] && { [ ! -d "$up/.beads" ] || [ -f "$up/.beads/machine-id" ]; }; do up=$(dirname "$up"); done
 [ -d "$up/.beads" ] || up=$PWD
 beads=${BEADS_DIR:-$up/.beads}
 project=$(dirname "$beads")

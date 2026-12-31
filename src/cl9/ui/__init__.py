@@ -157,6 +157,7 @@ def serve_global(host: str = "127.0.0.1", port: int = 0, hub: Hub | None = None)
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128  # the default, 5, has macOS reset connections that come together
     hub: Hub | None = None  # set once it listens: a failed one must not end what the others serve
 
     def __init__(self, host: str, port: int, handler: type[BaseHTTPRequestHandler]):

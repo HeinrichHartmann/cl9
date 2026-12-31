@@ -1,6 +1,7 @@
 """Other machines for the tests of SSH: a home folder each, behind the fake ssh (bin/fake-ssh)."""
 
 import json
+import shutil
 import tomllib
 
 
@@ -27,6 +28,10 @@ class Machine:
         cl9 = self.home / ".local/bin/cl9"
         cl9.parent.mkdir(parents=True, exist_ok=True)
         cl9.symlink_to(self.sandbox.env["CL9_BIN"])
+
+    def has_tmux(self):
+        """This machine's tmux, there too: sshd's short PATH has it where it is in /usr/bin, not from Homebrew or Nix."""
+        (self.home / ".local/bin/tmux").symlink_to(shutil.which("tmux"))
 
     def bare(self):
         """No cl9 there."""

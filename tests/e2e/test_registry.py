@@ -351,6 +351,7 @@ def test_stdin_and_files(sandbox, server, tmp_path):
 
 
 def test_send_reaches_the_agent_as_typed(sandbox, server, tmux):
+    server.has_tmux()
     venus = server.project("venus")
     f = venus / ".cl9/project.toml"
     f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
