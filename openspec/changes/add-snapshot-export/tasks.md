@@ -16,7 +16,7 @@ Each step: a Sonnet subagent in a worktree of its own, on main, `make test` befo
 - [ ] 3.2 `agent start` asks once when the project's isolation differs from the node's default; `--yes`; kept in `state.json`
 
 ## 4. Export and import
-- [ ] 4.1 `cl9 export [--to STORE] [--delete]`: close the sessions, snapshot, leave the index, mark the folder; record the observation "not there" in the registry (4b.2)
+- [ ] 4.1 `cl9 export [--to STORE] [--delete]`: close the sessions, snapshot, record the observation "not there" in the registry (the entry stays, ADR 0031 §7), mark the folder; with `--delete` remove it after the snapshot was checked; it refuses on undecided cache folders unless `--force` (reuses `snapshot.undecided_caches`)
 - [ ] 4.2 `cl9 import STORE/UUID [ssh://NODE] [--to DIR]`: unpack, place (`none`/`nono`: `--to` or `ROOT/NAME`; `unix-user`: the user and its home), register, resume
 - [ ] 4.3 `cl9 import DIR`: a plain clone registered in place
 - [ ] 4.4 A CI test moves a Claude conversation to another folder and resumes it (fake claude), and the import refuses an older harness
