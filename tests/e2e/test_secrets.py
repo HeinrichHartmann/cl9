@@ -236,12 +236,13 @@ def test_on_another_machine(sandbox):
 
 
 def typed_at(sandbox, project, args, answers):
-    """`cl9 ARGS` on a terminal, each answer typed after its prompt: what it said, and whether the shell got some of it."""
-    left = "import select; print('LEFT' if select.select([0], [], [], 0.5)[0] else 'CLEAN')"
+    """`cl9 ARGS` on a terminal, each answer typed after its prompt: what it said, whether the shell got some of it, and how the terminal is."""
+    left = ("import select, termios; print('LEFT' if select.select([0], [], [], 0.5)[0] else 'CLEAN'); "
+            "f = termios.tcgetattr(0)[3]; print('RESTORED' if f & termios.ECHO and f & termios.ICANON else 'ALTERED')")
     pid, fd = pty.fork()
     if not pid:
         os.chdir(project)
-        script = 'py=$1; left=$2; shift 2; "$@"; echo "exit $?"; "$py" -c "$left"'
+        script = 'trap : INT; py=$1; left=$2; shift 2; "$@"; echo "exit $?"; "$py" -c "$left"'
         os.execve("/bin/sh", ["sh", "-c", script, "sh", sys.executable, left, sandbox.env["CL9_BIN"], *args], sandbox.env)
     out, end, answers = b"", time.monotonic() + 30, [*answers]
     while time.monotonic() < end:
@@ -278,8 +279,8 @@ def test_a_line_typed_on_a_terminal(sandbox, value):
 
 def test_a_typed_line_can_be_corrected(sandbox):
     p = sandbox.project("p")
-    out = typed(sandbox, p, "wrong\x15grü雪\x7f\x7fun\r".encode())  # Ctrl-U, Backspace twice, Enter
-    assert "exit 0" in out and "CLEAN" in out, out[-500:]
+    out = typed(sandbox, p, "wrong\x15grü雪\x7f\x08unx\x7fy\x08\r".encode())  # Ctrl-U, Backspace as either byte, Enter
+    assert "exit 0" in out and "CLEAN" in out and "wrong" not in out and "grü" not in out and "grun" not in out, out[-500:]
     assert (p / "secrets/TOKEN").read_text() == "grun\n"
 
 
@@ -290,7 +291,27 @@ def test_what_a_terminal_would_cut_is_not_stored(sandbox, data, says):
     p = sandbox.project("p")
     out = typed(sandbox, p, data)
     assert says in out and "exit 1" in out and "CLEAN" in out, out[-500:]
-    assert os.listdir(p / "secrets") == [".gitignore"] and "second" not in out and "yyyy" not in out
+    assert os.listdir(p / "secrets") == [".gitignore"] and "first" not in out and "second" not in out and "yyyy" not in out
+
+
+@pytest.mark.parametrize("key", ["\x1b[D", "\x17", "\x16", "\x12", "\t", "\x00", "\x1b[200~"],
+                         ids=["arrow", "ctrl-w", "ctrl-v", "ctrl-r", "tab", "nul", "paste-marker"])
+def test_a_control_character_is_not_stored(sandbox, key):
+    p = sandbox.project("p")
+    out = typed(sandbox, p, f"hunt{key}er2\n".encode())
+    assert "control character" in out and "nothing stored" in out and "exit 1" in out, out[-500:]
+    assert "CLEAN" in out and "RESTORED" in out and "hunt" not in out and "er2" not in out
+    assert os.listdir(p / "secrets") == [".gitignore"]
+
+
+@pytest.mark.parametrize(("data", "says"), [
+    (b"hunter2\x04", "ended before Enter"), (b"\x04", "empty value"), (b"hunter2\x03", "Aborted")],
+    ids=["ctrl-d-mid-line", "ctrl-d-empty", "ctrl-c"])
+def test_only_enter_ends_a_value(sandbox, data, says):
+    p = sandbox.project("p")
+    out = typed(sandbox, p, data)
+    assert says in out and "exit 1" in out and "CLEAN" in out and "RESTORED" in out and "hunter2" not in out, out[-500:]
+    assert os.listdir(p / "secrets") == [".gitignore"]
 
 
 def test_what_cannot_be_a_variable_does_not_stop_the_start(sandbox):

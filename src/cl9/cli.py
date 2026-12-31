@@ -841,30 +841,33 @@ def skill_status() -> None:
 def _typed(name: str) -> str:
     """One line from the terminal, not shown, with its line end; empty for an empty one. More than one line, as when several are
     pasted, is refused and read away, so that the shell does not get it either. The terminal is not left to collect the line:
-    it keeps only so much of one (macOS: 1024 bytes, and then not even its end), so erasing is done here."""
+    it keeps only so much of one (macOS: 1024 bytes, and then not even its end), so erasing is done here. Only Enter ends a value,
+    and a control character (an arrow key sends one) is refused rather than stored unseen."""
     fd = sys.stdin.fileno()
     before = termios.tcgetattr(fd)
     quiet = termios.tcgetattr(fd)
-    quiet[3] &= ~(termios.ECHO | termios.ICANON)  # the local modes
+    quiet[3] &= ~(termios.ECHO | termios.ICANON | termios.IEXTEN)  # the local modes; IEXTEN would take Ctrl-V
     quiet[6][termios.VMIN], quiet[6][termios.VTIME] = 1, 0
     erase, kill, end = (before[6][key] for key in (termios.VERASE, termios.VKILL, termios.VEOF))
     try:
         termios.tcsetattr(fd, termios.TCSAFLUSH, quiet)
         click.echo(f"{name} (one line, not shown; for several: cl9 secrets set {name} < FILE): ", nl=False, err=True)
-        line, rest, ended = bytearray(), b"", False
+        line, rest, ended, entered, control = bytearray(), b"", False, False, False
         while not ended and (chunk := os.read(fd, 65536)):
             for i in range(len(chunk)):
                 key = chunk[i:i + 1]
                 if key in (b"\n", end):
-                    line += key if key == b"\n" else b""
+                    entered = key == b"\n"
                     rest, ended = chunk[i + 1:], True
                     break
-                if key == erase:
+                if key in (erase, b"\x7f", b"\x08"):  # terminals differ in what Backspace sends
                     while line and line[-1] & 0xC0 == 0x80:  # the bytes that continue a UTF-8 character
                         line.pop()
                     del line[-1:]
                 elif key == kill:
                     line.clear()
+                elif key < b" " or key == b"\x7f":
+                    control = True  # read on to the line's end, so that the shell does not get the rest
                 else:
                     line += key
         more = bool(rest)
@@ -873,10 +876,14 @@ def _typed(name: str) -> str:
     finally:
         termios.tcsetattr(fd, termios.TCSAFLUSH, before)
         click.echo(err=True)
-    value = line.removesuffix(b"\n")
+    if control:
+        raise click.ClickException("the value has a control character (arrow key or Ctrl-key?); nothing stored. "
+                                   "Type it again, or pipe it in.")
+    if line and not entered:
+        raise click.ClickException("the input ended before Enter; nothing stored. Type it again, or pipe it in.")
     if more:
         raise click.ClickException(f"more than one line, nothing stored: `cl9 secrets set {name} < FILE`")
-    return os.fsdecode(bytes(line)) if value else ""
+    return os.fsdecode(bytes(line) + b"\n") if line else ""
 
 
 @main.group("global")
