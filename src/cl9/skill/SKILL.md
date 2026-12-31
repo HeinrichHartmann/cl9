@@ -1,6 +1,6 @@
 ---
 name: cl9
-description: Work inside a cl9 project (a folder with .cl9/project.toml) - where tasks, wiki, brief and scratch live, what you may touch in parent and child projects, and how to check compliance with `cl9 doctor`. Use when starting work in a project, when creating a new project (`cl9 init`), when asked whether a project meets the standard, or when the user says "cl9".
+description: Work inside a cl9 project (a folder with cl9.toml) - where tasks, wiki, brief and scratch live, what you may touch in parent and child projects, and how to check compliance with `cl9 doctor`. Use when starting work in a project, when creating a new project (`cl9 init`), when asked whether a project meets the standard, or when the user says "cl9".
 allowed-tools: Bash(cl9:*)
 license: MIT
 compatibility: Requires the cl9 CLI.
@@ -10,7 +10,8 @@ metadata:
 ---
 
 cl9 is a project standard for agent-run workspaces. Every project is one folder with a
-`.cl9/project.toml` manifest and one master session (you, if you were told you are the master agent).
+`cl9.toml` manifest at its root and one master session (you, if you were told you are the master agent). The manifest is committed
+(`cl9 doctor` says when it is not; cl9 does not commit for you); `.cl9/` is cl9's local state and ignored. Projects are never nested.
 The CLI is the source of truth: run `cl9 --help` and `cl9 doctor` rather than relying on memory.
 
 ## Day one in a project
@@ -48,7 +49,7 @@ beginning of its uuid; it must fit exactly one, else cl9 lists what fits and doe
 - `cl9 info [--json]`: this project (uuid, name, type, labels, standard, path, master state (`master idle|working|blocked|stopped|-`, from `.cl9/master.pid` written by the status hook); `--json` adds `master` {session, state, since, pid, terminal} and `screen`: manager, space, editor, wrap and the master's `launch` argv). `[screen]` in the manifest replaces spaces.toml.
 - `cl9 run -- CMD`: run CMD in this project's folder and environment.
 - `cl9 secrets list | get NAME | set NAME`: this project's secrets, one file each in `secrets/` (with `[secrets] provider = "envdir"`), the name is the variable; `agent start` and `run` set them. `set` reads stdin or asks; `set NAME=VALUE` puts the value into a command line, so not for a real secret. `get` prints the value: never put one into a file, a message or a command line.
-- `cl9 backup create | list | check` (with `[backup] provider = "restic"` and `location` in the manifest): back up this project with restic; `restore [ID] --to DIR` unpacks into a new or empty folder (`--from LOCATION/UUID`: without the project), `restic ARGS` passes on. The password and keys are the owner's (`BACKUP_…` secrets): never make one up; when one is missing, give the owner the command cl9 prints. The first backup needs the owner's yes on a terminal. `drop SNAPSHOT-ID` and whatever else deletes backups (`restic forget`) is the owner's.
+- `cl9 backup create | list | check` (with `[snapshot] provider = "restic"` and `location` in the manifest): back up this project with restic; `restore [ID] --to DIR` unpacks into a new or empty folder (`--from LOCATION/UUID`: without the project), `restic ARGS` passes on. The password and keys are the owner's (`SNAPSHOT_…` secrets): never make one up; when one is missing, give the owner the command cl9 prints. The first backup needs the owner's yes on a terminal. `drop SNAPSHOT-ID` and whatever else deletes backups (`restic forget`) is the owner's.
 - `cl9 activate` / `cl9 deactivate`: set this project's label `status` to `active` / `inactive` (other labels and manifest content stay).
 - `cl9 agent start | stop | restart [--force] [--outdated]`: start or end this project's agent; the conversation goes on. `start` takes the environment and isolation the project declares, or fails; it only sets the project active (label `status`) and fixes nothing, that is `cl9 doctor --fix`. `stop` and `restart` refuse while it is working. `cl9 list` marks a session as outdated when it would be started differently now. Only for the owner or the agent that looks after the machine: never end your own session.
 - `cl9 send [--force] "TEXT"`: type TEXT into this project's master session with `(reply with `cl9 msg reply <id>`)` appended; refused while the master is working or blocked (`--force` overrides); needs the owner's go. When you are asked to reply to such a message, run `cl9 msg reply <id> [--status done|partial|declined]` with the answer on stdin (or `-f FILE`). `cl9 msg ls` / `cl9 msg show <id>` (`--json`) read what was sent and answered; `cl9 broadcast --yes send "TEXT"` fans out under one shared id, `cl9 broadcast msg show <id>` collects.

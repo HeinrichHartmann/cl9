@@ -39,15 +39,15 @@ def cache(sandbox):
 
 
 def with_backup(sandbox, path, password=PASSWORD, more="", location=None):
-    with (path / ".cl9/project.toml").open("a") as f:
-        f.write(f'\n[backup]\nprovider = "restic"\nlocation = "{location or sandbox.root / "backups"}"\n{more}')
+    with (path / "cl9.toml").open("a") as f:
+        f.write(f'\n[snapshot]\nprovider = "restic"\nlocation = "{location or sandbox.root / "backups"}"\n{more}')
     if password:
-        sandbox.cl9("secrets", "set", "BACKUP_RESTIC_PASSWORD", cwd=path, input=password)
+        sandbox.cl9("secrets", "set", "SNAPSHOT_RESTIC_PASSWORD", cwd=path, input=password)
     return path
 
 
 def uuid_of(path):
-    return tomllib.loads((path / ".cl9/project.toml").read_text())["uuid"]
+    return tomllib.loads((path / "cl9.toml").read_text())["uuid"]
 
 
 def tty(sandbox, cwd, args, answer=None, env=None):
@@ -123,9 +123,9 @@ def test_first_run_second_run_list_check_restore(sandbox):
     r = sandbox.cl9("backup", "restore", "--to", out, cwd=p)
     assert (out / "data.txt").read_text() == "changed, not committed\n" and (out / "sub/trash/kept").exists()
     there = files(out)
-    assert {".git/HEAD", ".cl9/project.toml", ".cl9/restored/notes/MEMORY.md", ".cl9/restored/secrets.txt"} <= there
+    assert {".git/HEAD", "cl9.toml", ".cl9/restored/notes/MEMORY.md", ".cl9/restored/secrets.txt"} <= there
     assert not there & {"secrets", "trash", "node_modules", "sub/.venv", ".cl9/local", ".cl9/backup", "c/.cache"}, there
-    assert (out / ".cl9/restored/secrets.txt").read_text() == "BACKUP_RESTIC_PASSWORD\nOTHER\n"
+    assert (out / ".cl9/restored/secrets.txt").read_text() == "SNAPSHOT_RESTIC_PASSWORD\nOTHER\n"
     assert "cl9 secrets set OTHER" in r.stdout and str(out / ".cl9/restored/notes") in r.stdout and "not registered" in r.stdout
     assert str(out) not in sandbox.cl9("registry", "list").stdout
     old = sandbox.root / "old"
@@ -168,17 +168,17 @@ def test_the_project_is_gone(sandbox):
     out = sandbox.root / "back"
     args = ["backup", "restore", "--from", source, "--to", out]
     r = sandbox.cl9(*args, cwd=sandbox.root, check=False)
-    assert r.returncode == 1 and "set BACKUP_RESTIC_PASSWORD" in r.stderr and not out.exists()
-    r = sandbox.cl9(*args, cwd=sandbox.root, env={"BACKUP_RESTIC_PASSWORD": "wrong"}, check=False)
+    assert r.returncode == 1 and "set SNAPSHOT_RESTIC_PASSWORD" in r.stderr and not out.exists()
+    r = sandbox.cl9(*args, cwd=sandbox.root, env={"SNAPSHOT_RESTIC_PASSWORD": "wrong"}, check=False)
     assert r.returncode == 1 and "wrong password" in r.stderr.lower() and not (out / "draft.txt").exists(), r.stderr
     shutil.rmtree(out, ignore_errors=True)
     code, said = tty(sandbox, sandbox.root, [str(a) for a in args], PASSWORD)  # asked, and not shown
     assert code == 0 and PASSWORD not in said, said
     assert (out / "draft.txt").read_text() == "not committed\n" and (out / ".cl9/restored/notes/note.md").read_text() == "noted\n"
-    assert "remember this" in (out / ".beads/issues.jsonl").read_text() and "BACKUP_RESTIC_PASSWORD" in said
+    assert "remember this" in (out / ".beads/issues.jsonl").read_text() and "SNAPSHOT_RESTIC_PASSWORD" in said
     assert "remember this" in (out / ".cl9/restored/tickets.jsonl").read_text() and "tickets.jsonl" in said
     sandbox.cl9("backup", "restore", "--from", source, "--to", sandbox.root / "again", cwd=sandbox.root,
-                env={"BACKUP_RESTIC_PASSWORD": PASSWORD})
+                env={"SNAPSHOT_RESTIC_PASSWORD": PASSWORD})
     assert (sandbox.root / "again/draft.txt").exists()
 
 
@@ -218,18 +218,18 @@ def test_tickets_written_during_the_backup(sandbox):
 
 def test_what_is_missing_is_named_at_once(sandbox):
     p = sandbox.project("p")
-    with (p / ".cl9/project.toml").open("a") as f:
-        f.write('\n[backup]\nprovider = "restic"\nlocation = "s3:http://127.0.0.1:1/bucket"\n')
-    wanted = [f"cl9 -p p secrets set BACKUP_{n}" for n in ("RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")]
+    with (p / "cl9.toml").open("a") as f:
+        f.write('\n[snapshot]\nprovider = "restic"\nlocation = "s3:http://127.0.0.1:1/bucket"\n')
+    wanted = [f"cl9 -p p secrets set SNAPSHOT_{n}" for n in ("RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")]
     for args in (("backup", "create"), ("doctor",)):
         r = sandbox.cl9(*args, cwd=p, check=False)
         assert r.returncode == 1 and all(w in r.stdout + r.stderr for w in wanted), r.stdout + r.stderr
     assert not (p / ".cl9/local/backup.json").exists()
-    text = (p / ".cl9/project.toml").read_text()
-    (p / ".cl9/project.toml").write_text(text.replace('[secrets]\nprovider = "envdir"', '[secrets]\nprovider = "none"')
+    text = (p / "cl9.toml").read_text()
+    (p / "cl9.toml").write_text(text.replace('[secrets]\nprovider = "envdir"', '[secrets]\nprovider = "none"')
                                          .replace("s3:http://127.0.0.1:1/bucket", "b2:bucket"))
-    r = sandbox.cl9("backup", "create", cwd=p, env={"BACKUP_RESTIC_PASSWORD": "x"}, check=False)
-    assert r.returncode == 1 and 'provider = "envdir"' in r.stderr and "full restic URL" in r.stderr and "BACKUP_RESTIC_PASSWORD" in r.stderr
+    r = sandbox.cl9("backup", "create", cwd=p, env={"SNAPSHOT_RESTIC_PASSWORD": "x"}, check=False)
+    assert r.returncode == 1 and 'provider = "envdir"' in r.stderr and "full restic URL" in r.stderr and "SNAPSHOT_RESTIC_PASSWORD" in r.stderr
     assert "full restic URL" in sandbox.cl9("doctor", cwd=p, check=False).stdout
 
 
@@ -237,7 +237,7 @@ def test_a_wrong_password_and_no_repository_are_told_apart(sandbox):
     p = sandbox.project("p")
     with_backup(sandbox, p)
     first(sandbox, p)
-    sandbox.cl9("secrets", "set", "BACKUP_RESTIC_PASSWORD", cwd=p, input="another")
+    sandbox.cl9("secrets", "set", "SNAPSHOT_RESTIC_PASSWORD", cwd=p, input="another")
     code, out = tty(sandbox, p, ["backup", "create"], "y")
     assert code == 1 and "wrong password" in out and "no repository yet" not in out, out
     r = sandbox.cl9("doctor", cwd=p, check=False)
@@ -245,8 +245,8 @@ def test_a_wrong_password_and_no_repository_are_told_apart(sandbox):
     if os.geteuid():  # root may read it anyway. Not reached: the repository cannot be looked at
         closed = sandbox.root / "closed"
         closed.mkdir(mode=0)
-        text = (p / ".cl9/project.toml").read_text()
-        (p / ".cl9/project.toml").write_text(text.replace(str(sandbox.root / "backups"), str(closed)))
+        text = (p / "cl9.toml").read_text()
+        (p / "cl9.toml").write_text(text.replace(str(sandbox.root / "backups"), str(closed)))
         code, out = tty(sandbox, p, ["backup", "create"], "y")
         closed.chmod(0o700)
         assert code == 1 and "restic failed" in out and "no repository yet" not in out and not list(closed.iterdir()), out
@@ -347,5 +347,5 @@ def test_an_unreadable_file_makes_the_snapshot_incomplete(sandbox):
     r = sandbox.cl9("backup", "restore", "--to", sandbox.root / "out", cwd=p)
     assert r.stderr.count("is incomplete") == 2
     r = sandbox.cl9("backup", "restore", "--from", f"{sandbox.root}/backups/{uuid_of(p)}", "--to", sandbox.root / "from",
-                    cwd=sandbox.root, env={"BACKUP_RESTIC_PASSWORD": PASSWORD})
+                    cwd=sandbox.root, env={"SNAPSHOT_RESTIC_PASSWORD": PASSWORD})
     assert r.stderr.count("is incomplete") == 2

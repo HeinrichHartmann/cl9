@@ -18,8 +18,8 @@ from .manifest import (
     LOCAL_DIR,
     MANIFEST,
     ManifestError,
-    backup_secrets,
     location_problem,
+    snapshot_secrets,
 )
 from .parts import PartError, Snapshot
 from .project import Project
@@ -68,13 +68,13 @@ def create(project: Project) -> None:
         paths |= _part(part.export)
 
     def agree(size: int) -> None:
-        click.echo(f"no repository yet at {project.spec.backup_location}: the first backup, {_size(size)}")
+        click.echo(f"no repository yet at {project.spec.snapshot_location}: the first backup, {_size(size)}")
         if not sys.stdin.isatty():
             raise click.ClickException("the first backup needs your yes: run it on a terminal; nothing was made")
         if not click.confirm("make the repository and back up?"):
             raise click.ClickException("nothing made")
 
-    exclude = [*LEFT_OUT, *project.spec.backup_exclude]
+    exclude = [*LEFT_OUT, *project.spec.snapshot_exclude]
     done = _part(lambda: project.backup.create(paths, exclude, agree))
     click.echo(f"{project.spec.name}: backed up, {_line(done)}")
 
@@ -107,8 +107,15 @@ def drop(project: Project, wanted: str) -> None:
     _part(lambda: project.backup.drop(found[0].id))
 
 
+def _outside(target: Path) -> None:
+    """`target` is to be new or empty, so no project can be in it; none may be around it."""
+    if why := projects.nested(target):
+        raise click.ClickException(why)
+
+
 def restore(project: Project, id: str, to: str) -> None:
     target = Path(os.path.abspath(os.path.expanduser(to)))
+    _outside(target)
     there = _part(project.backup.list)
     found = there[-1:] if id == "latest" else [s for s in there if s.id.startswith(id)]
     one = found[0] if len(found) == 1 else None  # else the tool says what is wrong
@@ -128,7 +135,7 @@ def restore_from(source: str, id: str, to: str, ask: Callable[[str], str]) -> No
     if not projects.UUID.fullmatch(uuid):
         raise click.ClickException(f"--from takes LOCATION/UUID, the project's uuid last (got {source!r})")
     if problem := location_problem(location):
-        raise click.ClickException(problem.replace("`backup.location`", "the location"))
+        raise click.ClickException(problem.replace("`snapshot.location`", "the location"))
     target = Path(os.path.abspath(os.path.expanduser(to)))
     try:
         taken = target.exists() and (not target.is_dir() or any(target.iterdir()))
@@ -136,7 +143,8 @@ def restore_from(source: str, id: str, to: str, ask: Callable[[str], str]) -> No
         raise click.ClickException(str(e)) from None
     if taken:
         raise click.ClickException(f"{target} is not a new or empty folder")
-    missing = [n for n in backup_secrets(location) if not os.environ.get(n)]
+    _outside(target)
+    missing = [n for n in snapshot_secrets(location) if not os.environ.get(n)]
     if missing and not sys.stdin.isatty():
         raise click.ClickException(f"set {', '.join(missing)} in the environment, or run it on a terminal to be asked")
     for name in missing:

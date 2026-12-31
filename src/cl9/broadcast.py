@@ -19,7 +19,14 @@ import click
 
 from . import projects, registry
 from .location import Location
-from .manifest import MANIFEST, STANDARD, Manifest, ManifestError, find_root
+from .manifest import (
+    MANIFEST,
+    STANDARD,
+    Manifest,
+    ManifestError,
+    find_root,
+    manifest_file,
+)
 from .migration import in_migration, moving_lines
 from .project import Project
 
@@ -90,7 +97,7 @@ def _picked(path: Path | None) -> Project:
         return _chosen(*ctx.meta[CHOSEN])
     root = find_root(path or Path.cwd())
     if root is None:
-        raise click.ClickException("not in a cl9 project (no .cl9/project.toml above here)")
+        raise click.ClickException(f"not in a cl9 project (no {MANIFEST} above here)")
     try:
         return Project.load(root)
     except ManifestError as e:
@@ -99,7 +106,7 @@ def _picked(path: Path | None) -> Project:
 
 def _chosen(uuid: str, path: Path) -> Project:
     """The project registered at `path`, and no other: not one that has taken its place, nor one around it."""
-    if not (path / MANIFEST).is_file():
+    if not manifest_file(path):
         raise click.ClickException(f"{path} has no {MANIFEST}: the project has moved or is gone; nothing ran")
     project = _picked(path)
     if project.spec.uuid not in ("", uuid):

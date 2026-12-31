@@ -25,7 +25,7 @@ import click
 
 from . import env, index, location, projects
 from .location import Location
-from .manifest import MANIFEST, Manifest, ManifestError
+from .manifest import Manifest, ManifestError, manifest_file
 from .migration import Record, hindrance, in_migration
 from .project import Project
 from .providers import ssh
@@ -89,7 +89,7 @@ def _at_path(path: Path) -> dict:
     row = {"path": str(path), "uuid": "", "project": "", "agent": None, "outdated": False, "problem": ""}
     try:
         os.listdir(path)
-        if not (path / MANIFEST).is_file():
+        if not manifest_file(path):
             return row | {"problem": NOTHING}
         m = Manifest.load(path)
         record = Record.load(path)

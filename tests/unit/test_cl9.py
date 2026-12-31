@@ -59,7 +59,7 @@ def repo(tmp_path):
 
 def test_init_creates_standard(repo):
     init(repo)
-    assert all((repo / f).exists() for f in (".cl9/project.toml", ".cl9/AGENTS.md", "AGENTS.md", "CLAUDE.md", "wiki/index.md",
+    assert all((repo / f).exists() for f in ("cl9.toml", ".cl9/AGENTS.md", "AGENTS.md", "CLAUDE.md", "wiki/index.md",
                                              "wiki/schemas/page.schema.json", ".beads"))
     assert os.readlink(repo / "CLAUDE.md") == "AGENTS.md"
     assert ".cl9/" in (repo / ".gitignore").read_text().splitlines()
@@ -86,7 +86,7 @@ def test_init_keeps_existing_and_refuses_twice(repo):
     assert (repo / "wiki/index.md").read_text() == "my index\n"
     assert (repo / ".beads/config.yaml").read_text() == "keep\n" and len(list((repo / ".beads").iterdir())) == 1
     assert index.load().by_path(repo).uuid == Manifest.load(repo).uuid
-    assert "\nid = " not in (repo / ".cl9/project.toml").read_text()
+    assert "\nid = " not in (repo / "cl9.toml").read_text()
     before = {p: p.read_bytes() for p in repo.rglob("*") if p.is_file() and ".git/" not in str(p)}
     r = CliRunner().invoke(main, ["init", str(repo), "-t", "research"])
     assert r.exit_code != 0 and "doctor --fix" in r.output
@@ -96,7 +96,7 @@ def test_init_keeps_existing_and_refuses_twice(repo):
 
 def test_init_declares_the_agent(repo, isolated):
     init(repo, session="abc", agent_args="--model sonnet --dangerously-skip-permissions")
-    text = (repo / ".cl9/project.toml").read_text()
+    text = (repo / "cl9.toml").read_text()
     assert 'provider = "claude"' in text and 'args = ["--model", "sonnet", "--dangerously-skip-permissions"]' in text and "[master]" not in text
     assert Project.load(repo).agent.command()[1:] == ["--resume", "abc", "--model", "sonnet", "--dangerously-skip-permissions"]
 
@@ -148,7 +148,6 @@ def test_migration_4_every_agent_starts_as_it_did(tmp_path, monkeypatch, resume,
     (tmp_path / ".cl9").mkdir()
     f = tmp_path / ".cl9/project.toml"
     f.write_text(V3.format(resume=resume, profile=profile, more=more))
-    assert State.load(tmp_path).session == "S"  # to be looked at and written to before
     m0004.run(tmp_path)
     m = Manifest.load(tmp_path)
     assert (m.standard, m.agent, m.labels, m.screen_manager) == (4, AgentSpec(provider, args), {"team": "x"}, "tmux")
@@ -162,9 +161,10 @@ def test_migration_4_again_changes_nothing_but_the_number(tmp_path, monkeypatch)
     (tmp_path / ".cl9").mkdir()
     m.save(tmp_path)
     State("S").save(tmp_path)
+    (tmp_path / "cl9.toml").rename(tmp_path / ".cl9/project.toml")
     before = (tmp_path / ".cl9/project.toml").read_text()
     m0004.run(tmp_path)
-    assert (tmp_path / ".cl9/project.toml").read_text() == before.replace("standard = 5", "standard = 4") and State.load(tmp_path).session == "S"
+    assert (tmp_path / ".cl9/project.toml").read_text() == before.replace("standard = 6", "standard = 4") and State.load(tmp_path).session == "S"
 
 
 def test_migration_4_says_what_it_cannot_convert(tmp_path, monkeypatch):
@@ -269,7 +269,7 @@ def test_children_come_from_the_index(tmp_path):
     assert "**kid**" in (boss / ".cl9/AGENTS.md").read_text()
     assert "Reports to: **boss**" in (kid / ".cl9/AGENTS.md").read_text()
     fix(kid)
-    assert Manifest.load(kid).parent_uuid == Manifest.load(boss).uuid
+    assert State.load(kid).parent_uuid == Manifest.load(boss).uuid
     assert "outdated" not in texts(boss)
 
 
@@ -313,7 +313,7 @@ def test_duplicate_and_ambiguous_names_and_renamed_parent(tmp_path):
     kid = make(tmp_path, "kid", parent="twin")
     assert "also used" in texts(p1) and "also used" in texts(p2)
     assert "ambiguous" in texts(kid)
-    pe, n = projects.parent_entry(Manifest.load(kid), projects.registered())
+    pe, n = projects.parent_entry(Manifest.load(kid), "", projects.registered())
     assert n == 2 and pe is None  # nobody is picked
     solo = make(tmp_path, "solo")
     kid2 = make(tmp_path, "kid2", parent="solo")
@@ -321,7 +321,7 @@ def test_duplicate_and_ambiguous_names_and_renamed_parent(tmp_path):
     m = Manifest.load(solo)
     m.name = "renamed"
     m.save(solo)
-    pe, _ = projects.parent_entry(Manifest.load(kid2), projects.registered())
+    pe, _ = projects.parent_entry(Manifest.load(kid2), State.load(kid2).parent_uuid, projects.registered())
     assert pe.uuid == m.uuid
 
 
@@ -333,7 +333,7 @@ def test_wiki_header_validation(repo):
 
 def test_manifest_problems_and_standard(repo):
     init(repo)
-    p = repo / ".cl9" / "project.toml"
+    p = repo / "cl9.toml"
     good = p.read_text()
     p.write_text(good.replace('type = "research"', 'type = "nope"'))
     assert "error" in sev(repo, "project")
@@ -395,14 +395,14 @@ def test_fix_yes_outside_git(tmp_path):
 
 def test_manifest_is_backed_up_before_rewrite(repo):
     init(repo)
-    mf = repo / ".cl9/project.toml"
+    mf = repo / "cl9.toml"
     m = Manifest.load(repo)
     m.uuid = ""  # the repair rewrites the manifest
     m.save(repo)
     before = mf.read_text()
     Project.load(repo).fix()
-    (bdir,) = [d for d in (repo / ".cl9/local/backups").iterdir() if 'uuid = ""' in (d / ".cl9/project.toml").read_text()]
-    assert (bdir / ".cl9/project.toml").read_text() == before
+    (bdir,) = [d for d in (repo / ".cl9/local/backups").iterdir() if 'uuid = ""' in (d / "cl9.toml").read_text()]
+    assert (bdir / "cl9.toml").read_text() == before
     assert mf.read_text() != before
 
 
@@ -524,16 +524,17 @@ def test_migrations_from_standard_1(tmp_path):
     assert (old / ".cl9/project.toml").read_text() == STANDARD1
     fix(old)
     m = Manifest.load(old)
-    assert (m.standard, m.parent_uuid) == (5, Manifest.load(boss).uuid) and m.uuid
+    assert (m.standard, State.load(old).parent_uuid) == (6, Manifest.load(boss).uuid) and m.uuid
     assert index.load().by_uuid(m.uuid).path == str(old.resolve())
-    text = (old / ".cl9/project.toml").read_text()
-    assert text.replace(f'uuid = "{m.uuid}"\n', "").replace(f'\nparent_uuid = "{m.parent_uuid}"', "") \
-        == STANDARD1.replace("standard = 1", "standard = 5").replace(
+    text = (old / "cl9.toml").read_text()
+    assert text.replace(f'uuid = "{m.uuid}"\n', "") \
+        == STANDARD1.replace("standard = 1", "standard = 6").replace(
             '[master]\nharness = "claude"\nsession = ""\nresume = []\nsandbox = ""\n', '[agent]\nprovider = "claude"\nargs = []\n') + '\n[storage]\nprovider = "none"\n'
+    assert not (old / ".cl9/project.toml").exists()
     assert (old / "wiki/x.md").read_text() == "mine\n"
-    before = (old / ".cl9/project.toml").read_text(), index.file().read_text()
+    before = (old / "cl9.toml").read_text(), index.file().read_text()
     fix(old)  # second run: no migration, no second registration
-    assert before == ((old / ".cl9/project.toml").read_text(), index.file().read_text())
+    assert before == ((old / "cl9.toml").read_text(), index.file().read_text())
     r = CliRunner().invoke(main, ["init", str(old), "-t", "research"])
     assert r.exit_code != 0 and "doctor --fix" in r.output
 
@@ -550,7 +551,7 @@ def test_providers_none_round_trip(repo, monkeypatch):
     assert (m.tasks_provider, m.screen_manager) == ("none", "tmux")
     assert not (repo / ".beads").exists()
     assert not sev(repo, "tasks")
-    assert '[tasks]\nprovider = "none"' in (repo / ".cl9/project.toml").read_text()
+    assert '[tasks]\nprovider = "none"' in (repo / "cl9.toml").read_text()
     Project(repo, m).tasks.fix()  # bd does not run here either
 
 
@@ -586,7 +587,7 @@ def test_init_runs_cl9_bd(repo, monkeypatch):
 
 
 def set_labels(d, text):
-    f = d / ".cl9/project.toml"
+    f = d / "cl9.toml"
     f.write_text(f.read_text() + text)
 
 
@@ -663,6 +664,7 @@ def test_which_commands_ask_and_which_have_json(tmp_path, isolated):
     """Tried on a project of an older standard, so that nothing happens but the question."""
     old = make(tmp_path, "old")
     f = old / ".cl9/project.toml"
+    (old / "cl9.toml").rename(f)
     f.write_text(f.read_text().replace(f"standard = {STANDARD}", "standard = 2"))
     asks, has_json = set(), set()
     for path, c in commands(main.commands["broadcast"]):
@@ -697,7 +699,7 @@ def test_broadcast_refuses_what_it_cannot_do_everywhere(tmp_path):
 
 def test_activate_deactivate_keep_other_labels(repo, monkeypatch):
     init(repo)
-    f = repo / ".cl9/project.toml"
+    f = repo / "cl9.toml"
     f.write_text(f.read_text() + "\n[labels]\nteam = \"x\"\n")
     monkeypatch.chdir(repo)
     assert CliRunner().invoke(main, ["activate"]).exit_code == 0
@@ -705,8 +707,8 @@ def test_activate_deactivate_keep_other_labels(repo, monkeypatch):
     assert CliRunner().invoke(main, ["deactivate"]).exit_code == 0
     assert Manifest.load(repo).labels == {"status": "inactive", "team": "x"}
     assert "# cl9 project manifest" in f.read_text()
-    assert list((repo / ".cl9/local/backups").glob("*/.cl9/project.toml"))
-    assert list((repo / ".cl9/local/backups").glob("*/.cl9/project.toml"))
+    assert list((repo / ".cl9/local/backups").glob("*/cl9.toml"))
+    assert list((repo / ".cl9/local/backups").glob("*/cl9.toml"))
 
 OLD_MANIFEST = """standard = 2
 uuid = "11111111-1111-1111-1111-111111111111"
@@ -747,7 +749,7 @@ def test_screen_defaults_round_trip_and_types(repo):
 
 def test_old_manifest_without_editor_and_wrap(repo):
     init(repo)
-    p = repo / ".cl9/project.toml"
+    p = repo / "cl9.toml"
     p.write_text(OLD_MANIFEST)
     m = Manifest.load(repo)
     assert (m.screen_editor, m.screen_wrap) == ("", [])
@@ -759,7 +761,7 @@ def test_old_manifest_without_editor_and_wrap(repo):
 
 def test_wrong_wrap_type_is_reported_and_never_splatted(repo):
     init(repo)
-    p = repo / ".cl9/project.toml"
+    p = repo / "cl9.toml"
     p.write_text(re.sub(r"(?m)^wrap = .*$", 'wrap = "caffeinate"', p.read_text()))
     m = Manifest.load(repo)
     assert m.screen_wrap == []
@@ -813,7 +815,7 @@ def test_global_doctor(tmp_path):
     r = CliRunner().invoke(main, ["global", "doctor"])
     assert r.exit_code == 0 and "warn" in r.output
     shutil.rmtree(a)
-    (b / ".cl9/project.toml").unlink()
+    (b / "cl9.toml").unlink()
     before = index.file().read_text()
     r = CliRunner().invoke(main, ["global", "doctor", "--fix"])
     assert r.exit_code == 1 and "remove" in r.output and index.file().read_text() == before
@@ -935,15 +937,6 @@ def test_hook_own_pid_updates_after_ended(repo):
     assert read_pid(repo)["state"] == "ended"
     hook(repo, "SessionStart")  # the same process resumes the master session
     assert read_pid(repo)["state"] == "started" and read_pid(repo)["pid"] == str(os.getpid())
-
-
-def test_hook_manifest_line_match_tolerates_whitespace(repo):
-    init(repo)
-    f = repo / ".cl9/project.toml"
-    f.write_text(V3.format(resume="[]", profile="", more="").replace('session = "S"', '  session\t=\t"s1"  # who'))
-    (repo / ".cl9/state.json").unlink()  # not migrated yet
-    hook(repo, "Stop")
-    assert read_pid(repo)["session"] == "s1"
 
 
 def test_hook_ignores_a_compaction(repo):
@@ -1245,10 +1238,10 @@ def test_pin_and_reset(repo, monkeypatch):
     CliRunner().invoke(main, ["broadcast", "--yes", "agent", "pin"])
     assert State.load(repo).session == "old"  # not from another folder
     monkeypatch.chdir(repo)
-    before = (repo / ".cl9/project.toml").read_bytes()
+    before = (repo / "cl9.toml").read_bytes()
     r = run("pin")
     assert r.exit_code == 0 and "before it was old" in r.output and State.load(repo).session == "new"
-    assert "already" in run("pin").output and (repo / ".cl9/project.toml").read_bytes() == before
+    assert "already" in run("pin").output and (repo / "cl9.toml").read_bytes() == before
     write_rec(repo, os.getpid(), claude.started_of(os.getpid()), session="new")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "third")
     for what in ("pin", "reset"):  # not under a running agent

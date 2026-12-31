@@ -16,11 +16,11 @@ because of another setting. With an unknown provider nothing SHALL start.
 
 ### Requirement: The conversation is state
 The id of the agent's conversation SHALL be in `.cl9/state.json` and only be written by `agent start`, `agent pin`, `agent reset`, setup and migration. No start SHALL change
-`project.toml`.
+`cl9.toml`.
 
 #### Scenario: Start writes no setting
 - **WHEN** an agent of an active project is started for the first time
-- **THEN** `project.toml` is byte-identical and `state.json` has the new conversation
+- **THEN** `cl9.toml` is byte-identical and `state.json` has the new conversation
 
 ### Requirement: Start starts or fails
 `cl9 agent start` SHALL set the project active (label `status=active`, as `cl9 activate` does) and SHALL exit 1 and start nothing when it needs a migration, or its isolation, environment or credentials are not in place. It SHALL resume the

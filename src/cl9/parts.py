@@ -191,7 +191,7 @@ class Environment(Part):
         lacks what the parts need."""
 
 
-NO_SECRETS = 'this project keeps no secrets: set [secrets] provider = "envdir" in .cl9/project.toml, then `cl9 doctor --fix`'
+NO_SECRETS = 'this project keeps no secrets: set [secrets] provider = "envdir" in cl9.toml, then `cl9 doctor --fix`'
 
 
 class Secrets(Part):

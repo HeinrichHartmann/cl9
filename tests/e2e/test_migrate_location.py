@@ -159,7 +159,7 @@ STEPS = ("facts", "look", "hold", "pack", "unpack", "listing", "staged", "check"
 
 def startable(folder):
     """Would an agent start there?"""
-    return (folder / ".cl9/project.toml").is_file() and not hindrance(folder)
+    return (folder / "cl9.toml").is_file() and not hindrance(folder)
 
 
 def break_once(monkeypatch, module, name, after):
@@ -261,7 +261,7 @@ def test_a_foreign_folder_of_that_name_stays(here, monkeypatch):
 def test_the_running_agent_moves(here, tmux):
     old = here.project("math")
     here.cl9("activate", cwd=old)
-    f = old / ".cl9/project.toml"
+    f = old / "cl9.toml"
     f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
     here.cl9("doctor", "--fix", cwd=old, check=False)
     here.cl9("agent", "start", cwd=old)
@@ -375,7 +375,7 @@ def broken(real, step, after, args, kw):
 def test_an_agent_that_does_not_start_there_is_said(here, server, tmux):
     old = here.project("math")
     here.cl9("activate", cwd=old)
-    f = old / ".cl9/project.toml"
+    f = old / "cl9.toml"
     f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
     here.cl9("doctor", "--fix", cwd=old, check=False)
     here.cl9("agent", "start", cwd=old)
@@ -391,7 +391,7 @@ def test_an_agent_that_does_not_start_there_is_said(here, server, tmux):
 def test_the_agent_runs_at_the_target_afterwards(here, server, tmux):
     old = here.project("math")
     here.cl9("activate", cwd=old)
-    f = old / ".cl9/project.toml"
+    f = old / "cl9.toml"
     f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
     here.cl9("doctor", "--fix", cwd=old, check=False)
     here.cl9("agent", "start", cwd=old)
@@ -469,7 +469,7 @@ def test_between_two_others(here, server, away):
     ("", "moves from"),
 ])
 def test_the_agent_there_hands_over(here, server, away, tmux, monkeypatch, harm, said):
-    f = away / ".cl9/project.toml"
+    f = away / "cl9.toml"
     f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
     server.cl9("doctor", "--fix", cwd=away, check=False)
     server.cl9("activate", cwd=away)
@@ -536,7 +536,7 @@ def test_worktrees_and_a_user_of_its_own_are_refused(here, server):
     here.git(old, "worktree", "add", "-q", here.root / "tree", "-b", "other")
     r = move(old, "ssh://server/~/Projects/math")
     assert r.exit_code == 1 and "git worktrees" in r.output and not (old / RECORD).exists(), r.output
-    f = old / ".cl9/project.toml"
+    f = old / "cl9.toml"
     f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "unix-user"'))
     r = move(old, "ssh://server/~/Projects/math")
     assert r.exit_code == 1 and "a Linux user of its own" in r.output and not (old / RECORD).exists(), r.output
@@ -545,7 +545,7 @@ def test_worktrees_and_a_user_of_its_own_are_refused(here, server):
 def test_never_with_less_isolation(here, server, monkeypatch):
     monkeypatch.setenv("CL9_NONO", str(FAKE_NONO))  # both machines have nono, so it is the isolation that refuses
     old = here.project("math")
-    f = old / ".cl9/project.toml"
+    f = old / "cl9.toml"
     f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "nono"'))
     r = cl9("migrate", "location", "ssh://server/~/Projects/math", cwd=old)
     assert r.exit_code == 1 and "nothing is switched" in r.output and "no rules for nono were agreed" in r.output, r.output

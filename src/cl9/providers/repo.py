@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -40,6 +41,17 @@ def around(root: Path, *args: str) -> str | None:
 def _git(root: Path, *args: str) -> str | None:
     r = capture(["git", "-C", str(root), *args], cwd=root)
     return r.stdout.strip() if r.returncode == 0 else None
+
+
+def unlisted(root: Path) -> set[str]:
+    """The folders in `root` that are not its own files: what git ignores, and other checkouts of its repository."""
+    if not root.is_dir():
+        return set()
+    at = os.path.realpath(root)
+    ignored = around(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory") or ""
+    trees = around(root, "worktree", "list", "--porcelain") or ""
+    return {os.path.join(at, x.rstrip("/")) for x in ignored.split("\0") if x.endswith("/") and x != "./"} \
+        | {ln.removeprefix("worktree ") for ln in trees.splitlines() if ln.startswith("worktree ")}
 
 
 def git_global(key: str) -> str:

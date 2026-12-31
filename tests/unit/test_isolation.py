@@ -75,12 +75,12 @@ def test_the_commands_are_shown_and_need_a_terminal(linux, monkeypatch):
     monkeypatch.setattr(unix_user, "as_root", lambda c: ran.append(c) or 0)
     monkeypatch.setattr(privileges, "is_root", lambda: False)
     monkeypatch.chdir(linux)
-    before = (linux / ".cl9/project.toml").read_text()
+    before = (linux / "cl9.toml").read_text()
     r = migrate("unix-user")
     assert r.exit_code == 1 and not ran and linux.exists()
     assert words(r.output) == ["groupadd", "useradd", "sh", "chmod", "setfacl", "mv", "setfacl", "chown"]
     assert f"--comment 'cl9 {UUID}' cl9-my-app" in r.output and "nothing changed: confirm on a terminal" in r.output
-    assert (linux / ".cl9/project.toml").read_text() == before and not (linux / RECORD).exists()
+    assert (linux / "cl9.toml").read_text() == before and not (linux / RECORD).exists()
 
 
 @pytest.mark.parametrize("declared", ["unix-user", "none"])

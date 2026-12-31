@@ -45,7 +45,7 @@ def copying(monkeypatch):
 
 
 def tmux_agent(sandbox, project):
-    f = project / ".cl9/project.toml"
+    f = project / "cl9.toml"
     f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
     sandbox.cl9("activate", cwd=project)
     sandbox.cl9("doctor", "--fix", cwd=project, check=False)
@@ -240,7 +240,7 @@ def test_a_rename_killed_before_the_start(here, tmux, monkeypatch):
 def test_the_plan_shows_what_will_run_there(here, server, monkeypatch):
     monkeypatch.setattr(privileges, "is_root", lambda: False)
     old = here.project("math")
-    f = old / ".cl9/project.toml"
+    f = old / "cl9.toml"
     f.write_text(f.read_text().replace("wrap = []", 'wrap = ["caffeinate", "-i"]').replace("args = []", 'args = ["--model", "x"]'))
     r = move(old, THERE)
     assert "isolation none; the agent: claude --model x; screen.wrap: caffeinate -i" in r.output, r.output
@@ -490,7 +490,7 @@ def test_a_source_deleted_before_the_end(here, server, monkeypatch):
 
 # ---- cut off ------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("last", ["migration.json", "mark.json", "project.toml"])
+@pytest.mark.parametrize("last", ["migration.json", "mark.json", "cl9.toml"])
 def test_a_cleanup_cut_off_is_finished_by_the_next_run(here, monkeypatch, last):
     copying(monkeypatch)
     old = here.project("math")

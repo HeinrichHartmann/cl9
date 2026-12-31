@@ -240,7 +240,7 @@ def source(p: Project | Elsewhere | None) -> tuple:
     """What a feed reads from: when it changes, the feed is made anew."""
     if isinstance(p, Elsewhere):
         return (p.at,)
-    return (p.path, p.spec.tasks_provider, p.spec.tasks_project) if p else ()
+    return (p.path, p.spec.tasks_provider, p.state.tasks_project) if p else ()
 
 
 class Hub:
@@ -308,7 +308,7 @@ class Hub:
                         "seen": seen.get(pid, ("", ""))[0] or None}
             else:
                 row |= {"name": p.spec.name, "path": str(p.path), "tasks_provider": p.spec.tasks_provider,
-                        "tasks_project": p.spec.tasks_project, "master": master_state(p.path)}
+                        "tasks_project": p.state.tasks_project, "master": master_state(p.path)}
             said = self._there.get(pid, {}) if isinstance(p, Elsewhere) else {}
             if line := moving.get(pid) or (said.get("migration") if said else in_migration(Path(row["path"]))):
                 row["problem"] = line  # the selector shows it

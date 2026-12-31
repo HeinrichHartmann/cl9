@@ -9,8 +9,8 @@ def test_declared_portfolio_exists(sandbox):
     kid = sandbox.project("kid", parent="boss")
     sandbox.project("loner")
     for p in (boss, kid, sandbox.projects / "loner"):
-        assert (p / ".git").is_dir() and (p / ".cl9/project.toml").is_file()
-    assert tomllib.loads((kid / ".cl9/project.toml").read_text())["parent"] == "boss"
+        assert (p / ".git").is_dir() and (p / "cl9.toml").is_file()
+    assert tomllib.loads((kid / "cl9.toml").read_text())["parent"] == "boss"
     assert (boss / ".envrc").is_file()
     # the upstream accepts a push
     (boss / "x.txt").write_text("x\n")
@@ -46,8 +46,8 @@ def test_old_project_is_upgraded_by_doctor_fix(sandbox):
     out = sandbox.cl9("doctor", p, check=False).stdout
     assert "migrations pending" in out and "not registered" in out and "old cl9 section" in out
     sandbox.cl9("doctor", p, "--fix")
-    m = tomllib.loads((p / ".cl9/project.toml").read_text())
-    assert m["standard"] == 5 and m["uuid"] and "id" not in m
+    m = tomllib.loads((p / "cl9.toml").read_text())
+    assert m["standard"] == 6 and m["uuid"] and "id" not in m
     assert "old" in sandbox.cl9("list").stdout
     brief = (p / "AGENTS.md").read_text()
     assert "BEGIN CL9" not in brief and ".cl9/AGENTS.md" in brief

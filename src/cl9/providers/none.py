@@ -26,7 +26,7 @@ from ..parts import (
 )
 from . import account
 
-NO_BACKUP = ('this project is not backed up: add [backup] with provider = "restic" and location = "..." to .cl9/project.toml')
+NO_BACKUP = ('this project is not backed up: add [snapshot] with provider = "restic" and location = "..." to cl9.toml')
 
 
 class NoBackup(Backup):

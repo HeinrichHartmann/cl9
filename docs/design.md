@@ -16,7 +16,8 @@ Every file has one owner. cl9 writes only what it owns and never edits content i
 
 | Thing | Owner | cl9's role |
 |---|---|---|
-| `.cl9/` (manifest, generated `AGENTS.md`, local) | cl9, **gitignored, never committed** | writes, validates |
+| `cl9.toml` (manifest) | the owner, committed | writes, validates |
+| `.cl9/` (state, generated `AGENTS.md`, local) | cl9, **gitignored, never committed** | writes, validates |
 | `.cl9/local/` | the project (scratch) | creates |
 | `AGENTS.md` (body) | the project's master agent and the owner | creates once from a template, never edits |
 | `AGENTS.md` pointer line | **cl9** | one line pointing to `.cl9/AGENTS.md` (ADR 0003) |
@@ -156,7 +157,7 @@ own installers, not per project. `doctor` checks the cl9 skill is present and cu
 ### 9.1 Two kinds of content
 | Owned by cl9: upgraded when cl9 upgrades | Left to the project: never changed by an upgrade |
 |---|---|
-| `.cl9/project.toml` format | `AGENTS.md` apart from the pointer line |
+| `cl9.toml` format | `AGENTS.md` apart from the pointer line |
 | `.cl9/AGENTS.md` and the pointer line | wiki page *content* (prose) |
 | task setup: beads config, prefix, labels/conventions, **and the task store itself** | individual tasks' wording |
 | wiki layout, `schemas/page.schema.json`, page header fields | code, documents, scratch |
@@ -169,7 +170,7 @@ field in every page) is allowed only because the header format is cl9's; it chan
 structure, never the prose.
 
 ### 9.2 Standard version
-- The manifest records the standard a project is on: `standard = N` in `.cl9/project.toml`.
+- The manifest records the standard a project is on: `standard = N` in `cl9.toml`.
   This is separate from the cl9 package version: many releases share one standard; the
   standard only bumps when a migration exists.
 - `doctor` compares it with the current standard: older → warn "N migrations pending,

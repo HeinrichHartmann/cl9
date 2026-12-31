@@ -31,7 +31,7 @@ def test_init_on_github_then_visibility_and_pages_from_the_manifest(sandbox):
     assert (gh(sandbox, "game")["visibility"], gh(sandbox, "game")["has_pages"]) == ("private", False)
     assert not (p / "site").exists()
     assert sandbox.git(p, "status", "-sb").stdout.startswith("## ") and "origin/" in sandbox.git(p, "status", "-sb").stdout
-    m = p / ".cl9/project.toml"
+    m = p / "cl9.toml"
     assert tomllib.loads(m.read_text())["storage"] == {"provider": "github", "visibility": "private", "pages": False}
     assert "managed with `gh`" in (p / ".cl9/AGENTS.md").read_text()
     assert fixes_nothing(sandbox, p)
@@ -52,7 +52,7 @@ def test_default_is_git_and_none_makes_no_repo(sandbox):
 
 def test_doctor_fix_puts_a_declared_project_on_github(sandbox):
     p = sandbox.project("late")
-    m = p / ".cl9/project.toml"
+    m = p / "cl9.toml"
     m.write_text(m.read_text().replace('provider = "git"', 'provider = "github"'))
     assert "not on GitHub" in sandbox.cl9("doctor", p, check=False).stdout
     sandbox.cl9("doctor", p, "--fix", check=False)
@@ -65,11 +65,12 @@ def test_migration_records_what_is_there_and_changes_nothing_on_github(sandbox):
     sandbox.run([sandbox.env["CL9_GH"], "repo", "create", "pub", "--public", "--source", pub, "--remote", "origin", "--push"])
     for p in (local, pub):
         m = p / ".cl9/project.toml"
-        m.write_text(m.read_text().split("\n[storage]")[0].replace("standard = 5", "standard = 2"))
+        (p / "cl9.toml").rename(m)
+        m.write_text(m.read_text().split("\n[storage]")[0].replace("standard = 6", "standard = 2"))
     before = len(calls(sandbox))
     sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix", check=False)
-    found = [tomllib.loads((p / ".cl9/project.toml").read_text()) for p in (local, pub)]
-    assert [(d["standard"], d["storage"]) for d in found] == [(5, {"provider": "git"}), (5, {"provider": "github"})]
+    found = [tomllib.loads((p / "cl9.toml").read_text()) for p in (local, pub)]
+    assert [(d["standard"], d["storage"]) for d in found] == [(6, {"provider": "git"}), (6, {"provider": "github"})]
     assert set(calls(sandbox)[before:]) == {"api repos/me/pub"}  # read only
     assert gh(sandbox, "pub")["visibility"] == "public"
 
@@ -93,7 +94,7 @@ def website(sandbox, name, value="true"):
 
 
 def pages(p, old, value):
-    m = p / ".cl9/project.toml"
+    m = p / "cl9.toml"
     m.write_text(m.read_text().replace(f"pages = {old}", f"pages = {value}"))
 
 

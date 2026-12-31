@@ -138,7 +138,7 @@ def test_p_takes_no_other_project_instead(sandbox):
     r = sandbox.cl9("-p", "mars", "agent", "pin", cwd=venus, env={"CLAUDE_CODE_SESSION_ID": "s1"}, check=False)
     assert r.returncode == 1 and "another folder" in r.stderr, r.stderr
     mars_uuid = uuid(mars)
-    (mars / ".cl9/project.toml").unlink()
+    (mars / "cl9.toml").unlink()
     r = sandbox.cl9("-p", mars_uuid, "info", check=False)
     assert r.returncode == 1 and "nothing ran" in r.stderr, r.stderr
 

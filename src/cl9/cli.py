@@ -65,9 +65,10 @@ from .manifest import (
     Manifest,
     ManifestError,
     find_root,
+    manifest_file,
 )
 from .parts import NO_SECRETS, PartError
-from .project import Project
+from .project import Project, nesting
 from .providers import launchd
 
 
@@ -510,7 +511,7 @@ command(BACKUP, "check", changes=False)(backup.check)
 @click.argument("id", default="latest")
 @click.option("--to", required=True, metavar="DIR", help="A new or empty folder")
 @click.option("--from", "source", metavar="LOCATION/UUID", help="Without the project: its repository. Asks for the password and keys, "
-              "or takes them from BACKUP_… variables")
+              "or takes them from SNAPSHOT_… variables")
 def backup_restore(id: str, to: str, source: str | None) -> None:
     """Unpack the latest snapshot, or ID, into a folder. Never over anything; registers nothing."""
     if source is None:
@@ -593,7 +594,7 @@ def _move(target: str | None, handover: bool, force: bool) -> None:
     if source is None:
         root = find_root(Path.cwd())
         if root is None:
-            raise click.ClickException("not in a cl9 project (no .cl9/project.toml above here)")
+            raise click.ClickException(f"not in a cl9 project (no {MANIFEST} above here)")
         source = registry.Place("", "", str(root))
     try:
         done = migrate_location.give_up(source) if target is None else migrate_location.run(source, target, handover, force)
@@ -642,9 +643,9 @@ def init(where: str, name: str | None, ptype: str, parent: str, agent: str, agen
     root = path.resolve()
     if not dry_run and index.load().old:
         raise index.IndexOld
-    if (root / MANIFEST).exists():
+    if manifest_file(root):
         raise click.ClickException(f"{root} is already a cl9 project; use `cl9 doctor --fix`")
-    if why := projects.nested(root):
+    if why := nesting(root):
         raise click.ClickException(why)
     spec = Manifest(
         name=name or root.name, type=ptype, parent=parent, uuid=str(uuid.uuid4()),

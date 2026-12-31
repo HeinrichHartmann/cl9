@@ -87,7 +87,7 @@ def mark(p, state: str) -> None:
 
 def labelled(sandbox, name, running=True):
     p = make(sandbox, name)
-    f = p / ".cl9/project.toml"
+    f = p / "cl9.toml"
     f.write_text(f.read_text() + 'routine = "daily"\n')
     if running:
         start(sandbox, p)
@@ -152,7 +152,7 @@ def test_working_blocked_started_later_and_restart(sandbox, tmux, daemons):
     assert sorted(f.name for f in (a / ".cl9/msgs").glob("*.sent")) == sorted([f"{msg}.sent", f"{second}.sent"])  # once
     assert results(sandbox, "morning") == {"a": "sent", "b": "sent", "c": "sent"}
     log = [json.loads(ln) for ln in (sandbox.cl9_home / "cache/audit.jsonl").read_text().splitlines()]
-    assert [e["event"] for e in log if e["entry"] == "morning" and e["project"] == tomllib.loads((b / ".cl9/project.toml").read_text())["uuid"]] == ["due", "waiting", "sent"]
+    assert [e["event"] for e in log if e["entry"] == "morning" and e["project"] == tomllib.loads((b / "cl9.toml").read_text())["uuid"]] == ["due", "waiting", "sent"]
 
 
 def test_a_second_daemon_refuses(sandbox, daemons):
@@ -203,7 +203,7 @@ def test_two_addresses_and_one_that_is_not_there(sandbox, daemons):
 
 def test_a_hanging_screen_manager_holds_up_only_its_project(sandbox, tmux, daemons):
     a = make(sandbox, "a", manager="herdr")
-    f = a / ".cl9/project.toml"
+    f = a / "cl9.toml"
     f.write_text(f.read_text() + 'routine = "daily"\n')
     (a / ".cl9/state.json").write_text('{\n  "agent": {\n    "session": "H1"\n  }\n}\n')
     (a / ".cl9/master.pid").write_text(f"session=H1\npid={os.getpid()}\nterminal=herdr:t1\nstate=idle\nsince=x\n")

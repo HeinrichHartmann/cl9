@@ -1,0 +1,111 @@
+"""Standard 5 -> 6: the manifest is `cl9.toml` at the root (ADR 0030 §2), `[backup]` is `[snapshot]` with its secrets
+(ADR 0031 §6), and the ids cl9 got back, `tasks.project` and `parent_uuid`, are state.
+
+The manifest moves last, in one step: until then the project is of standard 5 and this runs again."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import re
+import shutil
+import tomllib
+from pathlib import Path
+
+OLD = Path(".cl9") / "project.toml"
+NEW = Path("cl9.toml")
+STATE = Path(".cl9") / "state.json"
+FROM = 5
+SECRETS = ("RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
+WHAT = "standard 5 -> 6: the manifest is cl9.toml at the root, [backup] is [snapshot], ids move to .cl9/state.json"
+
+
+def unmigrated(root: Path) -> Path | None:
+    """The manifest of a project this migration has yet to reach."""
+    return root / OLD if (root / OLD).is_file() else None
+
+
+def both(root: Path) -> str:
+    return f"{root} has both {NEW} and {OLD}: remove the one that does not count"
+
+
+def _rewrite(text: str) -> str:
+    """The text with comments and order kept."""
+    first = re.search(r"^\[", text, re.MULTILINE)
+    end = first.start() if first else len(text)
+    top = re.sub(r"^parent_uuid[ \t]*=.*\n?", "", text[:end], flags=re.MULTILINE)
+    top, found = re.subn(r"^standard[ \t]*=[ \t]*\d+", "standard = 6", top, count=1, flags=re.MULTILINE)
+    rest = re.sub(r"^\[[ \t]*backup[ \t]*\]", "[snapshot]", text[end:], flags=re.MULTILINE)
+    rest = re.sub(r"^\[[ \t]*tasks[ \t]*\][^\n]*\n(?:(?!\[).*\n?)*",
+                  lambda m: re.sub(r"^[ \t]*project[ \t]*=.*\n?", "", m[0], flags=re.MULTILINE), rest, flags=re.MULTILINE)
+    return ("" if found else "standard = 6\n") + top + rest
+
+
+def _expected(data: dict) -> dict:
+    out = copy.deepcopy(data)
+    out["standard"] = 6
+    out.pop("parent_uuid", None)
+    if "backup" in out:
+        out["snapshot"] = out.pop("backup")
+    if isinstance(out.get("tasks"), dict):
+        out["tasks"].pop("project", None)
+    return out
+
+
+def _secrets(root: Path, data: dict) -> list[tuple[Path, Path]]:
+    if data.get("secrets", {}).get("provider") != "envdir":
+        return []
+    folder = root / "secrets"
+    moves = [(folder / f"BACKUP_{n}", folder / f"SNAPSHOT_{n}") for n in SECRETS]
+    moves = [(a, b) for a, b in moves if os.path.lexists(a)]
+    if moves and folder.is_symlink():
+        raise RuntimeError(f"{folder} is a link: nothing is renamed through it")
+    if taken := [b.name for _, b in moves if os.path.lexists(b)]:
+        raise RuntimeError(f"{folder} has both the old and the new name of: {', '.join(taken)}: remove the one that does not count")
+    return moves
+
+
+def _state(root: Path, data: dict) -> dict | None:
+    """What `.cl9/state.json` has to say afterwards; None when nothing is to be added."""
+    project = str(data.get("tasks", {}).get("project", ""))
+    parent = str(data.get("parent_uuid", ""))
+    if not project and not parent:
+        return None
+    path = root / STATE
+    try:
+        state = json.loads(path.read_text()) if path.exists() else {}
+        if project:
+            state["tasks"] = {**state.get("tasks", {}), "project": project}
+        if parent:
+            state["parent_uuid"] = parent
+    except (ValueError, TypeError, AttributeError):
+        raise RuntimeError(f"{path} is not what cl9 writes: move it aside, then again") from None
+    return state
+
+
+def _write(path: Path, text: str, like: Path | None = None) -> None:
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text)
+    if like:
+        shutil.copymode(like, tmp)
+    os.replace(tmp, path)
+
+
+def run(root: Path) -> None:
+    old, new = root / OLD, root / NEW
+    if old.exists() and new.exists():
+        raise RuntimeError(both(root))
+    path = old if old.exists() else new
+    text = path.read_text()
+    data = tomllib.loads(text)
+    rewritten = _rewrite(text)
+    if tomllib.loads(rewritten) != _expected(data):
+        raise RuntimeError(f"cannot rewrite {path}: rename [backup] to [snapshot] there, and write its tables as cl9 does, then again")
+    moves, state = _secrets(root, data), _state(root, data)  # all that can refuse, before anything is changed
+    for a, b in moves:
+        os.rename(a, b)  # contents, owner and mode go with it
+    if state is not None:
+        _write(root / STATE, json.dumps(state, indent=2) + "\n")
+    _write(path, rewritten, like=path)
+    os.replace(path, new)

@@ -121,7 +121,7 @@ def test_an_empty_text_names_no_project(fleet, monkeypatch):  # noqa: F811
 
 @pytest.mark.parametrize("wrong", ["name = 7", "name = 2026-12-30", "standard = inf"])
 def test_one_broken_manifest_stops_nothing_for_the_others(fleet, wrong):  # noqa: F811
-    f = fleet.root / "gamma/.cl9/project.toml"
+    f = fleet.root / "gamma/cl9.toml"
     key = wrong.split()[0]
     f.write_text(re.sub(rf"^{key} = .*$", wrong, f.read_text(), count=1, flags=re.MULTILINE))
     with pytest.raises(ManifestError):
@@ -289,12 +289,13 @@ def test_an_index_with_numbers_is_read_and_not_written(fleet, tmp_path):  # noqa
     new.mkdir()
     (new / ".cl9").mkdir()
     Manifest("new", "research", standard=4, tasks_provider="none", storage="none").save(new)
+    (new / "cl9.toml").rename(new / ".cl9/project.toml")  # where standard 4 had it
     (fleet.root / "beta").rename(tmp_path / "moved")
     for root in (fleet.root / "alpha", new, tmp_path / "moved"):
         r = CliRunner().invoke(main, ["doctor", str(root), "--fix"])
         assert r.exit_code == 0 and "failed" not in r.output, r.output
     assert "not registered: the index still has numbers" in r.output
-    assert tomllib.loads((new / ".cl9/project.toml").read_text())["uuid"]
+    assert tomllib.loads((new / "cl9.toml").read_text())["uuid"]
     other = tmp_path / "other"
     other.mkdir()
     r = CliRunner().invoke(main, ["init", str(other), "-t", "research"])

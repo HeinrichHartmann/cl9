@@ -32,7 +32,7 @@ def project(sandbox, **kw):
     p = sandbox.project("p")
     with_backup(sandbox, p, location=LOCATION, **kw)
     for name, value in (("AWS_ACCESS_KEY_ID", "the-key-id"), ("AWS_SECRET_ACCESS_KEY", "the-secret-key"), ("RESTIC_CACERT", "/ca")):
-        sandbox.cl9("secrets", "set", f"BACKUP_{name}", cwd=p, input=value)
+        sandbox.cl9("secrets", "set", f"SNAPSHOT_{name}", cwd=p, input=value)
     sandbox.cl9("secrets", "set", "OTHER", cwd=p, input="for-work-only")
     return p
 
@@ -55,7 +55,7 @@ def test_what_restic_is_given(sandbox):
         env = c["env"]
         assert env["RESTIC_PASSWORD"] == PASSWORD and env["AWS_ACCESS_KEY_ID"] == "the-key-id"
         assert env["AWS_SECRET_ACCESS_KEY"] == "the-secret-key" and env["RESTIC_CACERT"] == "/ca"
-        assert not set(env) & {"OTHER", "RESTIC_PASSWORD_COMMAND", "AWS_SESSION_TOKEN"} and not [n for n in env if n.startswith("BACKUP_")]
+        assert not set(env) & {"OTHER", "RESTIC_PASSWORD_COMMAND", "AWS_SESSION_TOKEN"} and not [n for n in env if n.startswith("SNAPSHOT_")]
         assert not [v for v in (PASSWORD, "the-key-id", "the-secret-key") if v in " ".join(c["args"])]
     assert done[4]["env"]["RESTIC_REPOSITORY"] == f"{LOCATION}/{uuid_of(p)}"
     args = done[4]["args"]
@@ -150,19 +150,19 @@ def test_what_is_missing_without_the_program(sandbox):
     with_backup(sandbox, p, password="", location=LOCATION)
     r = sandbox.cl9("backup", "create", cwd=p, env={"CL9_RESTIC": "restic-not-there"}, check=False)
     assert r.returncode == 1 and "`restic-not-there` is not installed" in r.stderr
-    assert all(f"cl9 -p p secrets set BACKUP_{n}" in r.stderr for n in ("RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"))
+    assert all(f"cl9 -p p secrets set SNAPSHOT_{n}" in r.stderr for n in ("RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"))
 
 
 def test_a_manifest_without_the_section(sandbox):
     p = sandbox.project("p")
-    before = (p / ".cl9/project.toml").read_text()
+    before = (p / "cl9.toml").read_text()
     said = sandbox.cl9("doctor", cwd=p, check=False).stdout
-    assert "[backup]" not in before and not [ln for ln in said.splitlines() if " backup " in ln]
+    assert "[snapshot]" not in before and not [ln for ln in said.splitlines() if " backup " in ln]
     assert "Backup:" not in (p / ".cl9/AGENTS.md").read_text()
     r = sandbox.cl9("backup", "list", cwd=p, check=False)
     assert r.returncode == 1 and "not backed up" in r.stderr
     sandbox.cl9("activate", cwd=p)
-    assert "[backup]" not in (p / ".cl9/project.toml").read_text()
+    assert "[snapshot]" not in (p / "cl9.toml").read_text()
 
 
 def test_from_without_the_project(sandbox):
@@ -171,13 +171,13 @@ def test_from_without_the_project(sandbox):
     first(sandbox, p)
     source = f"{LOCATION}/{uuid_of(p)}"
     out = sandbox.root / "out"
-    given = {"BACKUP_RESTIC_PASSWORD": PASSWORD, "BACKUP_AWS_ACCESS_KEY_ID": "a"}
+    given = {"SNAPSHOT_RESTIC_PASSWORD": PASSWORD, "SNAPSHOT_AWS_ACCESS_KEY_ID": "a"}
     r = sandbox.cl9("backup", "restore", "--from", source, "--to", out, cwd=sandbox.root, env=given, check=False)
-    assert r.returncode == 1 and "set BACKUP_AWS_SECRET_ACCESS_KEY in the environment" in r.stderr
+    assert r.returncode == 1 and "set SNAPSHOT_AWS_SECRET_ACCESS_KEY in the environment" in r.stderr
     for wrong in ("b2:bucket/x", f"{LOCATION}/not-a-uuid", uuid_of(p)):
         r = sandbox.cl9("backup", "restore", "--from", wrong, "--to", out, cwd=sandbox.root, env=given, check=False)
         assert r.returncode == 1 and not out.exists(), wrong
-    sandbox.cl9("backup", "restore", "--from", source, "--to", out, cwd=sandbox.root, env={**given, "BACKUP_AWS_SECRET_ACCESS_KEY": "b"})
+    sandbox.cl9("backup", "restore", "--from", source, "--to", out, cwd=sandbox.root, env={**given, "SNAPSHOT_AWS_SECRET_ACCESS_KEY": "b"})
     assert (out / "f").read_text() == "kept"
     assert calls(sandbox)[-1]["env"]["AWS_SECRET_ACCESS_KEY"] == "b"
 
@@ -279,7 +279,7 @@ def test_an_incomplete_snapshot_is_marked(sandbox):
     assert ["incomplete" in ln for ln in lines] == [False, True]
     r = sandbox.cl9("backup", "restore", "--to", sandbox.root / "out", cwd=p)
     assert r.stderr.count("is incomplete") == 2 and "is not all of the project" in r.stderr
-    given = {"BACKUP_RESTIC_PASSWORD": PASSWORD, "BACKUP_AWS_ACCESS_KEY_ID": "a", "BACKUP_AWS_SECRET_ACCESS_KEY": "b"}
+    given = {"SNAPSHOT_RESTIC_PASSWORD": PASSWORD, "SNAPSHOT_AWS_ACCESS_KEY_ID": "a", "SNAPSHOT_AWS_SECRET_ACCESS_KEY": "b"}
     r = sandbox.cl9("backup", "restore", "--from", f"{LOCATION}/{uuid_of(p)}", "--to", sandbox.root / "from", cwd=sandbox.root, env=given)
     assert r.stderr.count("is incomplete") == 2
     r = sandbox.cl9("backup", "restore", lines[0].split()[0], "--to", sandbox.root / "whole", cwd=p)

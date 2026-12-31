@@ -19,7 +19,7 @@ args = sys.argv[1:]
 words = [a for a in args if not a.startswith("-")]
 command = words[0] if words else ""
 with (where / "calls").open("a") as f:
-    f.write(json.dumps({"args": args, "env": {k: v for k, v in os.environ.items() if k.startswith(("RESTIC_", "AWS_", "BACKUP_", "OTHER"))}}) + "\n")
+    f.write(json.dumps({"args": args, "env": {k: v for k, v in os.environ.items() if k.startswith(("RESTIC_", "AWS_", "SNAPSHOT_", "OTHER"))}}) + "\n")
 if (forced := where / f"exit-{command}").exists():
     print(f"Fatal: {command} was told to fail", file=sys.stderr)
     sys.exit(int(forced.read_text()))

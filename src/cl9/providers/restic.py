@@ -1,7 +1,7 @@
 """Backups with restic (ADR 0028): one repository for each project, `<location>/<uuid>`.
 
 restic runs as the user the project runs as, so it reads all of the project and needs no new rights. It gets everything secret by
-its environment: the secret `BACKUP_X` becomes `X`, the other secrets are taken away, and so is what the environment would say
+its environment: the secret `SNAPSHOT_X` becomes `X`, the other secrets are taken away, and so is what the environment would say
 about restic's repository, its password or a key. Nothing secret is on a command line or in what cl9 writes.
 
 The paths in a snapshot are relative to the project's folder, because restic runs in it and backs up `.`: a restore puts the files
@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from .. import env, migration
-from ..manifest import LOCAL_DIR, backup_secrets, location_problem
+from ..manifest import LOCAL_DIR, MANIFEST, location_problem, snapshot_secrets
 from ..parts import NO_SECRETS, Backup, Difference, PartError, Snapshot
 from . import account
 from .process import CompletedProcess, attach, capture
@@ -29,11 +29,11 @@ NO_REPOSITORY, WRONG_PASSWORD, INCOMPLETE = 10, 12, 3  # exit codes of restic, t
 PARTIAL = "incomplete"  # the tag of a snapshot that lacks files
 UNSET = ("RESTIC_REPOSITORY", "RESTIC_REPOSITORY_FILE", "RESTIC_PASSWORD", "RESTIC_PASSWORD_FILE", "RESTIC_PASSWORD_COMMAND", "RESTIC_KEY_HINT",
          "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE")
-# $1 the repository; then the names to remove, `--`, the names of the BACKUP_ variables, `--` and the command
+# $1 the repository; then the names to remove, `--`, the names of the SNAPSHOT_ variables, `--` and the command
 MAP = f'''r=$1; shift
 unset {" ".join(UNSET)}
 while [ "$1" != -- ]; do unset "$1"; shift; done; shift
-while [ "$1" != -- ]; do eval "export ${{1#BACKUP_}}=\\"\\$$1\\""; unset "$1"; shift; done; shift
+while [ "$1" != -- ]; do eval "export ${{1#SNAPSHOT_}}=\\"\\$$1\\""; unset "$1"; shift; done; shift
 export RESTIC_REPOSITORY="$r"
 exec "$@"'''
 # cl9 writes below these with the rights of whoever runs it, and the agent can put links there
@@ -113,7 +113,7 @@ class Restic(Backup):
         """Nothing: the secrets are the owner's to give, and a backup is made when somebody asks for it."""
 
     def help(self) -> str:
-        return ("- Backup: `cl9 backup create | list | check` (restic). Its password and keys are the owner's (`BACKUP_…` secrets): "
+        return ("- Backup: `cl9 backup create | list | check` (restic). Its password and keys are the owner's (`SNAPSHOT_…` secrets): "
                 "when one is missing, ask. Deleting backups is the owner's.")
 
     def needs(self) -> list[str]:
@@ -172,7 +172,7 @@ class Restic(Backup):
     def _missing(self) -> list[str]:
         """All that stands between this project and a backup, each with what to do. A location that is there and wrong is the
         manifest's own check."""
-        out = [] if self.project.spec.backup_location else ['there is no location: set `backup.location` in .cl9/project.toml']
+        out = [] if self.project.spec.snapshot_location else [f'there is no location: set `snapshot.location` in {MANIFEST}']
         if not self.project.environment.has(env.restic()):
             out.append(f"the program `{env.restic()}` is not installed: restic 0.17 or newer")
         elif unfit := self._unfit():
@@ -185,8 +185,8 @@ class Restic(Backup):
             out.append(NO_SECRETS)
         name = shlex.quote(self.project.spec.name)
         return out + [f"the secret {s} is missing; the owner sets it: cl9 -p {name} secrets set {s}"
-                      + ("   # from your password manager; without it nobody can restore" if s == "BACKUP_RESTIC_PASSWORD" else "")
-                      for s in backup_secrets(self.project.spec.backup_location) if s not in (there or [])]
+                      + ("   # from your password manager; without it nobody can restore" if s == "SNAPSHOT_RESTIC_PASSWORD" else "")
+                      for s in snapshot_secrets(self.project.spec.snapshot_location) if s not in (there or [])]
 
     def _unfit(self) -> str:
         """Why the restic that is there cannot be used, or nothing. It is run for this, without the secrets: a program can be on
@@ -207,9 +207,9 @@ class Restic(Backup):
         return ""
 
     def _ready(self) -> None:
-        location = self.project.spec.backup_location
+        location = self.project.spec.snapshot_location
         problem = location_problem(location) if location else ""
-        if missing := ([f"{problem}: set it in .cl9/project.toml"] if problem else []) + self._missing():
+        if missing := ([f"{problem}: set it in {MANIFEST}"] if problem else []) + self._missing():
             raise PartError("cannot back up yet:\n" + "\n".join(f"  {m}" for m in missing))
         if not re.fullmatch(r"[0-9a-fA-F-]{36}", self.project.spec.uuid):
             raise PartError("the project has no uuid: `cl9 doctor --fix`")
@@ -218,9 +218,9 @@ class Restic(Backup):
 
     def _line(self, command: Sequence[str]) -> list[str]:
         names = self.project.secrets.names() or []
-        ours = [n for n in names if re.fullmatch(r"BACKUP_[A-Za-z_]\w*", n, re.ASCII)]
+        ours = [n for n in names if re.fullmatch(r"SNAPSHOT_[A-Za-z_]\w*", n, re.ASCII)]
         rest = [n for n in names if n not in ours and re.fullmatch(r"[A-Za-z_]\w*", n, re.ASCII)]
-        repository = f"{self.project.spec.backup_location.rstrip('/')}/{self.project.spec.uuid}"
+        repository = f"{self.project.spec.snapshot_location.rstrip('/')}/{self.project.spec.uuid}"
         line = self.project.secrets.argv(["sh", "-c", MAP, "sh", repository, *rest, "--", *ours, "--", *command])
         # as for any program of a part: in the project's environment, which cl9 may not always load itself
         return line if self.project.isolation.trusts_env() else self.project.environment.argv(line)
@@ -248,7 +248,7 @@ class Restic(Backup):
 
     def _ok(self, r: CompletedProcess[str]) -> None:
         if r.returncode == WRONG_PASSWORD:
-            raise PartError("wrong password: BACKUP_RESTIC_PASSWORD does not open the repository")
+            raise PartError("wrong password: SNAPSHOT_RESTIC_PASSWORD does not open the repository")
         if r.returncode != 0:
             raise PartError(f"restic failed (exit {r.returncode}): {_said(r.stderr)}")
 

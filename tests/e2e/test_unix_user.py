@@ -46,7 +46,7 @@ def make(sandbox):
     def one(name):
         users.append(f"cl9-{name}")
         p = sandbox.project(name)
-        f = p / ".cl9/project.toml"
+        f = p / "cl9.toml"
         text = f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "unix-user"').replace('manager = "herdr"', 'manager = "tmux"')
         f.write_text(text + '\n[labels]\nstatus = "active"\n')
         return p
@@ -169,7 +169,7 @@ def test_there_and_back(sandbox, make):
     (old / "private.txt").chmod(0o600)
     os.symlink("/etc/passwd", old / "link")
     sandbox.cl9("secrets", "set", "BEFORE", cwd=old, input="from before")
-    uuid = tomllib.loads((old / ".cl9/project.toml").read_text())["uuid"]
+    uuid = tomllib.loads((old / "cl9.toml").read_text())["uuid"]
     r = by_sudo(sandbox, old)
     new, user = Path("/home/cl9-cl9test-back/cl9test-back"), "cl9-cl9test-back"
     assert r.returncode == 0 and new.is_dir(), r.stdout + r.stderr
@@ -196,7 +196,7 @@ def test_there_and_back(sandbox, make):
     assert [(back / "secrets" / n).stat().st_mode & 0o777 for n in ("", "BEFORE", "AFTER")] == [0o700, 0o600, 0o600]
     acl = subprocess.run(["getfacl", "-R", "-P", "-p", str(back)], check=True, capture_output=True, text=True).stdout
     assert user not in acl and "default:" not in acl, acl
-    manifest = tomllib.loads((back / ".cl9/project.toml").read_text())
+    manifest = tomllib.loads((back / "cl9.toml").read_text())
     assert manifest["isolation"]["provider"] == "none" and manifest["uuid"] == uuid
     index = (sandbox.cl9_home / "index.toml").read_text()
     assert str(back) in index and str(new) not in index and not (back / ".cl9/migration.json").exists()
@@ -226,9 +226,9 @@ def test_backup_of_a_project_with_its_own_user(sandbox, make):
     new, user = Path("/home/cl9-cl9test-backup/cl9test-backup"), "cl9-cl9test-backup"
     assert r.returncode == 0 and new.is_dir(), r.stdout + r.stderr
     try:
-        with (new / ".cl9/project.toml").open("a") as f:
-            f.write('\n[backup]\nprovider = "restic"\nlocation = "/srv/nowhere"\n')
-        sandbox.cl9("secrets", "set", "BACKUP_RESTIC_PASSWORD", cwd=new, input="the-password")
+        with (new / "cl9.toml").open("a") as f:
+            f.write('\n[snapshot]\nprovider = "restic"\nlocation = "/srv/nowhere"\n')
+        sandbox.cl9("secrets", "set", "SNAPSHOT_RESTIC_PASSWORD", cwd=new, input="the-password")
         sandbox.cl9("secrets", "set", "OTHER", cwd=new, input="for-work")
         assert as_user(user, f"mkdir -p ~/.claude/projects/{str(new).replace('/', '-')}/memory && "
                              f"echo noted > ~/.claude/projects/{str(new).replace('/', '-')}/memory/note.md").returncode == 0
@@ -251,7 +251,7 @@ def test_backup_of_a_project_with_its_own_user(sandbox, make):
         r = sandbox.cl9("backup", "restore", "--to", target, cwd=new)
         assert "cl9 secrets set OTHER" in r.stdout, r.stdout + r.stderr
         there = as_user(user, f"stat -c '%U %a' {target} && cat {target}/.cl9/restored/notes/note.md {target}/.cl9/restored/secrets.txt")
-        assert there.stdout.split("\n")[:2] == [f"{user} 700", "noted"] and "BACKUP_RESTIC_PASSWORD" in there.stdout, there.stdout + there.stderr
+        assert there.stdout.split("\n")[:2] == [f"{user} 700", "noted"] and "SNAPSHOT_RESTIC_PASSWORD" in there.stdout, there.stdout + there.stderr
 
         mine = shared / "mine"  # the operator's: the project's user may look, not write
         mine.mkdir()
@@ -293,7 +293,7 @@ def test_an_interrupted_migration_goes_on(sandbox, make):
 def test_names_are_not_identities(sandbox, tmux, make):
     """Two projects of the same name get a user each, and a new name changes nothing (ADR 0026)."""
     one, two = make("cl9test-same"), make("cl9test-twin")
-    f = two / ".cl9/project.toml"
+    f = two / "cl9.toml"
     f.write_text(f.read_text().replace('"cl9test-twin"', '"cl9test-same"', 1))
     uuid = tomllib.loads(f.read_text())["uuid"]
     user = f"cl9-cl9test-same-{uuid[:4]}"
@@ -305,7 +305,7 @@ def test_names_are_not_identities(sandbox, tmux, make):
     assert first.owner() == "cl9-cl9test-same" and second.owner() == user
     assert as_user(user, f"ls {first}").returncode != 0
 
-    f = first / ".cl9/project.toml"
+    f = first / "cl9.toml"
     f.write_text(f.read_text().replace('"cl9test-same"', '"cl9test-renamed"', 1))
     r = by_sudo(sandbox, first)
     assert "nothing to do" in r.stdout and "useradd" not in r.stdout and first.is_dir(), r.stdout + r.stderr
@@ -328,7 +328,7 @@ def test_an_operator_who_may_not_use_sudo_without_a_password(make, tmp_path):
             assert as_user(op, f"mkdir ~/{name} && cd ~/{name} && git init -q").returncode == 0
             r = cl9("init", ".", "-t", "project", "--tasks", "none", "-n", name, cwd=f"/home/{op}/{name}")
             assert Path(f"/home/{op}").is_dir() and r.returncode == 0, r.stdout + r.stderr
-            sudo("sed", "-i", '/^.isolation/,$s/"none"/"unix-user"/', f"/home/{op}/{name}/.cl9/project.toml")
+            sudo("sed", "-i", '/^.isolation/,$s/"none"/"unix-user"/', f"/home/{op}/{name}/cl9.toml")
             r = cl9(*SETUP, cwd=f"/home/{op}/{name}")
             assert (f"{op} ALL=(%cl9-agents) NOPASSWD:SETENV: ALL" in r.stdout) == (name == "ruled"), r.stdout + r.stderr
             assert can(f"cl9-{name}") and not can("root") and not can(ME)

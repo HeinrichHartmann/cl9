@@ -29,7 +29,7 @@ def test_agent_in_nono(sandbox, tmux, projects, preset):
     p, other = sandbox.project("one"), sandbox.project("two")
     shutil.copy(FAKE_CLAUDE, p / "fake-claude")
     env = {"CL9_CLAUDE": str(p / "fake-claude")}
-    f = p / ".cl9/project.toml"
+    f = p / "cl9.toml"
     f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', f'[isolation]\nprovider = "nono"\npreset = "{preset}"').replace('manager = "herdr"', 'manager = "tmux"')
                  + '\n[labels]\nstatus = "active"\n')
     assert "agreed" in sandbox.cl9("agent", "start", cwd=p, check=False, env=env).stderr

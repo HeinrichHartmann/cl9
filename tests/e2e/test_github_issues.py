@@ -27,7 +27,7 @@ def init(sandbox, name, *args):
 
 
 def provider(p):
-    return tomllib.loads((p / ".cl9/project.toml").read_text())["tasks"]["provider"]
+    return tomllib.loads((p / "cl9.toml").read_text())["tasks"]["provider"]
 
 
 def issue(n, state="OPEN", labels=(), blockers=(), **more):
@@ -64,6 +64,7 @@ def test_the_issues_of_an_enclosing_repository_are_not_its_own(sandbox):
     gh(sandbox, "outer", issues=[issue(1)])
     p = outer / "inner"
     p.mkdir()
+    (outer / "cl9.toml").unlink()
     shutil.rmtree(outer / ".cl9")  # a plain repository around it: no project is made inside another
     sandbox.cl9("init", p, "-t", "project", "--storage", "none", "--tasks", "github", check=False)
     assert "part of the repository" in sandbox.cl9("doctor", p, check=False).stdout
@@ -139,7 +140,7 @@ def test_publishing_a_task_needs_to_be_said(sandbox):
 
 def test_who_is_meant_must_be_clear(sandbox):
     a, b = sandbox.project("twin", tasks_provider="beads"), sandbox.project("other", tasks_provider="beads")
-    m = b / ".cl9/project.toml"
+    m = b / "cl9.toml"
     m.write_text(m.read_text().replace('name = "other"', 'name = "twin"'))
     say = lambda *args: sandbox.cl9("task", "create", "x", *args, cwd=a, check=False).stderr
     assert "fits several projects" in say("--to", "twin") and "no project 'nobody'" in say("--to", "nobody") and "no project '9'" in say("--to", "9")

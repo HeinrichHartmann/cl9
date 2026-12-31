@@ -1,4 +1,4 @@
-"""The project manifest: `.cl9/project.toml`."""
+"""The project manifest: `cl9.toml` at the project's root. It is the owner's and is committed (ADR 0030)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-MANIFEST = Path(".cl9") / "project.toml"
+MARKER = "cl9.toml"  # a folder is a cl9 project iff it has this file
+MANIFEST = Path(MARKER)
 LOCAL_DIR = Path(".cl9") / "local"
 
 TYPES = ("development", "project", "domain", "operations", "research", "publishing")
@@ -17,12 +18,12 @@ TASK_PROVIDERS = ("github", "beads", "todoist", "linear", "none")
 ENVIRONMENT_PROVIDERS = ("direnv", "mise")
 ISOLATION_PROVIDERS = ("none", "nono", "unix-user")
 SECRETS_PROVIDERS = ("none", "envdir")
-BACKUP_PROVIDERS = ("none", "restic")
+SNAPSHOT_PROVIDERS = ("none", "restic")
 STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
 DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
 TASKS_WITH = {"github": "github"}  # the task provider `init` takes unasked, by storage provider; else beads
-STANDARD = 5  # bump only together with a migration (ADR 0004)
+STANDARD = 6  # bump only together with a migration (ADR 0004)
 
 
 class ManifestError(Exception):
@@ -33,17 +34,17 @@ def location_problem(location: str) -> str:
     """Why this is no location for backups (ADR 0028): it has to say by itself where it points, and holds no password."""
     full = re.fullmatch(r"(local:)?/.+|(s3|rest):https?://[^/]+(/.*)?|sftp://[^/]+/.*|sftp:[^/:]+:.*", location)
     if re.search(r"://[^/]*:[^/]*@", location):
-        return "`backup.location` must hold no password"
+        return "`snapshot.location` must hold no password"
     if re.match(r"s3:", location) and full and not re.fullmatch(r"s3:https?://[^/]+/[^/].*", location):
         full = None
-    return "" if full else ('`backup.location` must be a full restic URL, such as "s3:https://ENDPOINT/BUCKET" or an absolute path '
+    return "" if full else ('`snapshot.location` must be a full restic URL, such as "s3:https://ENDPOINT/BUCKET" or an absolute path '
                             f"(got {location!r})")
 
 
-def backup_secrets(location: str) -> tuple[str, ...]:
+def snapshot_secrets(location: str) -> tuple[str, ...]:
     """The secrets without which there is no way into a repository there."""
-    keys = ("BACKUP_AWS_ACCESS_KEY_ID", "BACKUP_AWS_SECRET_ACCESS_KEY") if location.startswith("s3:") else ()
-    return ("BACKUP_RESTIC_PASSWORD", *keys)
+    keys = ("SNAPSHOT_AWS_ACCESS_KEY_ID", "SNAPSHOT_AWS_SECRET_ACCESS_KEY") if location.startswith("s3:") else ()
+    return ("SNAPSHOT_RESTIC_PASSWORD", *keys)
 
 
 @dataclass
@@ -58,7 +59,6 @@ class Manifest:
     type: str
     parent: str = ""
     uuid: str = ""
-    parent_uuid: str = ""
     agent: AgentSpec = field(default_factory=AgentSpec)
     screen_manager: str = "herdr"
     screen_space: str = ""
@@ -67,14 +67,13 @@ class Manifest:
     screen_wrap_bad: bool = False  # `screen.wrap` was not an array of strings; reported by `problems`
     tools: list[str] = field(default_factory=list)
     tasks_provider: str = "beads"
-    tasks_project: str = ""  # id of the project at Todoist or Linear; empty until cl9 created it
     environment: str = ""  # empty: not declared, see `project.ENVIRONMENT_WITH`
     secrets: str = "envdir"  # of a new project; a manifest that does not say is `none`
     isolation: str = "none"
     isolation_preset: str = ""  # the rules to start from, for a provider that has some; what counts afterwards is its file
-    backup: str = "none"
-    backup_location: str = ""
-    backup_exclude: list[str] = field(default_factory=list)  # relative to the project's folder
+    snapshot: str = "none"
+    snapshot_location: str = ""
+    snapshot_exclude: list[str] = field(default_factory=list)  # relative to the project's folder
     storage: str = "git"
     visibility: str = ""  # GitHub; empty: not declared, left as it is
     pages: bool | None = None  # GitHub Pages; None: not declared, left as it is
@@ -91,8 +90,14 @@ class Manifest:
 
     @classmethod
     def load(cls, root: Path) -> Manifest:
+        from .migrations import m0006  # it imports this module
+
         path = root / MANIFEST
         try:
+            old = m0006.unmigrated(root)
+            if old and path.exists():
+                raise ManifestError(m0006.both(root))
+            path = old or path
             data = tomllib.loads(path.read_text())
         except FileNotFoundError:
             raise ManifestError(f"no manifest at {path}") from None
@@ -101,9 +106,12 @@ class Manifest:
         except tomllib.TOMLDecodeError as e:
             raise ManifestError(f"invalid TOML in {path}: {e}") from None
         try:
-            return cls._from(data)
+            spec = cls._from(data)
         except (AttributeError, TypeError, ValueError, OverflowError) as e:  # valid TOML, wrong shape (`master = "x"`)
             raise ManifestError(f"unexpected value in {path}: {e}") from None
+        if old:  # whatever it says: the migration is what is left to do
+            spec.standard = min(spec.standard, m0006.FROM)
+        return spec
 
     @classmethod
     def _from(cls, data: dict) -> Manifest:
@@ -114,10 +122,10 @@ class Manifest:
         # the name is sorted and compared across all projects: one manifest must not stop what is done for the others
         if not isinstance(data.get("name", ""), str):
             raise TypeError("`name` must be a text")
-        backup = data.get("backup", {})
-        exclude = backup.get("exclude", [])
+        snapshot = data.get("snapshot", {})
+        exclude = snapshot.get("exclude", [])
         if not isinstance(exclude, list) or not all(isinstance(x, str) for x in exclude):
-            raise ValueError("`backup.exclude` must be an array of strings")
+            raise ValueError("`snapshot.exclude` must be an array of strings")
         screen = data.get("screen", {})
         wrap = screen.get("wrap", [])
         wrap_ok = isinstance(wrap, list) and all(isinstance(x, str) for x in wrap)
@@ -126,7 +134,6 @@ class Manifest:
             type=data.get("type", ""),
             parent=data.get("parent", ""),
             uuid=data.get("uuid", ""),
-            parent_uuid=data.get("parent_uuid", ""),
             agent=AgentSpec(str(agent.get("provider", "claude")), args),
             screen_manager=screen.get("manager", "herdr"),
             screen_space=screen.get("space", ""),
@@ -135,14 +142,13 @@ class Manifest:
             screen_wrap_bad=not wrap_ok,
             tools=list(data.get("tools", {}).get("cli", [])),
             tasks_provider=str(data.get("tasks", {}).get("provider", "beads")),  # as texts: the UI lists them for all projects
-            tasks_project=str(data.get("tasks", {}).get("project", "")),
             environment=str(data.get("environment", {}).get("provider", "")),
             secrets=str(data.get("secrets", {}).get("provider", "none")),
             isolation=str(data.get("isolation", {}).get("provider", "none")),
             isolation_preset=str(data.get("isolation", {}).get("preset", "")),
-            backup=str(backup.get("provider", "none")),
-            backup_location=str(backup.get("location", "")),
-            backup_exclude=exclude,
+            snapshot=str(snapshot.get("provider", "none")),
+            snapshot_location=str(snapshot.get("location", "")),
+            snapshot_exclude=exclude,
             storage=data.get("storage", {}).get("provider", ""),
             visibility=data.get("storage", {}).get("visibility", ""),
             pages=data.get("storage", {}).get("pages"),
@@ -170,20 +176,18 @@ class Manifest:
             out.append("`screen.wrap` must be an array of strings")
         if self.tasks_provider not in TASK_PROVIDERS:
             out.append(f"`tasks.provider` must be one of {', '.join(TASK_PROVIDERS)}")
-        if not re.fullmatch(r"[A-Za-z0-9]*", str(self.tasks_project)):
-            out.append("`tasks.project` must be the id of the project at Todoist or Linear (the last part of its URL, after the last dash)")
         if self.environment not in ("", *ENVIRONMENT_PROVIDERS):
             out.append(f"`environment.provider` must be one of {', '.join(ENVIRONMENT_PROVIDERS)}")
         if self.secrets not in SECRETS_PROVIDERS:
             out.append(f"`secrets.provider` must be one of {', '.join(SECRETS_PROVIDERS)}")
         if self.isolation not in ISOLATION_PROVIDERS:
             out.append(f"`isolation.provider` must be one of {', '.join(ISOLATION_PROVIDERS)}")
-        if self.backup not in BACKUP_PROVIDERS:
-            out.append(f"`backup.provider` must be one of {', '.join(BACKUP_PROVIDERS)}")
-        if self.backup_location and (problem := location_problem(self.backup_location)):
+        if self.snapshot not in SNAPSHOT_PROVIDERS:
+            out.append(f"`snapshot.provider` must be one of {', '.join(SNAPSHOT_PROVIDERS)}")
+        if self.snapshot_location and (problem := location_problem(self.snapshot_location)):
             out.append(problem)
-        if any(x.startswith("/") or ".." in x.split("/") or not x.strip("./") for x in self.backup_exclude):
-            out.append("`backup.exclude` must name what is below the project's folder, relative to it")
+        if any(x.startswith("/") or ".." in x.split("/") or not x.strip("./") for x in self.snapshot_exclude):
+            out.append("`snapshot.exclude` must name what is below the project's folder, relative to it")
         if self.standard >= 3 and self.storage not in STORAGE_PROVIDERS:
             out.append(f"`storage.provider` must be one of {', '.join(STORAGE_PROVIDERS)}")
         if self.visibility not in ("", *VISIBILITIES):
@@ -202,13 +206,12 @@ class Manifest:
         q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
         arr = lambda xs: "[" + ", ".join(q(x) for x in xs) + "]"
         return (
-            f"# cl9 project manifest (see `cl9 doctor`)\n"
+            f"# cl9 project manifest (see `cl9 doctor`); commit it\n"
             f"standard = {self.standard}\n"
             f"uuid = {q(self.uuid)}             # identity, never changes\n"
             f"name = {q(self.name)}\n"
             f"type = {q(self.type)}            # {' | '.join(TYPES)}\n"
             f"parent = {q(self.parent)}             # advisory: who this project reports to\n"
-            f"parent_uuid = {q(self.parent_uuid)}\n"
             f"\n[agent]\n"
             f"provider = {q(self.agent.provider)}          # {' | '.join(AGENT_PROVIDERS)}\n"
             f"args = {arr(self.agent.args)}  # its own flags, e.g. [\"--model\", \"sonnet\"]\n"
@@ -221,7 +224,6 @@ class Manifest:
             f"cli = {arr(self.tools)}              # must be on PATH inside the harness/sandbox\n"
             f"\n[tasks]\n"
             f"provider = {q(self.tasks_provider)}         # {' | '.join(TASK_PROVIDERS)}\n"
-            + (f"project = {q(self.tasks_project)}      # id of the project there\n" if self.tasks_project else "") +
             f"\n[storage]\n"
             f"provider = {q(self.storage)}         # {' | '.join(STORAGE_PROVIDERS)}\n"
             + (f"visibility = {q(self.visibility)}      # {' | '.join(VISIBILITIES)}; applied by `cl9 doctor --fix`\n" if self.visibility else "")
@@ -230,17 +232,23 @@ class Manifest:
             + f"\n[secrets]\nprovider = {q(self.secrets)}      # {' | '.join(SECRETS_PROVIDERS)}; envdir: one file each in secrets/\n"
             + f"\n[isolation]\nprovider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user by `cl9 migrate`\n"
             + (f"preset = {q(self.isolation_preset)}      # nono: project (default) | global-read; for the first .cl9/nono.json only\n" if self.isolation_preset else "")
-            + (f"\n[backup]\nprovider = {q(self.backup)}      # {' | '.join(BACKUP_PROVIDERS)}; `cl9 backup`\nlocation = {q(self.backup_location)}\n"
-               + (f"exclude = {arr(self.backup_exclude)}\n" if self.backup_exclude else "")
-               if self.backup != Manifest.backup or self.backup_location or self.backup_exclude else "")
+            + (f"\n[snapshot]\nprovider = {q(self.snapshot)}      # {' | '.join(SNAPSHOT_PROVIDERS)}; `cl9 backup`\nlocation = {q(self.snapshot_location)}\n"
+               + (f"exclude = {arr(self.snapshot_exclude)}\n" if self.snapshot_exclude else "")
+               if self.snapshot != Manifest.snapshot or self.snapshot_location or self.snapshot_exclude else "")
             + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
         )
 
 
+def manifest_file(root: Path) -> Path | None:
+    """The file that makes `root` a project. Of one the migration to standard 6 has yet to reach, that migration says which."""
+    from .migrations import m0006  # it imports this module
+
+    if old := m0006.unmigrated(root):
+        return old
+    return root / MANIFEST if (root / MANIFEST).is_file() else None
+
+
 def find_root(start: Path) -> Path | None:
-    """Nearest directory at or above `start` that holds a manifest."""
+    """Nearest directory at or above `start` that is a project."""
     start = start.resolve()
-    for d in (start, *start.parents):
-        if (d / MANIFEST).is_file():
-            return d
-    return None
+    return next((d for d in (start, *start.parents) if manifest_file(d)), None)

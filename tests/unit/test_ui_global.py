@@ -29,7 +29,7 @@ def fleet(tmp_path: Path, monkeypatch):
     for name, provider in (("alpha", "beads"), ("beta", "none")):
         root = tmp_path / name
         (root / ".cl9").mkdir(parents=True)
-        (root / ".cl9" / "project.toml").write_text(
+        (root / "cl9.toml").write_text(
             f'standard = 1\nuuid = "u-{name}"\nname = "{name}"\ntype = "research"\n[tasks]\nprovider = "{provider}"\n')
         (root / "wiki").mkdir()
         (root / "wiki" / "index.md").write_text(f"# {name} home\n")
@@ -67,7 +67,7 @@ def test_listing_follows_the_index_and_the_master(fleet):
     assert hub.listing()[0]["master"] == "idle"
     root = tmp_path / "gamma"  # registered while the server runs
     (root / ".cl9").mkdir(parents=True)
-    (root / ".cl9" / "project.toml").write_text('standard = 2\nuuid = "u-gamma"\nname = "gamma"\ntype = "research"\n')
+    (root / "cl9.toml").write_text('standard = 2\nuuid = "u-gamma"\nname = "gamma"\ntype = "research"\n')
     idx = index.load()
     idx.register("u-gamma", root)
     idx.save()
@@ -79,7 +79,7 @@ def test_listing_follows_the_index_and_the_master(fleet):
 
 def test_one_manifest_of_the_wrong_shape_leaves_the_others_alone(fleet):
     tmp_path, _ = fleet
-    (tmp_path / "beta" / ".cl9" / "project.toml").write_text('master = "x"\n')
+    (tmp_path / "beta" / "cl9.toml").write_text('master = "x"\n')
     hub = live.Hub(live.index_projects)
     assert [p["name"] for p in hub.listing()] == ["alpha", "beta"] and hub.get("u-alpha").wiki
     hub.stop()
@@ -91,7 +91,7 @@ def test_opened_project_follows_its_index_entry(fleet):
     old = hub.get("u-beta")
     assert hub.get("u-beta") is old and "no task provider" in old.tasks()["hint"]
     q = old.subscribe()
-    manifest = tmp_path / "beta" / ".cl9" / "project.toml"
+    manifest = tmp_path / "beta" / "cl9.toml"
     manifest.write_text(manifest.read_text().replace('"none"', '"beads"'))
     assert hub.get("u-beta").tasks()["state"] == "ok"
     assert old.stopped.is_set() and q.get_nowait() is None  # its browsers reconnect

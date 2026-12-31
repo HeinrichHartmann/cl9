@@ -12,7 +12,7 @@ pytestmark = pytest.mark.slow
 
 def make(sandbox, name, manager="tmux", status="active"):
     p = sandbox.project(name)
-    f = p / ".cl9/project.toml"
+    f = p / "cl9.toml"
     text = f.read_text().replace('manager = "herdr"', f'manager = "{manager}"')
     f.write_text(text + (f'\n[labels]\nstatus = "{status}"\n' if status else ""))
     return p
@@ -20,7 +20,7 @@ def make(sandbox, name, manager="tmux", status="active"):
 
 def terminal(project):
     """What cl9 calls the project's terminal."""
-    uuid = tomllib.loads((project / ".cl9/project.toml").read_text())["uuid"]
+    uuid = tomllib.loads((project / "cl9.toml").read_text())["uuid"]
     return f"{project.name}-{uuid[:4]}"
 
 
@@ -83,17 +83,17 @@ def read_pid_file(p):
 
 def test_fresh_start_records_the_session_once(sandbox, tmux):
     p = make(sandbox, "p")
-    before = (p / ".cl9/project.toml").read_bytes()
+    before = (p / "cl9.toml").read_bytes()
     (p / ".cl9/master.pid").write_text("session=gone\npid=999999\nstarted=x\nterminal=-\nstate=idle\nsince=x\n")  # leftover
     assert json.loads((p / ".cl9/state.json").read_text()) == {"agent": {"session": ""}}
     tmux.start(terminal(p), "sleep 60")  # the session name is taken: the launch fails
     r = sandbox.cl9("agent", "start", cwd=p, check=False)
     assert r.returncode == 1 and f"{terminal(p)} is still open" in r.stderr
     assert not (p / ".cl9/master.pid").exists()  # the stale record was dropped before the launch
-    assert (p / ".cl9/project.toml").read_bytes() == before  # a failed launch leaves the manifest untouched
+    assert (p / "cl9.toml").read_bytes() == before  # a failed launch leaves the manifest untouched
     tmux.run("kill-session", "-t", terminal(p))
     sandbox.cl9("agent", "start", cwd=p, env={"HC_TERMINAL_ID": "outer-terminal"})  # launched from a Herdr terminal
-    toml = (p / ".cl9/project.toml").read_text()
+    toml = (p / "cl9.toml").read_text()
     assert toml == before.decode()  # a start writes no configuration
     sid = json.loads((p / ".cl9/state.json").read_text())["agent"]["session"]
     assert 'provider = "claude"' in toml
@@ -107,7 +107,7 @@ def test_fresh_start_records_the_session_once(sandbox, tmux):
     assert not (p / ".cl9/sessions").exists()
     r = sandbox.cl9("agent", "start", cwd=p)  # running: nothing starts, the terminal is named
     assert "already running" in r.stdout and rec["terminal"] in r.stdout
-    assert (p / ".cl9/project.toml").read_text() == toml and len(tmux.panes()) == 1
+    assert (p / "cl9.toml").read_text() == toml and len(tmux.panes()) == 1
 
 
 def running(p):
@@ -118,7 +118,7 @@ def running(p):
 
 def test_stop_and_restart_keep_the_conversation_and_the_flags(sandbox, tmux):
     p = make(sandbox, "p")
-    f = p / ".cl9/project.toml"
+    f = p / "cl9.toml"
     f.write_text(f.read_text().replace("args = []", 'args = ["--model", "sonnet"]'))
     sandbox.cl9("agent", "start", cwd=p)
     line = running(p)[0]
@@ -159,10 +159,10 @@ def test_start_sets_the_project_active(sandbox, tmux, status):
     p = make(sandbox, "p", status=status)
     r = sandbox.cl9("agent", "start", cwd=p)
     assert "p: status=active" in r.stdout and running(p)
-    assert tomllib.loads((p / ".cl9/project.toml").read_text())["labels"]["status"] == "active"
+    assert tomllib.loads((p / "cl9.toml").read_text())["labels"]["status"] == "active"
     sandbox.cl9("deactivate", cwd=p)
     sandbox.cl9("agent", "start", cwd=p)  # it runs already
-    assert tomllib.loads((p / ".cl9/project.toml").read_text())["labels"]["status"] == "active"
+    assert tomllib.loads((p / "cl9.toml").read_text())["labels"]["status"] == "active"
 
 
 def test_trust_prompt_left_alone(sandbox, tmux):

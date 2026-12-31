@@ -1,10 +1,10 @@
 Each step: a Sonnet subagent in a worktree of its own, on main, `make test` before the push; then an Opus review; findings decided now or later.
 
 ## 1. Standard 6 (cl9-aw7)
-- [ ] 1.1 `m0006`: `.cl9/project.toml` -> `cl9.toml`; `[backup]` -> `[snapshot]`; `secrets/BACKUP_*` -> `SNAPSHOT_*`; `tasks.project`, `parent_uuid` -> `state.json`
-- [ ] 1.2 Every reader and writer of the manifest uses `cl9.toml`; a project is found by `cl9.toml`; nothing reads the old path except `m0006`
-- [ ] 1.3 `doctor` names `cl9.toml` when it is not committed (cl9 does not commit for the agent)
-- [ ] 1.4 Tests: the migration on a standard-5 project (with and without backup, secrets, Todoist id); all fixtures on standard 6
+- [x] 1.1 `m0006`: `.cl9/project.toml` -> `cl9.toml`; `[backup]` -> `[snapshot]`; `secrets/BACKUP_*` -> `SNAPSHOT_*`; `tasks.project`, `parent_uuid` -> `state.json`
+- [x] 1.2 Every reader and writer of the manifest uses `cl9.toml`; a project is found by `cl9.toml`; nothing reads the old path except `m0006`
+- [x] 1.3 `doctor` names `cl9.toml` when it is not committed (cl9 does not commit for the agent)
+- [x] 1.4 Tests: the migration on a standard-5 project (with and without backup, secrets, Todoist id); all fixtures on standard 6
 
 ## 2. Snapshot
 - [ ] 2.1 `cl9 snapshot create|list|restore|check|drop|restic` replaces `cl9 backup`; `[snapshot]`; secrets `SNAPSHOT_*`

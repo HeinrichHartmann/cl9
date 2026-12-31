@@ -72,15 +72,13 @@ def test_inside_another_project(sandbox, bd):
     assert titles(bd, parent) == ["parent task"]
 
 
-@pytest.mark.parametrize("marker", [".cl9/project.toml", "cl9.toml"])
-def test_a_project_found_inside_another_is_left_alone(sandbox, marker):
+def test_a_project_found_inside_another_is_left_alone(sandbox):
     """The one around it became a project afterwards."""
     outer = sandbox.projects / "outer"
     inner = outer / "inner"
     inner.mkdir(parents=True)
     sandbox.cl9("init", inner, "-t", "development", "--tasks", "none")
-    (outer / marker).parent.mkdir(exist_ok=True)
-    (outer / marker).write_text("")
+    (outer / "cl9.toml").write_text("")
     before = everything(outer), sandbox.cl9("registry", "list", "--json").stdout
     for args in (("doctor",), ("doctor", "--fix"), ("doctor", "--fix", "--yes")):
         r = sandbox.cl9(*args, cwd=inner, check=False)
@@ -147,7 +145,7 @@ def test_tracked_around_with_storage_none_and_in_doctor(sandbox):
     before = seen(sandbox, repo)
     sandbox.cl9("init", child, "-t", "development", "--tasks", "none", "--storage", "none")
     assert not (child / ".git").exists() and seen(sandbox, repo)[0] == before[0]
-    manifest = child / ".cl9/project.toml"
+    manifest = child / "cl9.toml"
     text = manifest.read_text()
     head, storage = text.split("[storage]")
     manifest.write_text(head + "[storage]" + storage.replace('"none"', '"git"', 1))
@@ -167,7 +165,7 @@ def test_dot_takes_the_folders_name(sandbox, bd):
     path = sandbox.projects / "dotted"
     path.mkdir()
     init(sandbox, path, where=".", cwd=path)
-    assert tomllib.loads((path / ".cl9/project.toml").read_text())["name"] == "dotted"
+    assert tomllib.loads((path / "cl9.toml").read_text())["name"] == "dotted"
     own_tasks(sandbox, bd, path, "dotted")
 
 

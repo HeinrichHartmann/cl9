@@ -9,12 +9,12 @@ from conftest import playground
 
 
 def label(project, text):
-    f = project / ".cl9/project.toml"
+    f = project / "cl9.toml"
     f.write_text(f.read_text() + "\n[labels]\n" + text)
 
 
 def uuid(project):
-    return tomllib.loads((project / ".cl9/project.toml").read_text())["uuid"]
+    return tomllib.loads((project / "cl9.toml").read_text())["uuid"]
 
 
 def portfolio(sandbox):
@@ -59,8 +59,9 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
     boss, kid, play = portfolio(sandbox)
     short = {p: uuid(p)[:4] for p in (boss, kid, play)}
     m = boss / ".cl9/project.toml"
-    m.write_text(m.read_text().replace("standard = 5", "standard = 1"))
-    assert f"{uuid(boss)[:4]} boss| skipped: needs `cl9 doctor --fix`" in sandbox.cl9("broadcast", "info", check=False).stdout
+    (boss / "cl9.toml").rename(m)
+    m.write_text(m.read_text().replace("standard = 6", "standard = 1"))
+    assert f"{short[boss]} boss| skipped: needs `cl9 doctor --fix`" in sandbox.cl9("broadcast", "info", check=False).stdout
     r = sandbox.cl9("broadcast", "doctor", check=False)
     assert f"{short[boss]} boss| result:" in r.stdout  # doctor is never skipped
     assert re.search(rf"{short[play]} playground\| .*ideas\.md", r.stdout)  # doctor ran in the later projects too
@@ -70,9 +71,10 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
         sandbox.git(p, "rm", "-r", "-q", "--cached", "--ignore-unmatch", ".cl9")  # never committed
         sandbox.git(p, "commit", "-q", "--allow-empty", "-m", "before doctor --fix")
     sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix")
-    assert "standard = 5" in m.read_text()
+    m = boss / "cl9.toml"
+    assert "standard = 6" in m.read_text()
     kid_uuid = uuid(kid)
-    kid_manifest = kid / ".cl9/project.toml"
+    kid_manifest = kid / "cl9.toml"
     kid_manifest.unlink()
     ls = json.loads(sandbox.cl9("list", "--json").stdout)
     assert len(ls) == 3 and ls[0] == {"uuid": kid_uuid, "project": "(manifest missing)", "agent": None, "outdated": False, "path": str(kid.resolve())}
@@ -92,7 +94,7 @@ def test_activate_selects_by_label(sandbox):
 
 def test_info_shows_screen_launch_argv(sandbox):
     p = sandbox.project("wrapped", envrc=True)
-    f = p / ".cl9/project.toml"
+    f = p / "cl9.toml"
     f.write_text(f.read_text().replace('wrap = []', 'wrap = ["caffeinate"]').replace('editor = ""', 'editor = "true"'))
     s = json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["screen"]
     assert (s["wrap"], s["editor"]) == (["caffeinate"], "true")
@@ -120,7 +122,7 @@ def test_global_doctor_removes_stale_entries(sandbox):
 
 def test_global_doctor_uuid_mismatch(sandbox):
     _, kid, _ = portfolio(sandbox)
-    m = kid / ".cl9/project.toml"
+    m = kid / "cl9.toml"
     m.write_text(re.sub(r'uuid = "[^"]*"', 'uuid = "other"', m.read_text()))
     assert sandbox.cl9("global", "doctor", check=False).returncode == 1
     sandbox.cl9("global", "doctor", "--fix", "--yes")

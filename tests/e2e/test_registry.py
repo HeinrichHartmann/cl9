@@ -77,13 +77,13 @@ def test_a_folder_and_a_pattern_the_shell_expands(sandbox, tmp_path):
 
 def test_import_asks_and_changes_nothing_in_the_project(sandbox):
     mars = sandbox.project("mars")
-    manifest = (mars / ".cl9/project.toml").read_text()
+    manifest = (mars / "cl9.toml").read_text()
     (sandbox.cl9_home / "index.toml").write_text("")
     r = sandbox.cl9("registry", "import", mars, check=False)
     assert r.returncode == 1 and "pass --yes" in r.stderr and "mars" in r.stdout
     assert not index(sandbox.cl9_home).get("project")
     imports(sandbox, mars)
-    assert (mars / ".cl9/project.toml").read_text() == manifest
+    assert (mars / "cl9.toml").read_text() == manifest
     mars.rename(sandbox.projects / "moved")
     r = sandbox.cl9("registry", "import", sandbox.projects / "moved", check=False)
     assert r.returncode == 1 and "(new location)" in r.stdout and [p["path"] for p in index(sandbox.cl9_home)["project"]] == [str(mars)]
@@ -184,7 +184,7 @@ def test_a_secret_is_never_typed_visibly(sandbox, server):
 
 def test_two_places_on_two_machines(sandbox, server):
     venus = server.project("venus")
-    manifest = (venus / ".cl9/project.toml").read_text()
+    manifest = (venus / "cl9.toml").read_text()
     moon = Machine(sandbox, "moon")
     (moon.cl9_home / "index.toml").write_text((server.cl9_home / "index.toml").read_text())
     imports(sandbox, "ssh://server")
@@ -196,7 +196,7 @@ def test_two_places_on_two_machines(sandbox, server):
     server.up()
     shutil.rmtree(venus)  # one folder for both fake machines: the other has it elsewhere
     there = moon.project("venus2")
-    (there / ".cl9/project.toml").write_text(manifest)
+    (there / "cl9.toml").write_text(manifest)
     r = imports(sandbox, f"ssh://moon{there}")
     assert "changed 1" in r.stdout, r.stdout + r.stderr
     assert entries(sandbox) == [("venus", f"ssh://moon{there}")]
@@ -228,7 +228,7 @@ def test_init_makes_the_last_folder(sandbox):
     r = sandbox.cl9("init", new, "-t", "research", "--tasks", "none", "--dry-run")
     assert "would be made" in r.stdout and not new.exists()
     sandbox.cl9("init", new, "-t", "research", "--tasks", "none")
-    assert tomllib.loads((new / ".cl9/project.toml").read_text())["name"] == "new"
+    assert tomllib.loads((new / "cl9.toml").read_text())["name"] == "new"
     assert sandbox.cl9("init", sandbox.projects / "no/such", "-t", "research", check=False).returncode == 2
 
 
@@ -353,7 +353,7 @@ def test_stdin_and_files(sandbox, server, tmp_path):
 def test_send_reaches_the_agent_as_typed(sandbox, server, tmux):
     server.has_tmux()
     venus = server.project("venus")
-    f = venus / ".cl9/project.toml"
+    f = venus / "cl9.toml"
     f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
     server.cl9("activate", cwd=venus)
     imports(sandbox, "ssh://server")
@@ -517,7 +517,7 @@ def test_one_uuid_in_two_places(sandbox, server):
     imports(sandbox, "ssh://server")
     idx = sandbox.cl9_home / "index.toml"
     idx.write_text(idx.read_text().replace(uuid(venus), uuid(mars)))  # by hand
-    shutil.copy(mars / ".cl9/project.toml", venus / ".cl9/project.toml")  # as after a copy of the whole folder
+    shutil.copy(mars / "cl9.toml", venus / "cl9.toml")  # as after a copy of the whole folder
     r = sandbox.cl9("list")
     assert f"conflict: {uuid(mars)} is in several places: local, server" in r.stderr, r.stderr
     for which in ("mars", uuid(mars)):

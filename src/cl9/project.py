@@ -12,11 +12,12 @@ What a provider may know and must do: `cl9/parts.py` and `cl9/providers/`. `test
 from __future__ import annotations
 
 import datetime as dt
+import re
 import shutil
 from pathlib import Path
 
 from . import migrations, projects, section, textfile
-from .manifest import LOCAL_DIR, MANIFEST, STANDARD, Manifest
+from .manifest import LOCAL_DIR, MANIFEST, STANDARD, Manifest, manifest_file
 from .parts import (
     Agent,
     Backup,
@@ -55,6 +56,7 @@ from .providers.none import (
 )
 from .providers.nono import Nono
 from .providers.opencode import OpenCode
+from .providers.repo import unlisted
 from .providers.restic import Restic
 from .providers.slides import SlidesFolder
 from .providers.tmux import Tmux
@@ -82,6 +84,11 @@ def disk_diff(places: dict[str, Path]) -> list[Difference]:
     return disk.diff(places)
 
 
+def nesting(path: Path, registry: bool = True) -> str:
+    """Why this folder can be no project: one is around it, or in it. Empty when none is. `registry`: the index is ours to read."""
+    return projects.nested(path) or projects.inner(path, unlisted(path), registry)
+
+
 class Project:
     def __init__(self, path: Path, spec: Manifest):
         self.path = path
@@ -98,7 +105,7 @@ class Project:
         self.tasks: Tasks = TASKS.get(str(spec.tasks_provider), NoTasks)(self)
         self.presentations: Presentations = SlidesFolder(self)
         self.screen: Screen = SCREENS.get(str(spec.screen_manager), NoScreen)(self)
-        self.backup: Backup = BACKUP.get(spec.backup, NoBackup)(self)
+        self.backup: Backup = BACKUP.get(spec.snapshot, NoBackup)(self)
         self.agent: Agent = AGENTS.get(spec.agent.provider, UnknownAgent)(self)
         # by name, in the order they are compared and fixed: nothing is written before the isolation agrees, the others need the repository, the agent its screen
         self.parts: dict[str, Part] = {"isolation": self.isolation, "storage": self.storage, "environment": self.environment, "secrets": self.secrets, "wiki": self.wiki, "tasks": self.tasks,
@@ -112,23 +119,22 @@ class Project:
     @classmethod
     def of_backup(cls, folder: Path, location: str, uuid: str) -> Project:
         """For `restore --from`: of the project there is only its repository. `folder`: an empty one, to run in."""
-        project = cls(folder, Manifest(name=uuid, type="project", uuid=uuid, secrets="none", backup="restic", backup_location=location))
+        project = cls(folder, Manifest(name=uuid, type="project", uuid=uuid, secrets="none", snapshot="restic", snapshot_location=location))
         project.secrets = project.parts["secrets"] = Given(project)
         return project
 
     def save(self) -> None:
         self._backup()
-        (self.path / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
         self.spec.save(self.path)
-        if self.state.session or not (self.path / STATE).exists():
+        if self.state != State() or not (self.path / STATE).exists():
             self.state.save(self.path)
 
     def _backup(self) -> None:
         """The manifest is out of git's reach, so it is copied before it is rewritten; the first one of a second is kept."""
-        mf, folder = self.path / MANIFEST, self.path / LOCAL_DIR / "backups" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-        if mf.exists() and not (folder / MANIFEST).exists():
-            (folder / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(mf, folder / MANIFEST)
+        mf, folder = manifest_file(self.path), self.path / LOCAL_DIR / "backups" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        if mf and not (copy := folder / mf.relative_to(self.path)).exists():
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(mf, copy)
 
     def screen_at(self, terminal: str) -> tuple[Screen, str] | None:
         """The screen a running agent is on and the id it has there, from `tmux:<pane>` or `herdr:<id>`: not always the one
@@ -154,7 +160,7 @@ class Project:
 
     def check(self) -> None:
         """PartError when the folder cannot be set up as this project."""
-        if why := projects.nested(self.path):
+        if why := nesting(self.path, registry=not self.isolation.inside()):
             raise PartError(why)
         self.storage.check()
 
@@ -184,9 +190,12 @@ class Project:
     def _diff(self) -> list[Difference]:
         m = self.spec
         out = [Difference("error", f"{p}: edit {MANIFEST}") for p in m.problems()]
-        if why := projects.nested(self.path):
+        if why := nesting(self.path, registry=not self.isolation.inside()):
             out.append(Difference("error", why))
-        if not (self.path / MANIFEST).exists():
+        if not re.fullmatch(r"[A-Za-z0-9]*", self.state.tasks_project):
+            out.append(Difference("error", f"`tasks.project` in {STATE} must be the id of the project at Todoist or Linear "
+                                           "(the last part of its URL, after the last dash)"))
+        if not manifest_file(self.path):
             out.append(Difference("error", f"{MANIFEST} missing"))
         if m.standard < STANDARD:
             out.append(Difference("warn", f"standard {m.standard} < {STANDARD}: migrations pending: {'; '.join(migrations.pending(m.standard))}"))

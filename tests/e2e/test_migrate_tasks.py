@@ -67,7 +67,7 @@ def github(sandbox, **put):
 
 
 def manifest(p):
-    return (p / ".cl9/project.toml").read_text()
+    return (p / "cl9.toml").read_text()
 
 
 def check_all_there(sandbox, p):
@@ -206,7 +206,7 @@ def test_it_needs_a_place_with_issues(sandbox, project):
 
 
 def test_only_a_source_that_has_all_tickets(sandbox, project):
-    m = project / ".cl9/project.toml"
+    m = project / "cl9.toml"
     m.write_text(m.read_text().replace('provider = "beads"', 'provider = "linear"'))
     r = migrate()
     assert r.exit_code == 1 and "cannot be sure to read every task" in r.output and "issues" not in github(sandbox)

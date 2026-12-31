@@ -286,6 +286,8 @@ def look(path: str, uuid: str, move: str, spec: str, needs: list[str], tools: di
     problems += _older(tools, there.tools())
     if why := there.isolation.bound():
         problems.append(why)
+    if why := projects.nested(final):
+        problems.append(why)
     idx = index.load()
     if idx.old:
         problems.append("the index there still has numbers: run `cl9 global doctor --fix` there")

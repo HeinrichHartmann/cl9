@@ -174,7 +174,7 @@ def test_a_folder_that_is_somebody_elses_is_left_alone(sandbox, own_ignore):
                                                ('[secrets]\nprovider = "gopass"\n', "`secrets.provider` must be one of none, envdir")])
 def test_a_project_without_secrets(sandbox, section, says):
     p = sandbox.project("p")
-    manifest = p / ".cl9/project.toml"
+    manifest = p / "cl9.toml"
     now = re.search(r"\[secrets\]\nprovider = .*\n", manifest.read_text()).group()
     assert now.startswith('[secrets]\nprovider = "envdir"')  # a new project
     manifest.write_text(manifest.read_text().replace(now, section))
@@ -195,7 +195,7 @@ def test_a_project_without_secrets(sandbox, section, says):
 def test_the_github_token_is_asked_for_by_its_name(sandbox):
     p = sandbox.project("p")
     sandbox.git(p, "remote", "add", "origin", "git@github.com:me/p.git")
-    f = p / ".cl9/project.toml"
+    f = p / "cl9.toml"
     f.write_text(f.read_text().replace('[storage]\nprovider = "git"', '[storage]\nprovider = "github"'))
     r = sandbox.cl9("doctor", cwd=p, check=False)
     assert "credential missing: github for me/p" in r.stdout and "cl9 secrets set GH_TOKEN" in r.stdout and "target_name=me" in r.stdout, r.stdout
@@ -206,7 +206,7 @@ def test_the_github_token_is_asked_for_by_its_name(sandbox):
 
 def test_the_agent_starts_with_them(sandbox, tmux):
     p = sandbox.project("p")
-    f = p / ".cl9/project.toml"
+    f = p / "cl9.toml"
     f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"') + '\n[labels]\nstatus = "active"\n')
     sandbox.cl9("secrets", "set", "TOKEN", cwd=p, input="s3cret\n")
     wrapper, out = sandbox.root / "claude-env", sandbox.root / "env"
@@ -343,7 +343,7 @@ def with_claude(sandbox):
 
 def test_with_mise(sandbox):
     p = sandbox.project("p")
-    f, log = p / ".cl9/project.toml", sandbox.root / "order"
+    f, log = p / "cl9.toml", sandbox.root / "order"
     f.write_text(f.read_text() + '\n[environment]\nprovider = "mise"\n')
     sandbox.cl9("secrets", "set", "TOKEN", cwd=p, input="s3cret")
     mise = stand_in(sandbox.root / "mise", f'[ "$1" = exec ] || exit 0\nshift 2\necho "mise ${{TOKEN-unset}}" >> {log}\n'
@@ -354,7 +354,7 @@ def test_with_mise(sandbox):
 
 def test_with_nono(sandbox):
     p = sandbox.project("p")
-    f, log = p / ".cl9/project.toml", sandbox.root / "order"
+    f, log = p / "cl9.toml", sandbox.root / "order"
     f.write_text(f.read_text().replace('[isolation]\nprovider = "none"', '[isolation]\nprovider = "nono"')
                  + '\n[environment]\nprovider = "mise"\n')
     nono = stand_in(sandbox.root / "nono", f'case " $* " in *" --dry-run "*) exit 0 ;; esac\nwhile [ "$1" != -- ]; do shift; done; shift\n'

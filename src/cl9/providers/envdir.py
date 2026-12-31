@@ -172,7 +172,7 @@ class Envdir(Secrets):
 
 
 class Given(Secrets):
-    """What `cl9 backup restore --from` has instead: there is no project, and cl9's own `BACKUP_…` variables are the secrets."""
+    """What `cl9 backup restore --from` has instead: there is no project, and cl9's own `SNAPSHOT_…` variables are the secrets."""
 
     def diff(self) -> list[Difference]:
         return []
@@ -183,7 +183,7 @@ class Given(Secrets):
         return ""
 
     def names(self) -> list[str]:
-        return [n for n in os.environ if n.startswith("BACKUP_")]
+        return [n for n in os.environ if n.startswith("SNAPSHOT_")]
 
     def argv(self, command: Sequence[str]) -> list[str]:
         return [*command]  # they are there already

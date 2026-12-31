@@ -28,6 +28,9 @@ def test_lifecycle(sandbox):
         for p in portfolio:
             sandbox.cl9("doctor", p, "--fix")
 
+    sandbox.git(old, "add", "cl9.toml")  # the upgrade leaves the commit to the agent
+    sandbox.git(old, "commit", "-q", "-m", "manifest")
+
     index = tomllib.loads((sandbox.cl9_home / "index.toml").read_text())["project"]
     assert all(set(e) == {"uuid", "path", "registered"} for e in index)
     assert {e["path"] for e in index} == {str(p.resolve()) for p in portfolio}

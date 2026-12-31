@@ -90,13 +90,18 @@ example `bd init` commits its own config, and cl9 leaves that commit in place.
 point to `cl9 doctor --fix`.
 
 #### Scenario: Second init
-- **WHEN** `cl9 init` runs on a folder that has `.cl9/project.toml`
+- **WHEN** `cl9 init` runs on a folder that has `cl9.toml`
 - **THEN** it exits with an error naming `cl9 doctor --fix` and no file changes
 
 ### Requirement: Nested projects are not supported
-`cl9 init` SHALL refuse, without writing anything, when a folder above the one given is a cl9 project (it has
-`.cl9/project.toml` or `cl9.toml`). `cl9 doctor` SHALL report such a project as an error, and `cl9 doctor --fix`
-SHALL change nothing of it.
+`cl9 init` SHALL refuse, without writing anything, when a folder above or below the one given is a cl9 project (it has
+`cl9.toml`). Below, registered projects count, and folders that can be built again, git ignores or are other checkouts of the
+repository are not looked into. `cl9 doctor` SHALL report such a project as an error, and `cl9 doctor --fix` SHALL change
+nothing of it.
+
+#### Scenario: Init around a project
+- **WHEN** `cl9 init` runs on a folder that has a cl9 project below it
+- **THEN** it fails with "nested cl9 projects are not supported", naming the inner project, and no file changes
 
 #### Scenario: Init inside a project
 - **WHEN** `cl9 init` runs in a folder of a cl9 project
@@ -133,13 +138,13 @@ warn in both.
 - **THEN** `cl9 doctor` warns about the clash in each, and both keep working
 
 ### Requirement: Parent links use the uuid, with the name for humans
-A manifest MAY set `parent` (a name) and `parent_uuid`. When `parent_uuid` is set it SHALL decide;
+A manifest MAY set `parent` (a name); `.cl9/state.json` MAY record `parent_uuid`. When `parent_uuid` is recorded it SHALL decide;
 otherwise the name SHALL be resolved through the index; when several projects have it, none SHALL be chosen and `doctor`
-SHALL warn. `cl9 doctor --fix` SHALL fill in `parent_uuid` when the name resolves unambiguously.
+SHALL warn. `cl9 doctor --fix` SHALL record `parent_uuid` when the name resolves unambiguously.
 
 #### Scenario: Parent set by name
 - **WHEN** a child's manifest has `parent = "Boss"` only and `cl9 doctor --fix` runs
-- **THEN** the manifest also has Boss's `parent_uuid`
+- **THEN** `state.json` has Boss's `parent_uuid`
 
 #### Scenario: Parent renamed
 - **WHEN** the parent project is renamed after the child's `parent_uuid` was recorded
@@ -165,7 +170,7 @@ folders. A project's children are the registered projects whose parent link reso
 ### Requirement: Upgrades within v2 run as migrations
 `cl9 doctor --fix` SHALL run pending migrations for projects on an older v2 standard before other
 repairs, all of them in one go: standard 1 → 2 assigns a uuid and fills in `parent_uuid` where the parent name resolves,
-4 → 5 removes `id` from the manifest; the repairs that follow register the project. Projects from cl9 v1 are not supported.
+4 → 5 removes `id` from the manifest, 5 → 6 moves it to `cl9.toml`; the repairs that follow register the project. Projects from cl9 v1 are not supported.
 
 #### Scenario: Standard 1 project upgraded
 - **WHEN** a project with a standard-1 manifest (no uuid) is repaired with `cl9 doctor --fix`

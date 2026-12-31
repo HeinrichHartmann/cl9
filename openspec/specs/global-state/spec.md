@@ -27,7 +27,7 @@ written to `$CL9_LAUNCH_AGENTS`, by default `~/Library/LaunchAgents`, where laun
 
 ### Requirement: No projects root is assumed
 cl9 SHALL NOT assume that projects live under a common root folder and SHALL NOT scan folders to
-find projects. A project is any folder with `.cl9/project.toml` that is registered in the index,
+find projects. A project is any folder with `cl9.toml` that is registered in the index,
 wherever it is. The `CL9_ROOT` environment variable SHALL have no effect.
 
 #### Scenario: Project outside the usual folder

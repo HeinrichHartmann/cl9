@@ -48,7 +48,7 @@ class Machine:
 
 
 def uuid(project):
-    return tomllib.loads((project / ".cl9/project.toml").read_text())["uuid"]
+    return tomllib.loads((project / "cl9.toml").read_text())["uuid"]
 
 
 def calls(sandbox):

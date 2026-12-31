@@ -258,7 +258,7 @@ def test_an_unreadable_manifest_keeps_the_prompt(fleet, to):
     fleet.cron(morning=f"30 7 * * * | {to}")
     fleet.agent("alpha", None)
     s = rounds(BEFORE, DUE)
-    manifest = fleet.root / "alpha/.cl9/project.toml"
+    manifest = fleet.root / "alpha/cl9.toml"
     good = manifest.read_bytes()
     manifest.write_bytes(b"\xff\xfe")
     fleet.agent("alpha")

@@ -16,7 +16,7 @@ VALUE = "s3cret $HOME `id`\n  'two' \"lines\" = grüße"
 
 
 def label(project, text):
-    f = project / ".cl9/project.toml"
+    f = project / "cl9.toml"
     f.write_text(f.read_text() + "\n[labels]\n" + text)
 
 
@@ -85,7 +85,7 @@ def test_one_message_id_on_all_nodes(sandbox, tmux):
     server.has_tmux()
     mars, venus = sandbox.project("mars"), server.project("venus")
     for p, env in ((mars, {}), (venus, server.env)):
-        f = p / ".cl9/project.toml"
+        f = p / "cl9.toml"
         f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"'))
         sandbox.cl9("activate", cwd=p, env=env)
         start(sandbox, p, **env)
@@ -115,7 +115,7 @@ def test_left_out(sandbox, nodes, problem):
         server.down()
         says, left = "not reached: ssh: connect to host server", ["io", "venus"]
     elif problem == "gone":
-        (found["venus"] / ".cl9/project.toml").unlink()
+        (found["venus"] / "cl9.toml").unlink()
         says, left = "nothing at the location", ["venus"]
     elif problem == "old":
         row = {"path": str(found["venus"]), "project": "venus", "agent": None, "outdated": False, "problem": ""}
@@ -217,7 +217,7 @@ def test_another_project_at_a_registered_path(sandbox, command):
     mars, venus = sandbox.project("mars"), sandbox.project("venus")
     index = sandbox.cl9_home / "index.toml"
     old = uuid(mars)
-    f = mars / ".cl9/project.toml"
+    f = mars / "cl9.toml"
     f.write_text(f.read_text().replace(old, "0000aaaa-0000-0000-0000-000000000000"))  # another lies there now
     before = index.read_text()
     r = sandbox.cl9("broadcast", "--yes", "-p", old, *command, check=False)
@@ -234,7 +234,7 @@ def test_another_project_at_a_registered_path(sandbox, command):
 
 def test_a_project_here_that_is_gone(sandbox):
     mars, venus = sandbox.project("mars"), sandbox.project("venus")
-    (mars / ".cl9/project.toml").unlink()
+    (mars / "cl9.toml").unlink()
     r = sandbox.cl9("broadcast", "--yes", "run", "touch", "ran", check=False)
     assert r.returncode == 1 and "manifest missing" in r.stdout and "nothing ran" in r.stderr and not (venus / "ran").exists()
     r = sandbox.cl9("broadcast", "--yes", "--keep-going", "run", "touch", "ran", check=False)

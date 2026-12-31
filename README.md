@@ -12,12 +12,17 @@ v1 (the session manager) lives on the `v1` branch.
 
 | Part | Where |
 |---|---|
-| Manifest: uuid, name, type, advisory parent, master session, screen manager, tools, tasks | `.cl9/project.toml` (local state in `.cl9/local/`, gitignored) |
+| Manifest: uuid, name, type, advisory parent, master session, screen manager, tools, tasks | `cl9.toml` at the root, committed (cl9's own state in `.cl9/`, gitignored) |
 | Day-one brief for the master agent | `AGENTS.md`, with `CLAUDE.md` → `AGENTS.md` |
 | Tasks | the issues of the GitHub repository (`gh` on PATH and logged in), beads (`.beads/`, `bd` on PATH), a Todoist project (`td` on PATH and logged in), or a Linear project (`linear` on PATH and logged in) |
 | Knowledge | `wiki/index.md`, `wiki/schemas/page.schema.json`, markdown pages with front matter |
 | Website | with `[storage] pages = true`: `site/`, published to GitHub Pages by `.github/workflows/cl9-pages.yml` (managed by `cl9 doctor --fix`) |
-| Git | observed: upstream sync, uncommitted changes, wiki committed |
+| Git | observed: upstream sync, uncommitted changes, wiki and `cl9.toml` committed |
+
+A folder is a cl9 project if it has `cl9.toml`. Projects are not nested: `cl9 init` refuses inside a project and around one.
+
+**To standard 6**, `cl9 doctor --fix` in each project moves `.cl9/project.toml` to `cl9.toml`, renames `[backup]` to `[snapshot]` and the
+secrets `BACKUP_…` to `SNAPSHOT_…`, and moves `tasks.project` and `parent_uuid` to `.cl9/state.json`. Commit `cl9.toml` afterwards.
 
 ## Commands
 
@@ -121,7 +126,7 @@ cl9 agent reset                # forget the conversation; the next start begins 
 
 ### Isolation
 
-`provider` under `[isolation]` in `.cl9/project.toml` ([`docs/adr/0021-isolation.md`](docs/adr/0021-isolation.md)):
+`provider` under `[isolation]` in `cl9.toml` ([`docs/adr/0021-isolation.md`](docs/adr/0021-isolation.md)):
 
 | | Writes | Reads | On |
 |---|---|---|---|
@@ -136,7 +141,7 @@ It needs `nono pull nolabs-ai/claude`. Then
 `cl9 doctor --fix --yes` shows it and asks, and the next `cl9 agent start` uses it.
 `preset` only chooses the file to start from; for another one, delete `.cl9/nono.json` and run `cl9 doctor --fix` again.
 
-**A Unix user of its own.** With `provider = "unix-user"` under `[isolation]` in `.cl9/project.toml`, a project runs as a Linux user of its own in
+**A Unix user of its own.** With `provider = "unix-user"` under `[isolation]` in `cl9.toml`, a project runs as a Linux user of its own in
 `/home/cl9-NAME/FOLDER`. That user stays the same when you rename the project. The host needs `sudo`, `acl`, git, Claude Code for all users, and [mise](https://mise.jdx.dev).
 
 ```bash
@@ -190,18 +195,18 @@ A project backs itself up with [restic](https://restic.net) 0.17 or newer, if it
 ([`docs/adr/0028-backup.md`](docs/adr/0028-backup.md)):
 
 ```toml
-[backup]
+[snapshot]
 provider = "restic"                                   # none | restic (default none)
 location = "s3:https://s3.example.com/my-backups"     # full restic URL: s3:, rest:, sftp: or an absolute path
 exclude  = ["trash"]                                  # optional, restic patterns relative to the project's folder
 ```
 
-The password is **the owner's**: cl9 never makes one. It and the keys are [secrets](#secrets) of the project; `BACKUP_X` reaches restic as `X`.
+The password is **the owner's**: cl9 never makes one. It and the keys are [secrets](#secrets) of the project; `SNAPSHOT_X` reaches restic as `X`.
 
 ```bash
-cl9 -p planets secrets set BACKUP_RESTIC_PASSWORD         # from your password manager; without it nobody can restore
-cl9 -p planets secrets set BACKUP_AWS_ACCESS_KEY_ID       # these two for s3:
-cl9 -p planets secrets set BACKUP_AWS_SECRET_ACCESS_KEY
+cl9 -p planets secrets set SNAPSHOT_RESTIC_PASSWORD         # from your password manager; without it nobody can restore
+cl9 -p planets secrets set SNAPSHOT_AWS_ACCESS_KEY_ID       # these two for s3:
+cl9 -p planets secrets set SNAPSHOT_AWS_SECRET_ACCESS_KEY
 cl9 -p planets backup create                              # the first time: shows the size and asks
 ```
 
@@ -210,7 +215,7 @@ cl9 -p planets backup create                              # the first time: show
 | `cl9 backup create` | back up now, into `<location>/<uuid>`; the first run makes the repository, after a yes on a terminal |
 | `cl9 backup list` | the snapshots: ID, time, size |
 | `cl9 backup restore [ID] --to DIR` | unpack the latest, or ID, into a new or empty folder; registers nothing |
-| `cl9 backup restore [ID] --from LOCATION/UUID --to DIR` | the same without the project: asks for password and keys, or takes the `BACKUP_…` variables |
+| `cl9 backup restore [ID] --from LOCATION/UUID --to DIR` | the same without the project: asks for password and keys, or takes the `SNAPSHOT_…` variables |
 | `cl9 backup check` | is the repository intact, with 5% of the data read |
 | `cl9 backup drop SNAPSHOT-ID` | delete one snapshot and what only it needed; asks on a terminal |
 | `cl9 backup restic ARGS…` | restic with location and secrets set, e.g. `forget --keep-monthly 24 --prune` |

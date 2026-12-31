@@ -12,7 +12,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from .. import index
+from .. import index, projects
 from ..manifest import MANIFEST
 from ..parts import Difference, Home, Isolation, Missing, PartError
 from . import account
@@ -23,7 +23,7 @@ SUDOERS = "/etc/sudoers.d"
 # sudo ignores a file with a dot in its name: nothing half written or wrong ever counts
 ADD_RULE = 'umask 337 && echo "$1" > "$0.new" && visudo -cqf "$0.new" && mv "$0.new" "$0"'
 NEEDS = {"sudo": "sudo", "useradd": "passwd", "setfacl": "acl"}  # program -> Debian package
-WRITTEN = (".cl9", ".cl9/project.toml", ".cl9/AGENTS.md", ".cl9/hooks", ".cl9/hooks/status.sh", ".cl9/local", ".cl9/msgs", ".claude",
+WRITTEN = (".cl9", "cl9.toml", ".cl9/AGENTS.md", ".cl9/hooks", ".cl9/hooks/status.sh", ".cl9/local", ".cl9/msgs", ".claude",
            ".claude/settings.local.json", ".gitignore", "AGENTS.md", "CLAUDE.md", "wiki", ".github", ".github/workflows")
 
 
@@ -230,6 +230,8 @@ class UnixUser(Isolation):
         if why := self._anchored():
             return why
         ours = account.owner(path)
+        if why := projects.nested(self._place):
+            return why
         if path.is_symlink() or path.stat().st_uid != os.geteuid() and not (ours and ours.pw_name == self._user):
             return f"{path} does not belong to you"
         if (path / ".git").is_file():
@@ -251,6 +253,8 @@ class UnixUser(Isolation):
             return why
         if to.is_relative_to(self._home) or to.is_relative_to(self.project.path):
             return f"{to} is in the user's home"
+        if why := projects.nested(to):
+            return why
         if not to.parent.is_dir() or to.parent.stat().st_uid != os.geteuid():
             return f"{to.parent} is not a folder of yours"
         if to.exists() and (not to.is_dir() or any(to.iterdir())):

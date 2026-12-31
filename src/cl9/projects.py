@@ -6,14 +6,16 @@ from __future__ import annotations
 import os
 import re
 import uuid
+from collections.abc import Collection
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import index
-from .manifest import MANIFEST, Manifest, ManifestError
+from . import index, tree
+from .manifest import MANIFEST, MARKER, Manifest, ManifestError
 from .migration import hindrance
 from .parts import Difference
+from .state import State
 
 if TYPE_CHECKING:
     from .project import Project
@@ -84,9 +86,28 @@ def shorten(uuid: str, handles: list[tuple[str, str]]) -> str:
 def nested(path: Path) -> str:
     """Why this folder can be no project: one around it is one. Empty when none is. `os.path`: a parent may be closed to us."""
     for parent in path.resolve().parents:
-        if any(os.path.exists(parent / name) for name in (MANIFEST, "cl9.toml")):
-            return f"nested cl9 projects are not supported: {parent} is a cl9 project"
+        if os.path.exists(parent / MARKER):
+            return _nested(parent)
     return ""
+
+
+def inner(path: Path, skip: Collection[str] = (), registry: bool = True) -> str:
+    """Why this folder can be no project: one in it is one. The registry knows some; the others are looked for, but not in
+    what can be built again, in git's and cl9's own folders, or in `skip`."""
+    root = path.resolve()
+    for e in index.load().projects if registry else ():
+        there = Path(e.path)
+        if there != root and there.is_relative_to(root) and os.path.exists(there / MARKER):
+            return _nested(there)
+    for at, dirs, files in os.walk(root):  # follows no link, and passes over what is closed to us
+        dirs[:] = sorted(d for d in dirs if d not in (*tree.REBUILT, ".git", ".cl9") and os.path.join(at, d) not in skip)
+        if at != str(root) and MARKER in files:
+            return _nested(Path(at))
+    return ""
+
+
+def _nested(project: Path) -> str:
+    return f"nested cl9 projects are not supported: {project} is a cl9 project"
 
 
 def identity_state(project: Project, idx: index.Index) -> tuple[str, index.Entry | None]:
@@ -107,10 +128,11 @@ def holds(folder: str, uuid: str) -> bool:
         return False
 
 
-def parent_entry(m: Manifest, reg: Registered) -> tuple[index.Entry | None, int]:
-    """The parent's entry and how many candidates matched: parent_uuid decides, else the name, if only one project has it."""
-    if m.parent_uuid:
-        e = next((e for e, _ in reg if e.uuid == m.parent_uuid), None)
+def parent_entry(m: Manifest, parent_uuid: str, reg: Registered) -> tuple[index.Entry | None, int]:
+    """The parent's entry and how many candidates matched: the recorded `parent_uuid` decides, else the name, if only one
+    project has it."""
+    if parent_uuid:
+        e = next((e for e, _ in reg if e.uuid == parent_uuid), None)
         return e, int(e is not None)
     if not m.parent:
         return None, 0
@@ -123,7 +145,7 @@ def children_of(m: Manifest) -> list[Manifest]:
         return []
     reg = registered()
     return [cm for e, cm in reg if cm and e.uuid != m.uuid
-            and (pe := parent_entry(cm, reg)[0]) is not None and pe.uuid == m.uuid]
+            and (pe := parent_entry(cm, State.load(Path(e.path)).parent_uuid, reg)[0]) is not None and pe.uuid == m.uuid]
 
 
 def diff(project: Project) -> list[Difference]:
@@ -149,13 +171,14 @@ def diff(project: Project) -> list[Difference]:
     same = [short(e.uuid, reg) for e, pm in reg if pm and pm.name == m.name and e.uuid != m.uuid]
     if same:
         out.append(Difference("warn", f"name {m.name!r} is also used by project {', '.join(same)}: rename one in its manifest"))
-    if m.parent or m.parent_uuid:
-        pe, n = parent_entry(m, reg)
-        if m.parent_uuid and pe is None:
+    recorded = project.state.parent_uuid
+    if m.parent or recorded:
+        pe, n = parent_entry(m, recorded, reg)
+        if recorded and pe is None:
             out.append(Difference("warn", "parent_uuid is not in the index"))
         elif n > 1:
-            out.append(Difference("warn", f"parent name {m.parent!r} is ambiguous ({n} projects): set parent_uuid in the manifest"))
-        elif not m.parent_uuid and n == 1:
+            out.append(Difference("warn", f"parent name {m.parent!r} is ambiguous ({n} projects): set parent_uuid in .cl9/state.json"))
+        elif not recorded and n == 1:
             out.append(Difference("warn", f"parent_uuid of {m.parent!r} not recorded"))
         elif pe is None:
             out.append(Difference("info", f"parent {m.parent!r} is not registered"))
@@ -163,7 +186,7 @@ def diff(project: Project) -> list[Difference]:
 
 
 def fix(project: Project) -> None:
-    """Register the project, or record its new place; give it a uuid and record `parent_uuid`. A copy is only reported. An
+    """Register the project, or record its new place; give it a uuid and record `parent_uuid` in its state. A copy is only reported. An
     index that still has numbers is left as it is."""
     if project.isolation.inside():
         return
@@ -173,12 +196,14 @@ def fix(project: Project) -> None:
         return
     before = replace(m)
     m.uuid = m.uuid or str(uuid.uuid4())
-    pe, n = parent_entry(m, registered())
-    if n == 1 and pe is not None:
-        m.parent_uuid = pe.uuid
+    pe, n = parent_entry(m, project.state.parent_uuid, registered())
+    found = pe.uuid if n == 1 and pe is not None and pe.uuid != project.state.parent_uuid else ""
+    project.state.parent_uuid = found or project.state.parent_uuid
     if m != before or not (project.path / MANIFEST).exists():
         print(f"  write {MANIFEST}")
         project.save()  # manifest first: a failure leaves no dangling index entry
+    elif found:
+        project.state.save(project.path)
     if entry is None or state == "moved":
         if idx.old:
             print("  not registered: the index still has numbers, `cl9 global doctor --fix` first")

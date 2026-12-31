@@ -13,8 +13,9 @@ from collections.abc import Sequence
 from typing import Any
 
 from .. import env
-from ..manifest import MANIFEST
+from ..manifest import STANDARD
 from ..parts import Comment, Difference, PartError, Task
+from ..state import STATE
 from .listed import Listed
 from .process import Timeout, capture, found
 
@@ -70,9 +71,11 @@ class Linear(Listed):
     _times = b""
 
     def diff(self) -> list[Difference]:
-        id = self.project.spec.tasks_project
+        id = self.project.state.tasks_project
         if not found(env.linear(), self.project.environment.vars()):
             return [Difference("error", INSTALL)]
+        if not id and self.project.spec.standard < STANDARD:
+            return []  # the id is still where the migration will take it from
         try:
             if id:
                 trashed = self._api(PROJECT, id=id)["data"]["project"]["trashed"]
@@ -85,7 +88,7 @@ class Linear(Listed):
     def fix(self) -> None:
         """Create the project's Linear project and record its id. One that has the name already is somebody's: never taken over."""
         p = self.project
-        if p.spec.tasks_project or not found(env.linear(), p.environment.vars()):
+        if p.state.tasks_project or not found(env.linear(), p.environment.vars()):
             return
         try:
             team, why = self._team()
@@ -94,11 +97,11 @@ class Linear(Listed):
         if why:
             return
         print(f"  create the Linear project {p.spec.name!r}")
-        p.spec.tasks_project = self._api(CREATE, name=p.spec.name, team=team)["data"]["projectCreate"]["project"]["slugId"]
-        p.save()
+        p.state.tasks_project = self._api(CREATE, name=p.spec.name, team=team)["data"]["projectCreate"]["project"]["slugId"]
+        p.state.save(p.path)
 
     def help(self) -> str:
-        id = self.project.spec.tasks_project
+        id = self.project.state.tasks_project
         return f"""- Tasks: Linear project {id or "(not created yet: `cl9 doctor --fix`)"}, through `linear` (`linear issue --help`). No TODO files.
   Open: `linear issue query --all-teams --project {id or "ID"} --json --limit all`. Add: `linear issue create --project {id or "ID"} --team KEY
   --title TITLE --description TEXT` (`linear team list` has the keys). Start: `linear issue start ENG-123`. Notes: `linear issue comment add
@@ -118,7 +121,7 @@ class Linear(Listed):
         """The team a new project goes to, or why none can be created: every Linear project belongs to a team."""
         name = self.project.spec.name
         if taken := self._api(NAMED, name=name)["data"]["projects"]["nodes"]:
-            return "", f": there is a project {name!r} already: to use it, set project = \"{taken[0]['slugId']}\" under [tasks] in {MANIFEST}"
+            return "", f": there is a project {name!r} already: to use it, put \"tasks\": {{\"project\": \"{taken[0]['slugId']}\"}} in {STATE}"
         teams = self._api(TEAMS)["data"]["teams"]["nodes"]
         if len(teams) > 1:
             r = self._linear("team", "id")  # the one the CLI is configured for; fails when there is none
@@ -140,7 +143,7 @@ class Linear(Listed):
         return [_task(i) for i in self._issues(WHOLE)]
 
     def _issues(self, query: str) -> list[dict]:
-        id = self.project.spec.tasks_project
+        id = self.project.state.tasks_project
         if not id:
             raise PartError("No Linear project yet: run `cl9 doctor --fix`.")
         since = (dt.datetime.now(dt.UTC).date() - dt.timedelta(days=CLOSED_DAYS)).isoformat()

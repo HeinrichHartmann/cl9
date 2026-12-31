@@ -9,8 +9,9 @@ import time
 from collections.abc import Sequence
 
 from .. import env
-from ..manifest import MANIFEST
+from ..manifest import STANDARD
 from ..parts import Comment, Difference, PartError, Task
+from ..state import STATE
 from .listed import Listed
 from .process import Timeout, capture, found
 
@@ -36,9 +37,11 @@ def _task(t: dict) -> Task:
 
 class Todoist(Listed):
     def diff(self) -> list[Difference]:
-        id = self.project.spec.tasks_project
+        id = self.project.state.tasks_project
         if not found(env.td(), self.project.environment.vars()):
             return [Difference("error", "`td` not on PATH: npm install -g @todoist/cli, then td auth login")]
+        if not id and self.project.spec.standard < STANDARD:
+            return []  # the id is still where the migration will take it from
         try:
             if id:
                 self._td("project", "view", f"id:{id}")  # an error when it does not exist or is not this account's
@@ -47,12 +50,12 @@ class Todoist(Listed):
         except PartError as e:
             return [Difference("warn", f"could not read Todoist: {e}")]
         return [Difference("error", f"no Todoist project recorded: there is a project {self.project.spec.name!r} already: to use it, "
-                                    f"set project = \"{taken}\" under [tasks] in {MANIFEST}" if taken else "no Todoist project recorded")]
+                                    f"put \"tasks\": {{\"project\": \"{taken}\"}} in {STATE}" if taken else "no Todoist project recorded")]
 
     def fix(self) -> None:
         """Create the project's Todoist project and record its id. One that has the name already is the owner's: never taken over."""
         p = self.project
-        if p.spec.tasks_project:
+        if p.state.tasks_project:
             return
         try:
             if self._taken():
@@ -60,11 +63,11 @@ class Todoist(Listed):
         except PartError:
             return  # unknown is not missing: `diff` says it
         print(f"  create the Todoist project {p.spec.name!r}")
-        p.spec.tasks_project = str(self._td("project", "create", "--name", p.spec.name)["id"])
-        p.save()
+        p.state.tasks_project = str(self._td("project", "create", "--name", p.spec.name)["id"])
+        p.state.save(p.path)
 
     def help(self) -> str:
-        id = self.project.spec.tasks_project
+        id = self.project.state.tasks_project
         return f"""- Tasks: Todoist project id:{id or "(not created yet: `cl9 doctor --fix`)"}, through `td` (`td task --help`). No TODO files.
   Open: `td task list --project id:{id} --json`. Add: `td task add "TITLE" --project id:{id} --description TEXT`.
   Notes: `td comment add id:TASK --content TEXT`. Done: `td task complete id:TASK`. Label a task `in_progress` when you start it and
@@ -89,7 +92,7 @@ class Todoist(Listed):
 
     def _read(self) -> list[Task]:
         """Open tasks, and those completed lately."""
-        id = self.project.spec.tasks_project
+        id = self.project.state.tasks_project
         if not id:
             raise PartError("No Todoist project yet: run `cl9 doctor --fix`.")
         since = (dt.datetime.now(dt.UTC).date() - dt.timedelta(days=CLOSED_DAYS)).isoformat()

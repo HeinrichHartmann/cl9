@@ -1,4 +1,4 @@
-# Managed by cl9 (`pages = true` in .cl9/project.toml); do not edit, `cl9 doctor --fix` restores it.
+# Managed by cl9 (`pages = true` in cl9.toml); do not edit, `cl9 doctor --fix` restores it.
 # Publishes site/ as it is committed: build locally, commit the result.
 name: cl9-pages
 on:

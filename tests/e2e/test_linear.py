@@ -8,6 +8,7 @@ from test_storage import fixes_nothing
 from cl9.manifest import Manifest
 from cl9.project import Project
 from cl9.providers import linear
+from cl9.state import State
 from cl9.ui import live
 
 
@@ -20,8 +21,12 @@ def state(sandbox, **put):
     return {**s, **put}
 
 
+def recorded(p):
+    return json.loads((p / ".cl9/state.json").read_text()).get("tasks", {}).get("project")
+
+
 def tasks_table(p):
-    return tomllib.loads((p / ".cl9/project.toml").read_text())["tasks"]
+    return tomllib.loads((p / "cl9.toml").read_text())["tasks"]
 
 
 def init(sandbox, name, **env):
@@ -39,7 +44,7 @@ def issue(id, kind="unstarted", blockers=(), **more):
 def test_init_creates_the_linear_project(sandbox):
     p, _ = init(sandbox, "garden")
     assert [(x["name"], x["team"]) for x in state(sandbox)["projects"]] == [("garden", "T1")]
-    assert tasks_table(p) == {"provider": "linear", "project": "abc1"}
+    assert tasks_table(p) == {"provider": "linear"} and recorded(p) == "abc1"
     assert "--project abc1" in (p / ".cl9/AGENTS.md").read_text() and not (p / ".beads").exists()
     assert "ok    tasks" in sandbox.cl9("doctor", p, "-v", check=False).stdout
     assert fixes_nothing(sandbox, p)
@@ -48,10 +53,10 @@ def test_init_creates_the_linear_project(sandbox):
 def test_an_existing_project_is_linked_only_by_id(sandbox):
     before = state(sandbox, projects=[{"slugId": "own1", "name": "Health", "trashed": None}])
     p, out = init(sandbox, "health")
-    assert "there is a project 'health' already" in out and 'project = "own1"' in out
+    assert "there is a project 'health' already" in out and '"tasks": {"project": "own1"}' in out
     assert state(sandbox) == before and tasks_table(p) == {"provider": "linear"}
-    m = p / ".cl9/project.toml"
-    m.write_text(m.read_text().replace("\n[storage]", 'project = "own1"\n\n[storage]'))
+    f = p / ".cl9/state.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "tasks": {"project": "own1"}}, indent=2))
     sandbox.cl9("doctor", p, "--fix", check=False)
     assert "--project own1" in (p / ".cl9/AGENTS.md").read_text() and state(sandbox) == before
 
@@ -62,7 +67,7 @@ def test_with_several_teams_the_owner_chooses(sandbox):
     assert "set team_id" in out and state(sandbox) == before and tasks_table(p) == {"provider": "linear"}
     state(sandbox, team="OPS")  # as `linear team id` reads it from .linear.toml
     sandbox.cl9("doctor", p, "--fix", check=False)
-    assert state(sandbox)["projects"][0]["team"] == "T2" and tasks_table(p)["project"] == "abc1"
+    assert state(sandbox)["projects"][0]["team"] == "T2" and recorded(p) == "abc1"
 
 
 def test_unknown_is_not_missing(sandbox):
@@ -92,7 +97,8 @@ def test_board(sandbox, tmp_path, monkeypatch):
     for k in ("CL9_LINEAR", "FAKE_LINEAR_DIR"):
         monkeypatch.setenv(k, os.fspath(sandbox.env[k]))
     monkeypatch.setattr(linear, "REREAD", 1e12)  # never within this test
-    lv = live.Live(Project(tmp_path, Manifest(name="x", type="project", tasks_provider="linear", tasks_project="abc1")))
+    State(tasks_project="abc1").save(tmp_path)
+    lv = live.Live(Project(tmp_path, Manifest(name="x", type="project", tasks_provider="linear")))
     got = {i["id"]: i for i in lv.tasks()["issues"]}
     assert {k: (i["status"], i["priority"]) for k, i in got.items()} == {"E-1": ("open", 0), "E-2": ("in_progress", 3), "E-3": ("blocked", 4),
                                                                          "E-4": ("open", 4), "E-5": ("closed", 4), "E-6": ("closed", 4)}

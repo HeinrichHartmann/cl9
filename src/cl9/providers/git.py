@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ..manifest import MANIFEST
 from ..parts import Credential, Difference, Home, Missing, PartError, Storage
+from ..state import STATE
 from .process import capture
 from .repo import around, git, git_global, in_repo, origin, own_repo, slug
 
@@ -54,7 +55,7 @@ class Fs(Storage):
         root, out = self.project.path, []
         if not in_repo(root):
             return []
-        if (root / ".cl9").is_dir() and around(root, "check-ignore", "-q", MANIFEST.as_posix()) is None:
+        if (root / ".cl9").is_dir() and around(root, "check-ignore", "-q", STATE.as_posix()) is None:
             out.append(Difference("error", ".cl9/ is not gitignored: portfolio facts would be committed"))
         if tracked := around(root, "ls-files", "--", ".cl9"):
             out.append(Difference("error", f"{len(tracked.splitlines())} files under .cl9/ are tracked in git: git rm -r --cached .cl9"))
@@ -68,7 +69,7 @@ class Git(Fs):
         root, shared = self.project.path, self._shared()
         if not own_repo(root):
             return [Difference("error", shared) if shared else Difference("warn", "not a git repository: no durable history, no remote sessions")]
-        out = self._private() + ([Difference("error", shared)] if shared else [])
+        out = self._private() + ([Difference("error", shared)] if shared else []) + self._uncommitted()
         upstream = git(root, "rev-parse", "--abbrev-ref", "@{u}")
         counts = git(root, "rev-list", "--left-right", "--count", "HEAD...@{u}") if upstream else ""
         ahead, behind = (int(x) for x in counts.split()) if counts else (0, 0)
@@ -85,6 +86,15 @@ class Git(Fs):
         if dirty := self.changes():
             out.append(Difference("info", f"{len(dirty)} uncommitted changes"))
         return out
+
+    def _uncommitted(self) -> list[Difference]:
+        """The manifest belongs in the history (ADR 0030). cl9 does not commit for the agent."""
+        root, name = self.project.path, MANIFEST.as_posix()
+        if not (root / MANIFEST).is_file():
+            return []
+        if around(root, "check-ignore", "-q", name) is not None:
+            return [Difference("warn", f"{name} is ignored by git, so it gets no history: take it out of the ignore rules and commit it")]
+        return [Difference("warn", f"{name} is not committed: commit it")] if self.changes(name) else []
 
     def _shared(self) -> str:
         """Why the folder cannot be a repository of its own: the one around it tracks files in it. A submodule, listed as

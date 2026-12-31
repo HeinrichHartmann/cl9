@@ -76,8 +76,8 @@ def test_broadcast_send_shares_one_id(sandbox, tmux):
 def test_master_started_by_hand_is_found(sandbox, tmux):
     """A master cl9 did not start (any pane, here a private-tmux one) is found by start and send."""
     p = make(sandbox, "p")
-    f = p / ".cl9/project.toml"
-    f.with_name("state.json").write_text('{\n  "agent": {\n    "session": "H1"\n  }\n}\n')
+    f = p / "cl9.toml"
+    f.parent.joinpath(".cl9/state.json").write_text('{\n  "agent": {\n    "session": "H1"\n  }\n}\n')
     pane = tmux.start("by-hand", f"cd {p} && exec {sandbox.env['CL9_CLAUDE']} --resume H1")
     rec = wait_for(lambda: pid_record(p))
     assert rec["session"] == "H1" and rec["terminal"] == f"tmux:{pane}"
@@ -98,8 +98,8 @@ def test_duplicate_keeps_first_stale_is_taken_over_other_session_ignored(sandbox
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
     p = make(sandbox, "p")
-    f = p / ".cl9/project.toml"
-    f.with_name("state.json").write_text('{\n  "agent": {\n    "session": "D1"\n  }\n}\n')
+    f = p / "cl9.toml"
+    f.parent.joinpath(".cl9/state.json").write_text('{\n  "agent": {\n    "session": "D1"\n  }\n}\n')
     procs = []
     try:
         other = fake("T1", p)  # another session in the project: writes nothing
@@ -136,8 +136,8 @@ def test_ended_or_reused_pid_is_not_running(sandbox, tmux):
     Also: a master outside a screen manager is running, but send refuses."""
     import subprocess
     p = make(sandbox, "p")
-    f = p / ".cl9/project.toml"
-    f.with_name("state.json").write_text('{\n  "agent": {\n    "session": "E1"\n  }\n}\n')
+    f = p / "cl9.toml"
+    f.parent.joinpath(".cl9/state.json").write_text('{\n  "agent": {\n    "session": "E1"\n  }\n}\n')
     proc = subprocess.Popen([sandbox.env["CL9_CLAUDE"], "--resume", "E1"], cwd=p, env=sandbox.env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:

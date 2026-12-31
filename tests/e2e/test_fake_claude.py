@@ -196,8 +196,8 @@ def test_moved_project_is_reregistered_once(sandbox):
     hooks = json.loads((new / ".claude/settings.local.json").read_text())["hooks"]
     for ev in ("SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "Notification", "SessionEnd"):
         assert [e["hooks"][0]["command"] for e in hooks[ev]] == [f'exec sh "{new.resolve()}/.cl9/hooks/status.sh"']
-    toml = new / ".cl9/project.toml"
-    toml.with_name("state.json").write_text('{\n  "agent": {\n    "session": "S2"\n  }\n}\n')
+    toml = new / "cl9.toml"
+    toml.parent.joinpath(".cl9/state.json").write_text('{\n  "agent": {\n    "session": "S2"\n  }\n}\n')
     p = start("--resume", "S2", cwd=new, env=sandbox.env)
     p.stdout.readline()
     send(p, "hi")
@@ -210,8 +210,8 @@ def test_moved_project_is_reregistered_once(sandbox):
 def test_a_turn_that_breaks_off_ends_idle_and_a_compaction_changes_nothing(sandbox, end):
     """With cl9's own hook: what the fake can send."""
     p = sandbox.project("p")
-    f = p / ".cl9/project.toml"
-    f.with_name("state.json").write_text('{\n  "agent": {\n    "session": "I1"\n  }\n}\n')
+    f = p / "cl9.toml"
+    f.parent.joinpath(".cl9/state.json").write_text('{\n  "agent": {\n    "session": "I1"\n  }\n}\n')
     record = p / ".cl9/master.pid"
     proc = subprocess.Popen([sandbox.env["CL9_CLAUDE"], "--resume", "I1"], cwd=p, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             text=True, env={**sandbox.env, "FAKE_CLAUDE_END": end, "FAKE_CLAUDE_COMPACT": "1",
