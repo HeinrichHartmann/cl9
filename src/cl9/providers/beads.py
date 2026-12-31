@@ -54,9 +54,15 @@ class Beads(Listed):
         return {"bd": said[0] if said and r.returncode == 0 else ""}
 
     def _call(self, argv: list[str], **more) -> CompletedProcess[str]:
-        """bd in the project's environment: loaded into it, or, when cl9 may not load it, started by it."""
+        """bd in the project's environment: loaded into it, or, when cl9 may not load it, started by it. It is told where the
+        project's database is, so that it never searches upward and finds a parent's (principle 13). By `env`, inside all of
+        that: the environment does not override it, and it reaches a project that runs as a user of its own."""
         e = self.project.environment
-        return capture(argv if self.project.isolation.trusts_env() else e.argv(argv), cwd=self.project.path, env={**e.vars(), "NO_COLOR": "1"}, **more)
+        argv = ["env", f"BEADS_DIR={self.project.path / '.beads'}", *argv]
+        r = capture(argv if self.project.isolation.trusts_env() else e.argv(argv), cwd=self.project.path, env={**e.vars(), "NO_COLOR": "1"}, **more)
+        if r.returncode == 127:  # what `env` says when there is no such program
+            raise FileNotFoundError(env.bd())
+        return r
 
     def export(self) -> dict[str, str]:
         """A copy of the database's files taken during a write may not open any more (ADR 0028)."""

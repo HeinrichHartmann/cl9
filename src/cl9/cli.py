@@ -638,7 +638,7 @@ def init(where: str, name: str | None, ptype: str, parent: str, agent: str, agen
     if (root / MANIFEST).exists():
         raise click.ClickException(f"{root} is already a cl9 project; use `cl9 doctor --fix`")
     spec = Manifest(
-        name=name or path.name, type=ptype, parent=parent, uuid=str(uuid.uuid4()),
+        name=name or root.name, type=ptype, parent=parent, uuid=str(uuid.uuid4()),
         agent=AgentSpec(agent, shlex.split(agent_args)),
         screen_manager=screen_manager, screen_editor=editor, tasks_provider=tasks or TASKS_WITH.get(storage, "beads"), storage=storage, **DECLARED.get(storage, {}))
     project = Project(root, spec)

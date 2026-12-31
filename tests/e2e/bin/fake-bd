@@ -1,43 +1,49 @@
 #!/bin/sh
 # Fake bd for the e2e harness (selected via CL9_BD). Only what cl9 and the tests use:
 # init (creates .beads/ and commits it, like real bd), create <title> [--json], list.
-# Issues live in .beads/issues.jsonl inside the project.
+# Issues live in .beads/issues.jsonl inside the project. Like real bd, without BEADS_DIR it searches upward.
 set -e
-store=.beads/issues.jsonl
+up=$PWD
+while [ "$up" != / ] && [ ! -d "$up/.beads" ]; do up=$(dirname "$up"); done
+[ -d "$up/.beads" ] || up=$PWD
+beads=${BEADS_DIR:-$up/.beads}
+project=$(dirname "$beads")
+store=$beads/issues.jsonl
 cmd=$1; [ $# -gt 0 ] && shift
 case $cmd in
-  export) [ ! -f .beads/issues.jsonl ] || cat .beads/issues.jsonl ;;
+  export) [ ! -f "$store" ] || cat "$store" ;;
   version)  # another machine may have another: a test writes it into that home
     echo "bd version $(cat "$HOME/.bd-version" 2>/dev/null || echo 1.0.4) (fake)" ;;
   init)
-    mkdir -p .beads
-    [ -f .beads/config.yaml ] || printf 'issue-prefix: "%s"\n' "$(basename "$PWD")" > .beads/config.yaml
+    if [ -z "$BEADS_DIR" ] && [ "$up" != "$PWD" ]; then echo "Error: found existing database in $up/.beads" >&2; exit 1; fi
+    mkdir -p "$beads"
+    [ -f "$beads/config.yaml" ] || printf 'issue-prefix: "%s"\n' "$(basename "$project")" > "$beads/config.yaml"
     : >> "$store"
     if git rev-parse --git-dir >/dev/null 2>&1; then
-      git add .beads
+      git add "$beads"
       for f in .gitignore AGENTS.md CLAUDE.md .claude .codex .cursor .agents; do
         if [ -e "$f" ]; then git add "$f"; fi
       done
       git -c user.name=fake-bd -c user.email=bd@cl9.invalid commit -q -m "bd init" >/dev/null
     fi ;;
   create)
-    [ -d .beads ] || { echo "no .beads here" >&2; exit 1; }
+    [ -d "$beads" ] || { echo "no .beads here" >&2; exit 1; }
     body=
     while [ $# -gt 1 ]; do  # options come first, as cl9 gives them; the tests give the title alone or before --json
       case $1 in --body-file) body=$(cat); shift 2 ;; --json) json=1; shift ;; --) shift; break ;; -*) shift ;; *) break ;; esac
     done
     [ -z "$json" ] || set -- "$1" --json
-    title=$1; n=$(( $(wc -l < "$store") + 1 )); id="$(basename "$PWD")-$n"
+    title=$1; n=$(( $(wc -l < "$store") + 1 )); id="$(basename "$project")-$n"
     printf '{"id":"%s","title":"%s","status":"open"}\n' "$id" "$title" >> "$store"
-    [ -z "$body" ] || printf '%s' "$body" > ".beads/$id.txt"
+    [ -z "$body" ] || printf '%s' "$body" > "$beads/$id.txt"
     case " $* " in *" --json "*) printf '{"id":"%s","title":"%s","status":"open"}\n' "$id" "$title" ;;
                    *) echo "Created issue: $id" ;; esac ;;
   ready)  # this and `comments`, and `list --json`, say what a test wrote as JSON
-    if [ -f .beads/ready.json ]; then cat .beads/ready.json; else echo '[]'; fi ;;
+    if [ -f "$beads/ready.json" ]; then cat "$beads/ready.json"; else echo '[]'; fi ;;
   comments)
-    if [ -f ".beads/comments-$2.json" ]; then cat ".beads/comments-$2.json"; else echo '[]'; fi ;;
+    if [ -f "$beads/comments-$2.json" ]; then cat "$beads/comments-$2.json"; else echo '[]'; fi ;;
   list)
-    if [ "$1" = --json ] && [ -f .beads/list.json ]; then cat .beads/list.json; exit 0; fi
+    if [ "$1" = --json ] && [ -f "$beads/list.json" ]; then cat "$beads/list.json"; exit 0; fi
     [ -f "$store" ] || exit 0
     sed 's/.*"id":"\([^"]*\)","title":"\([^"]*\)".*/\1  \2/' "$store" ;;
   *) echo "fake-bd: unsupported: $cmd" >&2; exit 2 ;;
