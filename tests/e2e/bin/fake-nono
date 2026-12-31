@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fake nono for the tests (selected via CL9_NONO): accepts every dry run, and runs what follows `--` without a sandbox.
+case " $* " in *" --dry-run "*) exit 0 ;; esac
+while [ "$1" != -- ]; do shift; done
+shift
+exec "$@"
