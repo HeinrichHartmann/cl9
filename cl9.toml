@@ -1,0 +1,23 @@
+# cl9 project manifest (see `cl9 doctor`)
+standard = 6
+uuid = "9172f099-8cf6-4a5e-a7c8-35881f4bbe32"
+name = "cl9"
+type = "development"            # development | project | domain | operations | research | publishing
+parent = ""             # advisory: who this project reports to
+
+[agent]
+provider = "claude"
+args = []
+
+[screen]
+manager = "herdr"         # herdr | tmux | none
+space = ""
+
+[tools]
+cli = []              # must be on PATH inside the harness/sandbox
+
+[tasks]
+provider = "beads"
+
+[storage]
+provider = "github"
