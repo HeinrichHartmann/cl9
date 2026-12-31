@@ -48,6 +48,18 @@ To be portable, the folder holds what is the project's own: its code, documents,
 The manifest is the target. `cl9 doctor` compares it with what is there, and `--fix` creates what is missing. `fix` can run
 at any time and as often as one likes; there is no plan of changes that can go stale (ADR 0016).
 
+Four words, used strictly (from ADR 0015):
+
+| Term | Question | Where |
+|---|---|---|
+| **spec** | What should be? | the manifest; written by the owner, or a command the owner runs |
+| **state** | Which real things are ours? | `.cl9/state.json`; written by cl9 only |
+| **status** | What is there right now? | observed when needed, never stored |
+| **drift** | Where do spec and status differ? | what `cl9 doctor` shows |
+
+The test for a value: would the owner choose it? Then it is spec. Did cl9 get it back from creating or registering something, such as an
+id? Then it is state. Can it be asked for again at any time? Then it is status, and it is not stored.
+
 Changing what a project *is* is no reconciliation. Moving it to another place, another user or from one tool to another
 (`cl9 migrate`, ADR 0027) is an explicit command that shows what it will do and asks. Reconciliation never changes a
 project's kind by itself.
