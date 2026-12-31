@@ -99,9 +99,9 @@ A safeguard is worth having when it stops an accident cheaply: a yes on the term
 
 ### Flags every command shares
 - **Infos and warnings never stop a command; errors stop it.**
-- **`--fix`** repairs what the command found, then goes on (as in `cl9 doctor --fix`).
-- **`--yes`** answers the command's question on the terminal. Without a terminal, a command that would only warn goes on, printing the warning; one
-  that needs a yes stops.
+- **`--fix`** repairs what the command found, in the place the tool expects (a config file, an exclude file), then goes on.
+- **`--force`** goes through an error: the owner has seen it and wants the step done anyway.
+- **`--yes`** answers the command's question on the terminal. Without a terminal, a command that needs a yes stops.
 
 ## 11. One standard, no legacy paths
 There is one current standard. `cl9 doctor --fix` upgrades every project to it (ADR 0004); there is no code for older shapes.
