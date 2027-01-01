@@ -21,7 +21,7 @@ Isolation guards against accidents, not against sabotage (principle 10). Nothing
 ### 1. Node and project
 | Layer | Decides | Where |
 |---|---|---|
-| **Node** | the default isolation, where projects live, the harness's flags, the screen manager | `~/.cl9/node.toml` of the operator |
+| **Node** | the default isolation, the harness's flags, the screen manager | `~/.cl9/node.toml` of the operator |
 | **Project** | what it is: name, uuid, type, parts, tasks, storage, harness; an isolation of its own where it needs one | `cl9.toml` (0030) |
 
 The **operator** is the user one logs in as over SSH and that runs cl9 (0021 §5): an admin with sudo, or root. The node's settings are in its
@@ -30,13 +30,11 @@ home; nothing in `/etc`, nothing in the projects' homes.
 # ~/.cl9/node.toml
 [isolation]
 default = "unix-user"          # none | nono | unix-user; without it the node has no opinion
-[projects]
-root = "~/work"                # optional: where `import` puts projects without a user of their own
 [snapshot]
 location = "s3:https://ENDPOINT/BUCKET"   # optional: the store of projects that name none; `[snapshot] provider = "none"` opts out
 ```
-Without the file there is no default isolation and no `root`: one laptop needs no file (principle 1). cl9 knows no umbrella folder of
-its own; without a `root`, `import` needs `--to DIR`.
+Without the file there is no default isolation: one laptop needs no file (principle 1). cl9 has no projects folder: where a project
+lives is always explicit.
 
 ### 2. A project may override the default; starting it then asks once
 Some projects must not run like the others, such as an admin agent that looks after its node with sudo, or an assistant with more rights than
@@ -75,7 +73,7 @@ cl9 import   STORE/UUID [ssh://NODE] [--to DIR]  # unpack, place by the target n
   taken when its provider can (§4); otherwise the snapshot says it is missing, and the import starts a new conversation.
 - **Snapshots while the agent runs** are fine: conversations and tickets change slowly, and beads' export is taken as well (0028). Export
   closes the sessions first, so its state is clean.
-- **Import** places the project by the target node's policy: `--to DIR` or `ROOT/NAME`, or a user of its own with its home (0021 §2, 0022; root commands
+- **Import** places the project by the target node's policy: `--to DIR`, or a user of its own with its home (0021 §2, 0022; root commands
   shown and asked once). If an index knows the uuid elsewhere as not exported, it refuses (principle 7).
 - **An import claims the export**: it removes the `exported` tag from the snapshot before it places or registers the project, so there is
   no second import of one export; importing therefore needs write access to the store.

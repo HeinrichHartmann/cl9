@@ -29,7 +29,8 @@ mark is removed again. The mark stays only when cl9 cannot tell whether the tag 
 - **THEN** the folder stays, unmarked
 
 ### Requirement: Import opens a project on a node
-`cl9 import STORE/UUID [ssh://NODE] [--to DIR]` SHALL unpack the latest snapshot and place it at DIR, else `projects.root`/NAME of the node,
+`cl9 import STORE/UUID [ssh://NODE] [--to DIR]` SHALL unpack the latest snapshot and place it at DIR, which it SHALL require unless the project gets a Unix user of its own (then
+its home),
 making the project's user where it is to have one (root commands shown and asked; `--yes` does not answer). It SHALL put the conversation where
 the harness looks for the new folder, register the project, and name `cl9 agent start` as the next step; it SHALL NOT start the agent. It
 SHALL refuse when the newest snapshot is not tagged `exported` (the project may still be active elsewhere) unless `--force`. It SHALL refuse

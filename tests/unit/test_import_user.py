@@ -30,7 +30,9 @@ def node(monkeypatch, tmp_path):
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     (tmp_path / "cl9").mkdir()
-    (tmp_path / "cl9/node.toml").write_text(f'[isolation]\ndefault = "unix-user"\n[projects]\nroot = "{tmp_path / "root"}"\n')
+    (tmp_path / "cl9/node.toml").write_text('[isolation]\ndefault = "unix-user"\n')
+    (tmp_path / "operator").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "operator"))  # the project is unpacked there, on its way to its user's home
     monkeypatch.setattr(unix_user.sys, "platform", "linux")
     monkeypatch.setattr(unix_user, "HOMES", tmp_path / "home")
     monkeypatch.setattr(unix_user.shutil, "which", lambda *a, **k: "/bin/x")
@@ -82,7 +84,7 @@ def test_the_commands_as_root_are_shown_and_declined(node, tmp_path, monkeypatch
     address = snapshot_of_penny(tmp_path)
     r = CliRunner().invoke(main, ["import", address, "--yes"])  # --yes is no answer to this
     assert r.exit_code == 1 and "useradd" in r.output and "confirm on a terminal" in r.output and "nothing imported" in r.output, r.output
-    assert not node and not list((tmp_path / "root").iterdir()) and not index.load().projects
+    assert not node and not list((tmp_path / "operator").iterdir()) and not index.load().projects
     kept = next((tmp_path / "restic").glob("*/snapshots.json"))
     assert json.loads(kept.read_text())[0]["tags"] == ["exported"]  # nothing was imported: the export waits still
 

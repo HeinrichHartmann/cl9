@@ -635,7 +635,7 @@ def export_(store: str | None, delete: bool, force: bool, yes: bool) -> None:
 @main.command("import")
 @click.argument("source", metavar="STORE/UUID|DIR")
 @click.argument("node", required=False, metavar="[ssh://NODE]")
-@click.option("--to", metavar="DIR", help="Where to put it; default: the folder NAME in `projects.root` of node.toml")
+@click.option("--to", metavar="DIR", help="Where to put it; needed, unless the project gets a Unix user of its own")
 @click.option("--yes", is_flag=True, help="Open an exported folder again without asking. Commands as root are asked nevertheless")
 @click.option("--force", is_flag=True, help="Also when the newest snapshot is no export, and an exported folder when the store has "
               "a newer one or cannot be reached")

@@ -47,13 +47,15 @@ def test_without_the_file_the_node_has_no_opinion(make):
 
 
 def test_the_file(make):
-    node.file().write_text('[isolation]\ndefault = "nono"\n[projects]\nroot = "~/work"\n')
+    node.file().write_text('[isolation]\ndefault = "nono"\n')
     n = node.load()
-    assert n.isolation == "nono" and n.root.name == "work" and n.root.is_absolute() and not n.problem
+    assert n.isolation == "nono" and not n.problem
+    node.file().write_text('[projects]\nroot = "~/work"\n')  # cl9 has no projects folder
+    assert "`[projects] root`" in node.load().problem
 
 
-@pytest.mark.parametrize("text", ["[isolation", '[isolation]\ndefault = "docker"\n', 'isolation = "nono"\n', '[projects]\nroot = "work"\n',
-                                  "[projects]\nroot = 1\n"])
+@pytest.mark.parametrize("text", ["[isolation", '[isolation]\ndefault = "docker"\n', 'isolation = "nono"\n', '[projects]\nroot = "/work"\n',
+                                  "[projects]\n"])
 def test_a_malformed_file_is_an_error_and_nothing_left_to_it_starts(make, text):
     node.file().write_text(text)
     p = make()

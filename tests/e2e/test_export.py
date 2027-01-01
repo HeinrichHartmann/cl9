@@ -180,8 +180,7 @@ def test_where_an_import_goes_and_what_refuses_it(sandbox, tmux):
     assert entries(sandbox) == [(str(p), False)]
     r = sandbox.cl9("import", "nonsense", check=False)
     assert r.returncode == 1 and "STORE/UUID" in r.stderr
-    (sandbox.cl9_home / "node.toml").write_text(f'[projects]\nroot = "{sandbox.root / "root"}"\n')
-    r = sandbox.cl9("import", address, cwd=sandbox.root)
+    r = sandbox.cl9("import", address, "--to", sandbox.root / "root/penny", cwd=sandbox.root)
     assert (sandbox.root / "root/penny/work.txt").is_file() and "next: `cl9 agent start`" in r.stdout, r.stdout + r.stderr
 
 

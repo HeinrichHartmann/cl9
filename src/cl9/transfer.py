@@ -236,8 +236,8 @@ def _from_store(store: str, ident: str, to: Path | None, force: bool) -> None:
         empty = Path(scratch).resolve()
         source = Project.of_snapshot(empty, store, ident)
         own_user = Project(empty, replace(source.spec, isolation="")).isolation.moves()  # by the node's default
-        if not (to or settings.root or own_user):
-            raise click.ClickException(f"say where to: `--to DIR`, or set `projects.root` in {node.file()}")
+        if not (to or own_user):
+            raise click.ClickException("say where to: `--to DIR`")
         if to:
             _target(to, ident)
         there = _part(source.snapshot.list)
@@ -251,7 +251,7 @@ def _from_store(store: str, ident: str, to: Path | None, force: bool) -> None:
             click.echo(f"warning: {why}", err=True)
         if not there[-1].whole:
             click.echo(f"warning: the snapshot {there[-1].id[:8]} is incomplete: not all of the project is in it", err=True)
-        base = to.parent if to else settings.root or Path.home()
+        base = to.parent if to else Path.home()  # without --to, on the way to the home of the project's own user
         staging = base / f".cl9-importing-{ident[:8]}"
         if os.path.lexists(staging):
             raise click.ClickException(f"{staging} is left from an earlier import: look at it and remove it, then again")

@@ -143,8 +143,6 @@ all run one way, the operator writes `~/.cl9/node.toml`; cl9 only reads it, and 
 ```toml
 [isolation]
 default = "unix-user"      # none | nono | unix-user: for a project without [isolation] in cl9.toml
-[projects]
-root = "~/work"            # optional: where projects without a user of their own go
 [snapshot]
 location = "s3:https://ENDPOINT/BUCKET"   # optional: where `cl9 snapshot` puts projects that name no location themselves
 ```
@@ -381,8 +379,8 @@ cl9-store import s3:https://s3.example.com/my-backups/UUID              # here, 
   excludes and `.cl9/local` are lost with it, and are printed. `--yes` answers the two questions: the first snapshot, and the removal. `cl9 import DIR` opens an exported folder again, after a yes; it refuses when
   the export was imported already, the store has a newer snapshot, or the store cannot be read (`--force`).
 - **Import** claims the export: it removes the snapshot's `exported` tag, so one export is imported once, and it needs write access to the
-  store. It unpacks the latest snapshot and places the project by that machine's `~/.cl9/node.toml`: `--to DIR`, else `projects.root`/NAME;
-  where projects have a user of their own, it makes the user as `cl9 migrate isolation unix-user` does (the commands as root are shown and
+  store. It unpacks the latest snapshot and places the project by that machine's `~/.cl9/node.toml`: at `--to DIR`;
+  where projects have a user of their own, no `--to` is needed: it makes the user as `cl9 migrate isolation unix-user` does (the commands as root are shown and
   asked). It puts the conversation where Claude Code looks for the new folder and registers the project; it starts nothing, `cl9 agent start`
   does that and resumes the conversation. It refuses when the newest snapshot is not an export that waits for its import (the project
   may still be active elsewhere; `--force`), and while the uuid is active elsewhere (`cl9 registry refresh` notes what is gone; `--force` does not pass this), inside or around a cl9 project, and with a
