@@ -96,7 +96,7 @@ def again(ask: Callable[[], T], safe: bool = True, least: float = 0.0) -> T:
             if not t or e.given_up or not (safe or t.refused):
                 raise
             wait = t.after if t.after is not None else min((LIMITED if t.refused else BRIEF) * 2 ** tried, CAP)
-            wait = max(wait, least) * random.uniform(1.0, 1.2)  # never less than asked for
+            wait = max(wait, least, 1.0) * random.uniform(1.0, 1.2)  # never less than asked for
             if max(time.monotonic() - mine.started, mine.waited) + wait > mine.seconds:  # no use to wait for what is past the end
                 e.given_up = True
                 raise

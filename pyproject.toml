@@ -39,6 +39,7 @@ packages = ["src/cl9"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+faulthandler_timeout = 320  # a test that hangs says where: above the 300 s a cl9 call may take in the e2e harness
 markers = [
     "e2e: end-to-end tests (real cl9 subprocesses, sandboxed; select with -m e2e)",
     "slow: a file whose tests take long; `make test` leaves it out, CI and `make test-all` run it",
