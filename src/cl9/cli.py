@@ -91,7 +91,7 @@ class Main(Words):
 
 REFUSED = re.compile("Permission denied|Operation not permitted")
 GATE_HINT = ("You are in the sandbox: what reaches other projects goes through `cl9-gate` (`cl9-gate send PROJECT TEXT`, "
-             "`cl9-gate reply ID`, `cl9-gate task PROJECT TITLE`).")
+             "`cl9-gate reply ID`, `cl9-gate task PROJECT TITLE`; `cl9-gate list` says who is there).")
 
 
 @click.group(cls=Main, context_settings={"help_option_names": ["-h", "--help"]})

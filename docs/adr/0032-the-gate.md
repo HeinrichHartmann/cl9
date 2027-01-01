@@ -27,7 +27,7 @@ named executable under a sandbox of its own, when the arguments match the profil
    installation (nono mediates a command by its name, and once it names `cl9`, every `cl9` goes through the rule; so the gate has
    a name of its own and plain `cl9` stays in the agent's sandbox, tested 2027-01-01 with nono 0.83). Every
    operation an agent may always do but that needs more than its own folder is a subcommand of it. `cl9-gate` alone lists them.
-   The first: `send PROJECT TEXT`, `reply ID`, `task PROJECT TITLE`; later `refresh`.
+   The first: `send PROJECT TEXT`, `reply ID`, `task PROJECT TITLE`, `list`; later `refresh`.
 2. **A gate subcommand is the normal command under a second name.** `cl9-gate send` calls what `cl9 send` calls; the gate is a
    thin click group over the same functions. There is no
    second implementation and no "if sandboxed" in the logic.

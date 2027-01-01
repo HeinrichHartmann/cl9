@@ -41,7 +41,7 @@ def test_the_rule_is_cl9s_and_doctor_keeps_it(sandbox):
 def test_bare_and_what_does_not_pass(sandbox):
     p = sandbox.project("one")
     out = sandbox.run([GATE], cwd=p).stdout
-    assert all(w in out for w in ("send", "reply", "task"))
+    assert all(w in out for w in ("send", "reply", "task", "list"))
     for argv in (["send", "one", "x", "--force"], ["task", "one", "x", "--public"], ["task", "one", "x", "-f", "/etc/hosts"],
                  ["reply", "x", "-f", "/etc/hosts"]):
         assert sandbox.run([GATE, *argv], cwd=p, check=False).returncode == 2, argv
@@ -65,6 +65,19 @@ def test_through_the_gate(sandbox, tmux):
     (one / ".cl9/msgs/m1.sent").write_text("hello\n")
     inside("cl9-gate", "reply", "m1", "--status", "partial", input="half\n")
     assert "status: partial" in (one / ".cl9/msgs/m1.reply.md").read_text()
+
+
+def test_list_through_the_gate(sandbox, tmux):
+    one, two = nono(make(sandbox, "one")), make(sandbox, "two")
+    sandbox.cl9("doctor", one, "--fix", check=False, env={"CL9_NONO": str(FAKE_NONO)})
+    env = {"CL9_NONO": str(FAKE_NONO), "FAKE_NONO_KEEP": "CL9_BD CL9_HC CL9_BIN CL9_CLAUDE FAKE_*"}
+    sandbox.cl9("agent", "start", cwd=two)
+    wait_for(lambda: (two / ".cl9/master.pid").exists())
+    for argv in (["--json"], [], ["--all", "--json"]):
+        inside = sandbox.cl9("run", "--", "cl9-gate", "list", *argv, cwd=one, env=env).stdout
+        assert inside == sandbox.cl9("list", *argv, cwd=one).stdout, argv
+    rows = {p["project"]: p for p in json.loads(sandbox.cl9("run", "--", "cl9-gate", "list", "--json", cwd=one, env=env).stdout)}
+    assert rows["two"]["agent"] and rows["two"]["path"] == str(two.resolve()) and rows["one"]["uuid"]
 
 
 def test_task_through_the_gate(sandbox):

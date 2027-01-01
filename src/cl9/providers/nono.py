@@ -69,7 +69,7 @@ class Nono(Isolation):
 
     def help(self) -> str:
         return ("- To reach another project from the sandbox: `cl9-gate send PROJECT TEXT`, `cl9-gate task PROJECT TITLE [-d TEXT]`, "
-                "`cl9-gate reply ID` (`cl9-gate` lists them).\n"
+                "`cl9-gate reply ID`; `cl9-gate list` says who is there (`cl9-gate` lists them all).\n"
                 f"- You run inside nono: by default you can write in this folder, not elsewhere. The sandbox guards against accidents; it does not take "
                 f"away your agency. Your rules are in `{RULES}`, and they are yours to shape: when your work needs more (installing a tool on this "
                 "machine, reading or tending other projects), find what is refused with `nono why`, add the narrowest grant that does the job to that "

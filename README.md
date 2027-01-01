@@ -42,7 +42,7 @@ cl9 activate | deactivate                                      # set label statu
 cl9 agent start|stop|restart|pin|reset                         # the project's agent, see below
 cl9 send [--force] "<text>"                                    # type text + a reply instruction into the master session (refused while it is working/blocked); prints the msg id
 cl9 msg ls|show <id> [--json]                                  # messages sent to this project and their replies; `msg reply <id> [-f FILE] [--status done|partial|declined]` writes one
-cl9-gate send PROJECT TEXT | task PROJECT TITLE | reply ID     # the same from inside the sandbox, see "nono" below
+cl9-gate send PROJECT TEXT | task PROJECT TITLE | reply ID | list  # the same from inside the sandbox, see "nono" below
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
 cl9 snapshot create | list                                   # the whole project, with restic and the password and key of whoever runs it; see Snapshots
 cl9 snapshot restore [ID] | drop SNAPSHOT-ID
@@ -169,6 +169,7 @@ It needs `nono pull nolabs-ai/claude`. Then
 cl9-gate send PROJECT "TEXT"                    # as `cl9 -p PROJECT send`, named as coming from the agent's project
 cl9-gate task PROJECT "TITLE" [-d TEXT | -f -]  # as `cl9 task create --to PROJECT`
 cl9-gate reply ID [--status ...] < answer       # as `cl9 msg reply ID`
+cl9-gate list [--all] [--json]                  # as `cl9 list`: who is there; the sandbox cannot read the registry itself
 ```
 
 nono runs it outside the agent's sandbox, unrestricted: its few subcommands are the guard. `cl9 doctor --fix` writes that rule into the

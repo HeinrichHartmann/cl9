@@ -25,3 +25,10 @@ Where writing there is refused, nothing SHALL be written. A sender that is not o
 #### Scenario: Plain cl9 in the sandbox
 - **WHEN** an agent in nono runs `cl9 msg reply ID` on a message from another project
 - **THEN** it exits 1, names `cl9-gate`, and nothing is written
+
+### Requirement: Who is there through the gate
+`cl9-gate list` SHALL be the `cl9 list` command, with its `--json` and `--all`, and print what it prints. It changes no project.
+
+#### Scenario: From the sandbox
+- **WHEN** an agent in nono runs `cl9-gate list --json`
+- **THEN** it gets each project's name, uuid, agent state and path, as `cl9 list --json` outside gives them

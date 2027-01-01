@@ -5,7 +5,7 @@ fail there. ADR 0032 decides the way out.
 
 ## What Changes
 
-- A second entry point `cl9-gate` with `send PROJECT TEXT`, `reply ID`, `task PROJECT TITLE`, calling the same functions as `cl9`.
+- A second entry point `cl9-gate` with `send PROJECT TEXT`, `reply ID`, `task PROJECT TITLE`, `list`, calling the same functions as `cl9`.
 - The profile cl9 writes mediates `cl9-gate` under a command sandbox of its own; `doctor --fix` keeps the rule current.
 - `CL9_SANDBOX=nono` for an agent started in nono, and a hint on permission errors.
 - A message sent through the gate names the sending project.

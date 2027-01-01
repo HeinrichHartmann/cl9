@@ -10,7 +10,7 @@ from pathlib import Path
 import click
 
 from . import cli, env, msgs, privileges
-from .broadcast import here
+from .broadcast import LOCAL_ONLY, here
 
 
 def _caller():
@@ -24,6 +24,7 @@ def _caller():
 def main(ctx: click.Context) -> None:
     """What reaches other projects, also from inside the sandbox."""
     privileges.drop()
+    ctx.meta[LOCAL_ONLY] = False  # the gate has no --local
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
 
@@ -53,3 +54,6 @@ def reply(msg_id: str, state: str) -> None:
 def task(project: str, title: str, text: str, file: str | None) -> None:
     """Leave a task TITLE for PROJECT, as `cl9 task create TITLE --to PROJECT`; prints where it is."""
     cli.task_create(_caller(), title, text, sys.stdin if file else None, to=project, public=False)
+
+
+main.add_command(cli.list_, "list")  # who is there: the command itself, as the sandbox cannot read the registry
