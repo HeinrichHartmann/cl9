@@ -119,8 +119,9 @@ args = ["--model", "sonnet"]                 # its own flags, used at every star
 ```
 
 ```bash
-cl9 agent start                # resumes the project's conversation, or begins one; fails when it does not come up
-cl9 agent stop | restart       # not while it is working (--force); restart --outdated: only if its flags have changed
+cl9 agent start                # resumes the conversation, or begins one (also if it never had a turn); fails if it does not come up
+cl9 agent stop | restart       # not while it is working or blocked (--force); restart --outdated: only if its flags have changed
+cl9 agent restart --wait [S]   # restart when its turn has ended; gives up after S seconds (600)
 cl9 agent pin                  # inside a session you started yourself, or after /clear: make it the project's agent
 cl9 agent reset                # forget the conversation; the next start begins a new one
 ```

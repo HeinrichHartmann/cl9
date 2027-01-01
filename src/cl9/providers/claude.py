@@ -302,18 +302,31 @@ class ClaudeCode(Agent):
         self.command()  # refuses without the isolation asked for: before anything is installed
         p.environment.ready()
         self._heard()
-        if p.state.session:
+        old = p.state.session
+        if old and not self._unsaid(old):
             return self._launch(self.command())
         sid = str(uuid.uuid4())
         command = self._line(["--session-id", sid])
+        if old:
+            print(f"session {old} has no conversation yet: starting a new one")
         p.state.session = sid
         p.state.save(p.path)
         try:
             self._launch(command)
         except ScreenError:  # nothing was launched, so there is no such conversation
-            p.state.session = ""
+            p.state.session = old
             p.state.save(p.path)
             raise
+
+    def _unsaid(self, session: str) -> bool:
+        """Claude writes a conversation's file at the first turn, and ends at once when asked to resume one without. Only a clear
+        no counts: where the file cannot be looked for, the session stays."""
+        there = (self.memory() or {}).get(f"{session}.jsonl")
+        if not there:
+            return False
+        # asked as the user the project runs as: the home may be closed to whoever runs cl9
+        r = capture(["sh", "-c", '[ -f "$1" ] || echo none', "sh", str(there)], cwd=self.project.path)
+        return r.returncode == 0 and r.stdout.strip() == "none"
 
     def _heard(self) -> None:
         """An agent whose hook is not there never reports, and would be taken for stopped while it runs. An outdated script is no reason."""

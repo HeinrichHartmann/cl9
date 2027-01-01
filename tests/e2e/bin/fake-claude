@@ -6,6 +6,7 @@
 # Hooks are read from ./.claude/settings.local.json in the fixed shape cl9 writes (ADR 0006,
 # pretty-printed JSON, one key per line): "<Event>": [ { "hooks": [ { "command": "<cmd>" } ] } ].
 # The command is JSON-unescaped (\" -> ", \\ -> \) like Claude does after parsing.
+# The first prompt writes $CLAUDE_CONFIG_DIR/projects/<folder>/<session>.jsonl; --resume without that file is not refused here.
 # Switches: FAKE_CLAUDE_DELAY=<seconds> (slow turn), FAKE_CLAUDE_TRUST=1 (trust prompt at start),
 # FAKE_CLAUDE_BLOCK=1 (permission block in each turn), FAKE_CLAUDE_END=StopFailure|Interrupt (how each turn ends instead
 # of Stop: it breaks off without a reply), FAKE_CLAUDE_COMPACT=1 (a compaction in each turn: SessionStart, source compact).
@@ -62,6 +63,11 @@ fi
 fire SessionStart
 
 while IFS= read -r line; do
+  # like the real Claude, the conversation's file is there from the first turn on; only ever in a test's own folder
+  if [ -n "$CLAUDE_CONFIG_DIR" ]; then
+    talk="$CLAUDE_CONFIG_DIR/projects/$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9]/-/g')"
+    mkdir -p "$talk" && printf '{}\n' >> "$talk/$session.jsonl"
+  fi
   fire UserPromptSubmit
   # FAKE_CLAUDE_BLOCK=1: stop on a permission question; no Stop until it is answered
   if [ -n "$FAKE_CLAUDE_BLOCK" ]; then

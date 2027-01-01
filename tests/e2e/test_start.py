@@ -1,9 +1,11 @@
 """`cl9 start` on the harness's private tmux server (CL9_TMUX) with the fake Claude; herdr hits the failing stub."""
 
 import json
+import re
 import subprocess
 import time
 import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -124,6 +126,8 @@ def test_stop_and_restart_keep_the_conversation_and_the_flags(sandbox, tmux):
     line = running(p)[0]
     assert "--session-id" in line and line.endswith("--model sonnet")
     sid = read_pid_file(p)["session"]
+    sandbox.cl9("send", "hello", cwd=p)  # the first turn: now there is a conversation to resume
+    wait_for(lambda: transcript(sandbox, p, sid).exists() and read_pid_file(p)["state"] == "idle")
     assert "up to date" in sandbox.cl9("agent", "restart", "--outdated", cwd=p).stdout
     assert "outdated" not in sandbox.cl9("list").stdout
     f.write_text(f.read_text().replace('["--model", "sonnet"]', '["--dangerously-skip-permissions"]'))
@@ -136,6 +140,54 @@ def test_stop_and_restart_keep_the_conversation_and_the_flags(sandbox, tmux):
     assert "not running" in sandbox.cl9("agent", "stop", cwd=p).stdout and "not running" in sandbox.cl9("agent", "restart", cwd=p).stdout
 
 
+def transcript(sandbox, project, sid):
+    folder = re.sub(r"[^A-Za-z0-9]", "-", str(project))
+    return Path(sandbox.env["CLAUDE_CONFIG_DIR"]) / "projects" / folder / f"{sid}.jsonl"
+
+
+@pytest.mark.parametrize("how", ["start", "restart"])
+def test_a_session_without_a_turn_is_not_resumed(sandbox, tmux, how):
+    p = make(sandbox, "p")
+    sandbox.cl9("agent", "start", cwd=p)
+    old = read_pid_file(p)["session"]
+    if how == "start":
+        sandbox.cl9("agent", "stop", cwd=p)
+    r = sandbox.cl9("agent", how, cwd=p)
+    new = read_pid_file(p)["session"]
+    assert f"session {old} has no conversation yet: starting a new one" in r.stdout
+    assert new != old and json.loads((p / ".cl9/state.json").read_text())["agent"]["session"] == new
+    sandbox.cl9("send", "hello", cwd=p)
+    wait_for(lambda: transcript(sandbox, p, new).exists() and read_pid_file(p)["state"] == "idle")
+    r = sandbox.cl9("agent", "restart", cwd=p)
+    assert "no conversation" not in r.stdout and read_pid_file(p)["session"] == new
+
+
+def test_a_blocked_agent_is_restarted_only_with_force(sandbox, tmux):
+    p = make(sandbox, "p")
+    sandbox.cl9("agent", "start", cwd=p, env={"FAKE_CLAUDE_BLOCK": "1"})
+    sandbox.cl9("send", "work", cwd=p)
+    wait_for(lambda: read_pid_file(p).get("state") == "blocked")
+    old = read_pid_file(p)["pid"]
+    r = sandbox.cl9("agent", "restart", cwd=p, check=False)
+    assert r.returncode == 1 and "the agent is blocked" in r.stderr and read_pid_file(p)["pid"] == old
+    r = sandbox.cl9("agent", "restart", "--wait", "1", cwd=p, check=False)  # a question is not the end of the turn
+    assert r.returncode == 1 and "still blocked after 1 s, nothing restarted" in r.stderr and read_pid_file(p)["pid"] == old
+    r = sandbox.cl9("agent", "restart", "--wait", "--force", cwd=p, check=False)
+    assert r.returncode == 2 and "exclude each other" in r.stderr
+    sandbox.cl9("agent", "restart", "--force", cwd=p)
+    assert read_pid_file(p)["pid"] != old
+
+
+def test_restart_waits_for_the_turn_to_end(sandbox, tmux):
+    p = make(sandbox, "p")
+    sandbox.cl9("agent", "start", cwd=p, env={"FAKE_CLAUDE_DELAY": "3"})
+    sandbox.cl9("send", "work", cwd=p)
+    wait_for(lambda: read_pid_file(p).get("state") == "working")
+    old, began = read_pid_file(p)["pid"], time.monotonic()
+    r = sandbox.cl9("agent", "restart", "--wait", cwd=p)
+    assert time.monotonic() - began > 1 and "started in tmux" in r.stdout and read_pid_file(p)["pid"] != old
+
+
 def test_a_working_agent_is_left_alone(sandbox, tmux):
     p = make(sandbox, "p")
     sandbox.cl9("agent", "start", cwd=p, env={"FAKE_CLAUDE_DELAY": "30"})
@@ -144,7 +196,10 @@ def test_a_working_agent_is_left_alone(sandbox, tmux):
     for what in ("stop", "restart"):
         r = sandbox.cl9("agent", what, cwd=p, check=False)
         assert r.returncode == 1 and "the agent is working" in r.stderr and running(p)
-    sandbox.cl9("agent", "stop", "--force", cwd=p)
+    old = read_pid_file(p)["pid"]
+    sandbox.cl9("agent", "restart", "--force", cwd=p)
+    assert read_pid_file(p)["pid"] != old and running(p)
+    sandbox.cl9("agent", "stop", cwd=p)
     assert not running(p)
 
 

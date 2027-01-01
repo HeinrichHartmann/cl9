@@ -11,6 +11,7 @@ import shlex
 import shutil
 import sys
 import termios
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -285,8 +286,12 @@ def agent_stop(project: Project, force: bool) -> None:
 @click.option("--force", is_flag=True, help="Also when it is working or waits for an answer")
 @click.option("--outdated", is_flag=True, help="Only when it runs with other flags than the project declares")
 @click.option("--yes", is_flag=True, help="Start it also when its isolation differs from this node's default, without asking")
-def agent_restart(project: Project, force: bool, outdated: bool, yes: bool = False) -> None:
+@click.option("--wait", metavar="[SECONDS]", type=click.FloatRange(min=0), is_flag=False, flag_value=600,
+              help="Wait up to SECONDS (600) while it is working or blocked, then restart")
+def agent_restart(project: Project, force: bool, outdated: bool, wait: float | None, yes: bool = False) -> None:
     """End the agent and start it again with its conversation. Does nothing when it is not running."""
+    if force and wait is not None:
+        raise click.UsageError("--wait and --force exclude each other")
     if project.agent.status() is None:
         click.echo(f"{project.spec.name}: not running")
         return
@@ -294,6 +299,8 @@ def agent_restart(project: Project, force: bool, outdated: bool, yes: bool = Fal
         click.echo(f"{project.spec.name}: up to date")
         return
     _may_start(project, yes)  # before the agent is ended: a no leaves it running
+    if wait is not None:
+        _wait_for_turn(project, wait)
     _stop(project, force)
     _start(project)
 
@@ -372,6 +379,15 @@ def _stop(project: Project, force: bool) -> None:
         project.agent.stop()
     except PartError as e:
         raise click.ClickException(str(e)) from None
+
+
+def _wait_for_turn(project: Project, seconds: float) -> None:
+    """Until the agent neither works nor waits for an answer, as its hook says; the same under every screen manager."""
+    end = time.monotonic() + seconds
+    while (rec := project.agent.status()) and rec.state in sending.BUSY:
+        if time.monotonic() >= end:
+            raise click.ClickException(f"the agent is still {rec.state} after {seconds:g} s, nothing restarted")
+        time.sleep(0.5)
 
 
 @command(BOTH, "send", changes=True, once=lambda: {"msg_id": msgs.new_id()})
