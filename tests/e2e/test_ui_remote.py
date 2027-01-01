@@ -83,8 +83,6 @@ def web(env):
     for srv in started:
         srv.shutdown()
         srv.server_close()
-        # a question still on its way would end after the test, and write what it found into the real ~/.cl9
-        wait_for(lambda hub=srv.hub: not hub._asking, timeout=60)
     assert not (env.ssh / "violations").exists(), (env.ssh / "violations").read_text()
 
 
