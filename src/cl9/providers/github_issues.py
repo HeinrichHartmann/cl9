@@ -83,7 +83,7 @@ class GitHubIssues(Listed):
             return
         print(f"  create the labels {', '.join(missing)} on GitHub")
         for name in missing:
-            self._gh("api", "-X", "POST", f"repos/{self._repo()}/labels", "-f", f"name={name}", "-f", f"color={LABELS[name]}")
+            self._gh("api", "-X", "POST", f"repos/{self._repo()}/labels", "-f", f"name={name}", "-f", f"color={LABELS[name]}", safe=False)
 
     def help(self) -> str:
         return f"""- Tasks: the GitHub issues of this repository, through `gh`. No TODO files.
@@ -105,7 +105,8 @@ class GitHubIssues(Listed):
             if not public:
                 raise PartError(f"{repo} is public, so everybody could read this issue; nothing created. With the owner's go: --public")
             sender = ""  # the names of other projects are not for the public
-        issue = self._json("api", "-X", "POST", f"repos/{repo}/issues", "--input", "-", input=json.dumps({"title": title, "body": signed(text, sender)}))
+        issue = self._json("api", "-X", "POST", f"repos/{repo}/issues", "--input", "-", input=json.dumps({"title": title, "body": signed(text, sender)}),
+                           safe=False)
         return issue["html_url"]
 
     def check_take(self, tasks: Sequence[tuple[Task, Sequence[Comment]]]) -> Takeover:
@@ -134,6 +135,8 @@ class GitHubIssues(Listed):
         """Make what is missing of `made`, and put the numbers in `new`."""
         self._made = frozenset(done.values())
         there = {str(i["number"]): i for i in self._issues()}
+        for i in self._newest(repo):  # an issue whose answer was lost may not be in that list yet
+            there.setdefault(str(i["number"]), i)
         marked: dict[str, str] = {}
         for number in sorted(there, key=int):
             if there[number]["viewerDidAuthor"] and (old := old_id(there[number]["body"])):
@@ -165,6 +168,14 @@ class GitHubIssues(Listed):
             raise PartError(f"issues are switched off: gh repo edit {repo} --enable-issues")
         return repo, found["visibility"] == "public"
 
+    def _newest(self, repo: str) -> list[dict]:
+        """Our latest issues as REST lists them, which has a new one sooner than GraphQL; in the shape GraphQL gives."""
+        me = self._json("api", "user")["login"]
+        found = self._json("api", f"repos/{repo}/issues?creator={me}&state=all&sort=created&direction=desc&per_page=100")
+        return [{"number": i["number"], "databaseId": i["id"], "viewerDidAuthor": True, "body": i.get("body"), "state": i["state"].upper(),
+                 "comments": {"totalCount": i["comments"]}, "blockedBy": {"nodes": []}}  # one that new waits for nothing yet
+                for i in found if "pull_request" not in i]
+
     def _add_labels(self, repo: str, wanted: set[str]) -> None:
         pages = self._json("api", f"repos/{repo}/labels?per_page=100", "--paginate", "--slurp")
         have = {x["name"].casefold() for page in pages for x in page}  # GitHub does not tell case apart
@@ -188,7 +199,8 @@ class GitHubIssues(Listed):
 
     def _write(self, method: str, path: str, **data: object) -> dict:
         time.sleep(env.gh_pace())
-        return self._json("api", "-i", "-X", method, path, "--input", "-", input=json.dumps(data))  # -i: for Retry-After
+        return self._json("api", "-i", "-X", method, path, "--input", "-", input=json.dumps(data),  # -i: for Retry-After
+                          safe=method != "POST")  # a POST creates: sent again, it may do so twice
 
     def _repo(self) -> str:
         """owner/name. An enclosing repository is not the project's own."""
@@ -249,12 +261,13 @@ class GitHubIssues(Listed):
         out = self._json("api", "graphql", *(["--paginate", "--slurp"] if paginate else []), *given, "-f", f"query={' '.join(query.split())}")
         return [page["data"]["repository"] for page in (out if paginate else [out])]
 
-    def _json(self, *args: str, input: str | None = None):
+    def _json(self, *args: str, input: str | None = None, safe: bool = True):
         try:
-            return json.loads(self._gh(*args, input=input))
+            return json.loads(self._gh(*args, input=input, safe=safe))
         except ValueError:
             raise GhError("gh printed something that is not JSON") from None
 
-    def _gh(self, *args: str, input: str | None = None) -> str:
+    def _gh(self, *args: str, input: str | None = None, safe: bool = True) -> str:
+        """Without `safe` (the request creates something) it is only sent again when GitHub surely refused it."""
         vars = self.project.environment.vars()
-        return retry.again(lambda: call(vars, *args, input=input, timeout=20), safe="POST" not in args or "graphql" in args)
+        return retry.again(lambda: call(vars, *args, input=input, timeout=20), safe=safe)

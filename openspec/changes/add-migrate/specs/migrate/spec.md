@@ -52,13 +52,18 @@ without `--public`.
 
 ### Requirement: Failures that pass are retried
 A call to a task provider that fails with a rate limit, a server error or a network error SHALL be repeated with growing, jittered waits, never shorter than a `Retry-After`
-GitHub sends; any other error SHALL NOT be. A request that creates something and may have been carried out SHALL NOT be sent again before the migration has looked for what
-is there. Each wait SHALL be said on stderr with how far the migration got. `cl9 migrate tasks` SHALL give up when the next wait would end later than `--retry-for`
+GitHub sends; any other error SHALL NOT be. A request that creates something and may have been carried out SHALL NOT be sent again before `cl9 migrate tasks` has looked for
+what is there, also in GitHub's REST list, which has a new issue sooner than its GraphQL list. This no-duplicates guarantee is that of `cl9 migrate tasks` only: a plain
+`cl9 task create` whose answer is lost reports the error and does not send it again, and running it once more may make a second task. Each wait SHALL be said on stderr with how far the migration got. `cl9 migrate tasks` SHALL give up when the next wait would end later than `--retry-for`
 (default 30 minutes), say how many tickets are there, and go on from there when run again. Commands that do not carry data SHALL give up after seconds.
 
 #### Scenario: Rate limit with a time
 - **WHEN** GitHub refuses an issue with `Retry-After: 64`
 - **THEN** stderr says it retries in about 64 s, and the migration completes
+
+#### Scenario: Lost answer
+- **WHEN** GitHub creates an issue, the answer is lost, and the GraphQL list does not have it yet
+- **THEN** the migration finds it and creates no second one
 
 #### Scenario: Time is over
 - **WHEN** GitHub keeps refusing beyond `--retry-for`

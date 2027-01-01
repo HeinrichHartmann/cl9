@@ -172,6 +172,13 @@ def test_a_lost_answer_makes_no_duplicate(sandbox, project):
     check_all_there(sandbox, project)
 
 
+def test_a_lost_answer_makes_no_duplicate_while_the_list_lags(sandbox, project):
+    github(sandbox, lose=3, lag=2)  # the look at the empty repository, and the one after the answer was lost
+    r = migrate()
+    assert r.exit_code == 0 and github(sandbox)["lag"] == 0, r.output
+    check_all_there(sandbox, project)
+
+
 def test_it_gives_up_after_the_time_and_goes_on_later(sandbox, project):
     github(sandbox, allow=6)
     r = migrate("--retry-for", "10m")

@@ -51,6 +51,13 @@ if a[:2] == ["repo", "create"]:
 elif a[:2] == ["repo", "edit"]:
     p = repo(a[2])
     p.write_text(json.dumps({**json.loads(p.read_text()), "visibility": a[a.index("--visibility") + 1]}))
+elif a == ["api", "user"]:
+    print(json.dumps({"login": "me"}))
+elif a[0] == "api" and "/issues?creator=me&" in a[1]:  # REST: newest first, and it has what GraphQL's list still lacks
+    d = json.loads(repo(a[1].removeprefix("repos/").split("/issues?")[0]).read_text())
+    print(json.dumps([{"number": i["number"], "id": 1000 + i["number"], "body": i["body"], "state": i["state"].lower(),
+                       "comments": i["comments"]["totalCount"]}
+                      for i in sorted(d.get("issues", []), key=lambda i: i["number"], reverse=True) if i.get("viewerDidAuthor", True)][:100]))
 elif a[:2] == ["api", "graphql"]:  # issues live in <name>.json: "issues" as GraphQL gives them, "labels", "comments" by number
     given = dict(x.split("=", 1) for flag, x in zip(a, a[1:]) if flag == "-f")
     q = given["query"]
