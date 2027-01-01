@@ -15,5 +15,17 @@ def no_sandbox_of_our_own(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def names_who_makes_cl9s_home():
+    """On a machine without ~/.cl9, such as CI's, the test at which it appears is named, with what is in it. (The e2e suite
+    checks the same once at its end, which does not say who.)"""
+    home = Path.home() / ".cl9"
+    there = os.path.lexists(home)
+    yield
+    if not there and os.path.lexists(home):
+        found = [f"{p.relative_to(home)}: {p.read_text(errors='replace')[:600] if p.is_file() else ''}" for p in sorted(home.rglob("*"))]
+        pytest.fail("~/.cl9 appeared during this test:\n" + "\n".join(found))
+
+
+@pytest.fixture(autouse=True)
 def encrypted_disk(monkeypatch):
     monkeypatch.setenv("PATH", f"{Path(__file__).parent / 'disk'}{os.pathsep}{os.environ['PATH']}")
