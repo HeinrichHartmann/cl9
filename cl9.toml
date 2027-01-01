@@ -19,7 +19,7 @@ wrap = []  # argv prefix for the master, e.g. ["caffeinate", "-i"]
 cli = []              # must be on PATH inside the harness/sandbox
 
 [tasks]
-provider = "beads"         # github | beads | todoist | linear | none
+provider = "github"         # github | beads | todoist | linear | none
 
 [storage]
 provider = "github"         # github | git | none
@@ -27,10 +27,10 @@ provider = "github"         # github | git | none
 [secrets]
 provider = "none"      # none | envdir; envdir: one file each in secrets/
 
+[isolation]
+provider = "none"         # none | nono | unix-user; applied by `cl9 doctor --fix`, unix-user by `cl9 migrate`
+
 [labels]
 "status" = "active"
 "mayor" = "hhair25"
 "purpose" = "validated-2027-01-01"
-
-[isolation]
-provider = "none"         # none | nono | unix-user; applied by `cl9 doctor --fix`, unix-user with --yes
