@@ -47,7 +47,7 @@ function parse() {
   let parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent)
   let pid = ''
   if (parts[0] === 'p' && parts[1]) { pid = parts[1]; parts = parts.slice(2) }
-  const top = ['tasks', 'wiki', 'slides', 'cron'].includes(parts[0]) ? parts[0] : 'tasks'
+  const top = ['tasks', 'wiki', 'slides', 'cron', 'projects'].includes(parts[0]) ? parts[0] : 'tasks'
   return { pid, top, parts: parts.slice(1).filter(Boolean) }
 }
 window.addEventListener('hashchange', () => {
@@ -113,6 +113,33 @@ export function prefetch(list, cur) {   // next, next+1, prev
   for (const id of [list[i + 1], list[i + 2], list[i - 1]]) if (id && commentCount(id)) loadComments(id)
 }
 
+// ---- the agent's stop, start and restart (ADR 0033); global mode only --------------------------
+export const actions = reactive({ enabled: false, unlocked: false, digits: 0 })
+export const loadActions = async () => {
+  try { Object.assign(actions, await raw('actions')) } catch { /* the top bar says that we are offline */ }
+}
+// The header is what a page of another site cannot send.
+async function post(path, body) {
+  try {
+    const r = await fetch('/api/' + path, { method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT),
+      headers: { 'content-type': 'application/json', 'x-cl9-action': '1' }, body: JSON.stringify(body || {}) })
+    const j = await r.json()
+    return r.ok ? '' : j.error || String(r.status)
+  } catch (e) { return String(e.message || e) }
+}
+// Both answer with why not, empty when it went well.
+export async function unlock(pin) {
+  const why = await post('unlock', { pin })
+  if (!why) actions.unlocked = true
+  return why
+}
+export async function act(uuid, name) {
+  const why = await post('p/' + encodeURIComponent(uuid) + '/agent/' + name)
+  if (why === 'locked') actions.unlocked = false
+  refreshProjects()
+  return why
+}
+
 // ---- live updates -----------------------------------------------------------------------------
 const pushed = (kind) => { newest[kind] = (newest[kind] || 0) + 1; pending[kind] = null }
 const link = createLink({
@@ -121,6 +148,7 @@ const link = createLink({
   onUp: () => refreshAll(),
   events: {
     ping: () => heard(),
+    agent: () => { heard(); refreshProjects() },   // an action began or ended, also on another project
     // Only for a project on another machine: whether what is shown is what is there now.
     state: (e) => {
       heard()

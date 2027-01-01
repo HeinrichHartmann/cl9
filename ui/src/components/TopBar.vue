@@ -1,6 +1,7 @@
 <script setup>
 import { onUnmounted, ref, watch } from 'vue'
 import { ago, hp, mode, refreshProjects, reload, route, store } from '../store.js'
+import { ordered, stateOf } from '../projects.js'
 const NAV = [['tasks', 'Tasks'], ['wiki', 'Wiki'], ['slides', 'Slides']]
 const open = ref(false)
 // A time of today without its date: a state of yesterday must not look like one of now.
@@ -24,7 +25,7 @@ watch(open, (now) => {
 })
 onUnmounted(() => clearInterval(timer))
 const away = (p) => (p.problem ? p.problem + (p.seen ? ', last seen ' + ago(p.seen) + ' ago' : '') : '')
-const pick = (id) => { open.value = false; location.hash = '#/p/' + encodeURIComponent(id) + '/' + route.value.top }
+const pick = (id) => { open.value = false; location.hash = '#/p/' + encodeURIComponent(id) + '/' + (route.value.top === 'projects' ? 'tasks' : route.value.top) }
 </script>
 
 <template>
@@ -42,7 +43,7 @@ const pick = (id) => { open.value = false; location.hash = '#/p/' + encodeURICom
   </header>
   <div v-if="open" class="picker-bg" @click="open = false">
     <div class="picker" @click.stop>
-      <a v-for="p in store.projects" :key="p.uuid + p.machine" class="pick" :class="{ on: p.uuid === route.pid }" @click="pick(p.uuid)">
+      <a v-for="p in ordered(store.projects)" :key="p.uuid + p.machine" class="pick" :class="{ on: p.uuid === route.pid, off: stateOf(p) === 'stopped' }" @click="pick(p.uuid)">
         <span class="pid">{{ p.short }}</span><span class="pname">{{ p.name }}
           <small v-if="p.machine || p.problem" class="where">{{ p.machine }}<b v-if="p.problem"> · {{ away(p) }}</b></small>
         </span>
@@ -50,6 +51,7 @@ const pick = (id) => { open.value = false; location.hash = '#/p/' + encodeURICom
         <span v-if="p.tasks_provider === 'none'" class="pn">no tasks</span>
         <span v-else-if="p.open !== null" class="pn">{{ p.open }} open</span>
       </a>
+      <a class="pick all" :href="hp('projects')" @click="open = false">All projects: stop, start, restart…</a>
     </div>
   </div>
 </template>

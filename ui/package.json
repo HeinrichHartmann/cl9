@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test src/md.test.js src/link.test.js"
+    "test": "node --test src/md.test.js src/link.test.js src/projects.test.js"
   },
   "dependencies": {
     "vue": "^3.5.0"

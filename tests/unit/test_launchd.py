@@ -100,3 +100,35 @@ def test_other_systems_are_refused(mac, monkeypatch):
     r = cl9("install")
     assert r.exit_code == 1 and "cl9 daemon run" in r.output and not (mac / "agents").exists()
     assert cl9("uninstall").output == "not installed\n"
+
+
+def installed_pin(mac: Path) -> str | None:
+    return plistlib.loads((mac / "agents/cl9d.plist").read_bytes()).get("EnvironmentVariables", {}).get("CL9D_PIN")
+
+
+def test_the_pin_is_kept_in_the_agents_file_only(mac, monkeypatch):
+    """ADR 0033: written by `install --pin`, kept by a later install, removed by `--pin ""`, never said."""
+    monkeypatch.setenv("CL9D_PIN", "9999")  # only `--pin` writes it
+    configure(mac, free_port())
+    plist = mac / "agents/cl9d.plist"
+    assert cl9("install").exit_code == 0 and installed_pin(mac) is None
+    assert "PIN for the UI's actions: not set" in cl9("status").output
+    r = cl9("install", "--pin", "4071")
+    assert r.exit_code == 0 and installed_pin(mac) == "4071" and "4071" not in r.output
+    assert plist.stat().st_mode & 0o777 == 0o600
+    plist.chmod(0o644)
+    assert cl9("install").exit_code == 0 and installed_pin(mac) == "4071" and plist.stat().st_mode & 0o777 == 0o600
+    said = cl9("status").output
+    assert "PIN for the UI's actions: set" in said and "4071" not in said
+    assert "4071" not in plistlib.loads(plist.read_bytes())["ProgramArguments"][-1]
+    assert cl9("install", "--pin", "").exit_code == 0 and installed_pin(mac) is None
+    assert sorted(p.name for p in (mac / "agents").iterdir()) == ["cl9d.plist"]
+    assert not any("4071" in p.read_text(errors="replace") for p in (mac / "home").rglob("*") if p.is_file())
+
+
+@pytest.mark.parametrize("pin", ["987", "abcd", "1234567890123"])
+def test_a_wrong_pin_is_refused_without_repeating_it(mac, pin):
+    for command in ("install", "run"):
+        r = cl9(command, "--pin", pin)
+        assert r.exit_code == 2 and "4 to 12 digits" in r.output and pin not in r.output
+    assert not (mac / "agents").exists()

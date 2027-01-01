@@ -200,10 +200,12 @@ def _schedule(stop: threading.Event, interval: float) -> None:
 class Servers:
     """The web UI, with one server for each configured address."""
 
-    def __init__(self, where: listen.Listen, local: bool = False):
+    def __init__(self, where: listen.Listen, local: bool = False, pin: str = ""):
         from . import ui  # the UI shows `overview`, so it imports this module
+        from .ui.control import Control
 
         self.where, self.serve, self.hub = where, ui.serve_global, ui.global_hub(local)
+        self.control = Control(self.hub, pin)
         self.up: dict[str, ThreadingHTTPServer] = {}
         self.said: dict[str, str] = {}  # address -> why it is not served, as last logged
 
@@ -215,7 +217,7 @@ class Servers:
             try:
                 if listen.taken(address, self.where.port):
                     raise OSError("the port is taken")
-                srv = self.serve(address, self.where.port, self.hub)
+                srv = self.serve(address, self.where.port, self.hub, self.control)
             except OSError as e:
                 if self.said.get(address) != str(e):
                     self.said[address] = str(e)
@@ -231,9 +233,9 @@ class Servers:
             srv.server_close()
 
 
-def run(local: bool = False) -> None:
+def run(local: bool = False, pin: str = "") -> None:
     """Schedule and serve until interrupted or SIGTERM. An address that cannot be served holds up nothing else. `local`: the
-    UI shows this machine's projects only."""
+    UI shows this machine's projects only. `pin`: without one the UI offers no actions (ADR 0033)."""
     where = listen.load()
     with locked():
         try:  # it could not tell what it has sent already (ADR 0026 §3)
@@ -245,7 +247,7 @@ def run(local: bool = False) -> None:
         stop = threading.Event()
         scheduler = threading.Thread(target=_schedule, args=(stop, env.daemon_round()), daemon=True)
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-        servers = Servers(where, local)
+        servers = Servers(where, local, pin)
         try:
             say(f"cl9 daemon: the schedule is {schedule.file()}")
             scheduler.start()

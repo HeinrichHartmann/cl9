@@ -25,7 +25,7 @@ FAKE_SSH = HERE / "bin" / "fake-ssh"  # other machines are folders in the sandbo
 DEV_CL9 = Path(sys.executable).parent / "cl9"  # the venv's editable build of the working tree
 REAL_PATHS = [Path.home() / ".cl9", Path.home() / ".claude/skills/cl9", Path.home() / ".agents/skills/cl9",
               Path.home() / "Library/LaunchAgents/cl9d.plist"]
-CLEARED = ("TMUX", "TMUX_PANE", "CL9_MSG_ID", "HC_TERMINAL_ID")
+CLEARED = ("TMUX", "TMUX_PANE", "CL9_MSG_ID", "HC_TERMINAL_ID", "CL9D_PIN")
 CLEARED_PREFIXES = ("CLAUDE_", "HERDR_", "BEADS_")
 
 

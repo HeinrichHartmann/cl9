@@ -52,11 +52,11 @@ cl9 broadcast [-p PROJECTS] [-l key=value]... [--local] [--yes] [--keep-going] [
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt), see "Broadcast"
 cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
 cl9 migrate tasks github [--public] [--retry-for 30m]        # carry all beads tickets over to GitHub issues, closed ones too; asks first; waits out rate limits
-cl9 ui [--host HOST] [--port PORT] [--no-open]                # read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
+cl9 ui [--host HOST] [--port PORT] [--no-open]                # mobile web UI: tasks, wiki, slides/, live via SSE; read-only; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every project of the registry, project selector on the logo
 cl9 global doctor [--fix]                                       # registry health; removes nothing
-cl9 daemon run [--host HOST] [--port PORT]                     # cl9d: the UI for all projects (port 8790) and the scheduled prompts
-cl9 daemon install | uninstall | status                        # the same as a launchd agent (macOS): at login, and again when it ends
+cl9 daemon run [--pin PIN]                                     # cl9d: the UI for all projects (port 8790) and the scheduled prompts
+cl9 daemon install [--pin PIN] | uninstall | status            # the same as a launchd agent (macOS): at login, and again when it ends
 cl9 cron list [--json]                                         # each scheduled prompt's next time and last result per project
 ```
 
@@ -121,7 +121,7 @@ args = ["--model", "sonnet"]                 # its own flags, used at every star
 ```bash
 cl9 agent start                # resumes the conversation, or begins one (also if it never had a turn); fails if it does not come up
 cl9 agent stop | restart       # not while it is working or blocked (--force); restart --outdated: only if its flags have changed
-cl9 agent restart --wait [S]   # restart when its turn has ended; gives up after S seconds (600)
+cl9 agent stop --wait [S]      # stop (or: restart --wait) when its turn has ended; gives up after S seconds (600)
 cl9 agent pin                  # inside a session you started yourself, or after /clear: make it the project's agent
 cl9 agent reset                # forget the conversation; the next start begins a new one
 ```
@@ -323,6 +323,14 @@ listen = ["127.0.0.1", "100.64.0.1"]    # e.g. this machine and its address in y
 There is no login: whoever reaches a listed address can read all projects. `0.0.0.0` is refused. An address that is not there yet,
 or whose port is taken, is tried again.
 On another system than macOS, run `cl9 daemon run` under your own supervisor.
+
+**Stop, start and restart from the UI** ([`docs/adr/0033-ui-agent-actions.md`](docs/adr/0033-ui-agent-actions.md)). The project selector ends in
+"All projects": every project by what its agent does (blocked, working, idle, stopped). The buttons need a PIN of 4 to 12 digits,
+given as `cl9 daemon run --pin PIN`, as `CL9D_PIN`, or to `cl9 daemon install --pin PIN`, which writes it into the launchd agent's file
+(mode 600; a later `install` keeps it, `--pin ""` removes it; `daemon status` says whether one is set). Without a PIN there are no buttons.
+The browser asks for it once per device. Stop and restart wait for the turn to end and can be cancelled while they wait; they do what
+`cl9 agent stop --wait` and `restart --wait` do. Projects on other machines have no buttons. The PIN guards against accidents, not against
+someone who can read your files; the UI speaks plain HTTP, so keep it to this machine and your private network.
 
 Types: development, project, domain, operations, research, publishing.
 

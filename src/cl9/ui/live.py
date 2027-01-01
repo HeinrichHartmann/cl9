@@ -284,6 +284,18 @@ class Hub:
                 self._live.pop(pid).close()
         return want
 
+    def find(self, pid: str) -> Project | Elsewhere:
+        """The project as it is listed now, without opening it. KeyError for one that is not."""
+        with self._lock:
+            return self._sync(self._load())[pid]
+
+    def publish(self, event: dict) -> None:
+        """To every open event stream, whichever project it is about."""
+        with self._lock:
+            feeds = list(self._live.values())
+        for lv in feeds:
+            lv.publish([event])
+
     def loaded(self) -> list[str]:
         return list(self._live)
 

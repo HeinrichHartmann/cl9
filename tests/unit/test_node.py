@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from cl9 import cli, index, node, resticignore
+from cl9 import actions, cli, index, node, resticignore
 from cl9.manifest import Manifest
 from cl9.project import Project
 from cl9.providers import account, nono
@@ -14,6 +14,11 @@ from cl9.providers.claude import ClaudeCode
 from cl9.providers.none import NoIsolation
 from cl9.providers.unix_user import UnixUser
 from cl9.state import STATE, State
+
+
+def may_start(project: Project, yes: bool) -> None:
+    """As `cl9 agent start` asks: on a terminal, and only there."""
+    actions._may_start(project, yes, cli._ask())
 
 
 @pytest.fixture
@@ -63,18 +68,18 @@ def test_a_malformed_file_is_an_error_and_nothing_left_to_it_starts(make, text):
     with pytest.raises(cli.PartError, match="node.toml"):
         p.isolation.argv(["true"])
     with pytest.raises(cli.click.ClickException, match="node.toml"):
-        cli._may_start(make(), True)
+        may_start(make(), True)
     own = make("none")  # it says its isolation itself: warned, and started
     assert [d.severity for d in own.diff("project") if "node.toml" in d.text] == ["warn"]
     assert own.isolation.argv(["true"]) == ["true"] and own.diff("isolation") == []
-    cli._may_start(own, False)
+    may_start(own, False)
 
 
 def test_a_malformed_file_keeps_what_was_agreed_to(make):
     default("nono")
-    cli._may_start(make("none"), True)
+    may_start(make("none"), True)
     node.file().write_text("[isolation")
-    cli._may_start(make("none"), False)
+    may_start(make("none"), False)
     assert State.load(make("none").path).isolation_agreed == "none"
 
 
@@ -97,17 +102,17 @@ def test_inside_nono_the_provider_is_nono_without_the_file(make, closed, monkeyp
     assert isinstance(p.isolation, nono.Nono) and p.diff("isolation") == []
     assert p.isolation.argv(["true"]) == ["true"]
     assert not any("node.toml" in d.text for d in p.diff("project"))
-    cli._may_start(p, False)
+    may_start(p, False)
     own = make("none")
     assert not any("node.toml" in d.text for d in own.diff("project"))
-    cli._may_start(own, False)
+    may_start(own, False)
 
 
 def test_outside_an_unreadable_file_is_an_error(make, closed):
     p = make()
     assert any(d.severity == "error" and "node.toml" in d.text for d in p.diff("project"))
     with pytest.raises(cli.click.ClickException, match="node.toml"):
-        cli._may_start(p, True)
+        may_start(p, True)
 
 
 def test_a_folder_of_a_cl9_user_is_unix_user_when_undeclared(make, monkeypatch):
@@ -128,7 +133,7 @@ def test_broadcast_yes_answers_agent_start(make, monkeypatch, tmp_path):
         idx.register(name, root)
     idx.save()
     monkeypatch.setattr(ClaudeCode, "status", lambda self: None)
-    monkeypatch.setattr(cli, "_start", lambda project: started.append(project.spec.name))
+    monkeypatch.setattr(actions, "_start", lambda project: started.append(project.spec.name))
     r = CliRunner().invoke(cli.main, ["broadcast", "--local", "--yes", "agent", "start"])
     assert r.exit_code == 0 and sorted(started) == ["mars", "venus"], r.output
 
@@ -157,16 +162,16 @@ def terminal(monkeypatch):
 
 def test_a_differing_project_is_asked_once_and_again_after_a_change(make, terminal):
     default("unix-user")
-    cli._may_start(make("none"), False)
+    may_start(make("none"), False)
     assert terminal == ["penny runs with none, this node's default is unix-user. Start it so?"]
     p = make("none")
     assert json.loads((p.path / STATE).read_text())["isolation"] == {"agreed": "none", "default": "unix-user"}
-    cli._may_start(p, False)
+    may_start(p, False)
     assert len(terminal) == 1
     default("nono")  # the node's default changed
-    cli._may_start(make("none"), False)
+    may_start(make("none"), False)
     assert len(terminal) == 2 and "default is nono" in terminal[1]
-    cli._may_start(make("unix-user"), False)  # the project's own changed
+    may_start(make("unix-user"), False)  # the project's own changed
     assert len(terminal) == 3
     assert State.load(p.path).isolation_agreed == "unix-user"
 
@@ -175,7 +180,7 @@ def test_a_differing_project_is_asked_once_and_again_after_a_change(make, termin
 def test_nothing_is_asked_without_a_difference(make, terminal, own, node_default):
     if node_default:
         default(node_default)
-    cli._may_start(make(own), False)
+    may_start(make(own), False)
     assert not terminal and not State.load(make(own).path).isolation_agreed
 
 
@@ -194,10 +199,10 @@ def test_yes_and_no_terminal(make, monkeypatch):
     monkeypatch.setattr(cli.sys, "stdin", type("T", (), {"isatty": lambda s: False})())
     p = make("none")
     with pytest.raises(cli.click.ClickException, match="pass --yes"):
-        cli._may_start(p, False)
+        may_start(p, False)
     assert not State.load(p.path).isolation_agreed
-    cli._may_start(p, True)
-    cli._may_start(make("none"), False)  # kept
+    may_start(p, True)
+    may_start(make("none"), False)  # kept
 
 
 def test_the_store_of_projects_that_name_none(make):

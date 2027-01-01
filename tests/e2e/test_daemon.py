@@ -242,3 +242,33 @@ def test_install_twice_port_in_use_uninstall(sandbox, daemons):
 def test_install_elsewhere_names_daemon_run(sandbox):
     r = sandbox.cl9("daemon", "install", check=False)
     assert r.returncode == 1 and "cl9 daemon run" in r.stderr
+
+
+def test_the_ui_stops_and_starts_an_agent(sandbox, tmux, daemons):
+    """ADR 0033, with the daemon as a process and a made-up PIN: the stop waits for the turn, the start resumes. The agent the
+    daemon starts does not get the PIN."""
+    p = make(sandbox, "p")
+    start(sandbox, p, FAKE_CLAUDE_DELAY="2")
+    sid, uid = pid_record(p)["session"], tomllib.loads((p / "cl9.toml").read_text())["uuid"]
+    d = daemons(env={"CL9D_PIN": "4071"})
+    url = d.url()
+    headers = {"X-CL9-Action": "1", "Origin": url.rstrip("/")}
+
+    def post(path: str, body: dict | None = None):
+        request = urllib.request.Request(url + path, json.dumps(body or {}).encode(), headers, method="POST")
+        with urllib.request.urlopen(request, timeout=30) as r:
+            return r.headers["set-cookie"]
+
+    headers["Cookie"] = post("api/unlock", {"pin": "4071"}).split(";")[0]
+    sandbox.cl9("send", "work", cwd=p)
+    wait_for(lambda: pid_record(p).get("state") == "working")
+    post(f"api/p/{uid}/agent/stop")
+    assert d.get("api/projects")[0]["action"] == {"name": "stop", "waiting": True}
+    wait_for(lambda: d.get("api/projects")[0]["action"] is None, timeout=30)
+    assert d.get("api/projects")[0]["master"] == "stopped" and not tmux.panes()
+    post(f"api/p/{uid}/agent/start")
+    wait_for(lambda: d.get("api/projects")[0]["action"] is None, timeout=60)
+    row = d.get("api/projects")[0]
+    assert row["error"] is None and row["master"] == "idle" and pid_record(p)["session"] == sid
+    assert "CL9D_PIN" not in tmux.run("show-environment", "-g").stdout
+    assert "4071" not in d.log.read_text()

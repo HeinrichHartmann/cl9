@@ -98,3 +98,24 @@ main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 40px); max-width: 1
 .pick .ms { font-size: 12px; color: var(--dim); }
 .pick .ms-working { color: var(--green); }
 .pick .ms-blocked { color: var(--red); }
+.pick.off { opacity: .6; }
+.pick.all { border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; color: var(--acc); font-weight: 600; }
+.group h3 { margin: 12px 2px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+.group h3.ms-blocked { color: var(--red); } .group h3.ms-working { color: var(--green); }
+.group h3 .n { background: var(--panel); border-radius: 8px; padding: 1px 7px; margin-left: 4px; }
+.proj { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.proj .t { flex: 1; min-width: 0; color: var(--fg); }
+.proj .doing { font-size: 13px; color: var(--amber); }
+.proj .btns { display: flex; gap: 6px; }
+.proj button, .pad button { background: #262b38; border: 1px solid var(--line); color: var(--fg); border-radius: 8px; font: 600 14px/1 system-ui; padding: 10px 14px; cursor: pointer; }
+.proj button.stop { color: var(--red); }
+.proj .meta, .proj .warn { flex-basis: 100%; margin: 0; }
+.pin-bg { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.6); }
+.pin { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px 24px 24px; display: flex; flex-direction: column; align-items: center; gap: 10px; user-select: none; -webkit-user-select: none; }
+.pin p { margin: 0; } .pin .note { color: var(--amber); min-height: 1.5em; }
+.pin .dots { display: flex; gap: 14px; margin-bottom: 8px; }
+.pin .dots span { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--acc); }
+.pin .dots span.on { background: var(--acc); }
+.pad { display: grid; grid-template-columns: repeat(3, 72px); gap: 12px 16px; }
+.pad button { height: 60px; font-size: 24px; padding: 0; touch-action: manipulation; }
+.pad button.ghost { background: none; border: 0; font-size: 14px; color: var(--dim); }

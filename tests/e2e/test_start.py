@@ -296,3 +296,20 @@ def test_without_the_hook_nothing_is_started(sandbox, tmux):
     (p / ".cl9/hooks/status.sh").write_text((p / ".cl9/hooks/status.sh").read_text() + "# older\n")  # outdated is no reason
     sandbox.cl9("agent", "start", cwd=p)
     assert sessions(tmux)
+
+
+def test_stop_waits_for_the_turn_to_end(sandbox, tmux):
+    p = make(sandbox, "p")
+    sandbox.cl9("agent", "start", cwd=p, env={"FAKE_CLAUDE_DELAY": "3"})
+    [session] = sessions(tmux)
+    tmux.run("new-window", "-d", "-t", session, "-n", "mine", "sleep 60")  # the owner's own, next to the agent
+    sandbox.cl9("send", "work", cwd=p)
+    wait_for(lambda: read_pid_file(p).get("state") == "working")
+    r = sandbox.cl9("agent", "stop", "--wait", "0.2", cwd=p, check=False)
+    assert r.returncode == 1 and "still working after 0.2 s, nothing stopped" in r.stderr and running(p)
+    r = sandbox.cl9("agent", "stop", "--wait", "--force", cwd=p, check=False)
+    assert r.returncode == 2 and "exclude each other" in r.stderr
+    began = time.monotonic()
+    assert "stopped" in sandbox.cl9("agent", "stop", "--wait", cwd=p).stdout
+    assert time.monotonic() - began > 1 and not running(p)
+    assert tmux.run("list-windows", "-t", session, "-F", "#{window_name}").stdout.split() == ["mine"]

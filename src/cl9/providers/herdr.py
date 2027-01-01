@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from collections.abc import Sequence
@@ -46,9 +47,12 @@ class Herdr(Terminals):
         return [env.hc(), "send", terminal, text]
 
     def close(self, terminal: str) -> None:
+        """End it and take it out of Herdr, with its pane: its tab, and the space, go when nothing else is in them."""
         ok, err = self._call([env.hc(), "kill", terminal], timeout=TIMEOUT)
         if not ok:
             raise ScreenError(f"hc kill failed: {err}")
+        with contextlib.suppress(ScreenError):  # it has ended; a Herdr that keeps it listed as finished does no harm
+            self._call([env.hc(), "rm", terminal], timeout=TIMEOUT)
 
     def send(self, terminal: str, text: str) -> None:
         """`hc send` pastes the text and presses enter itself."""

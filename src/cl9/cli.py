@@ -11,8 +11,8 @@ import shlex
 import shutil
 import sys
 import termios
-import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import TextIO
@@ -21,6 +21,7 @@ import click
 
 from . import (
     __version__,
+    actions,
     daemon,
     doctor,
     env,
@@ -229,30 +230,16 @@ def info(project: Project, as_json: bool) -> None:
     click.echo(f"{projects.short(m.uuid, projects.registered())}  {m.name:<24} {m.type:<12} {labels}  standard {m.standard}  agent {shlex.join([m.agent.provider, *m.agent.args])}  master {state or '-'}  {project.path}")
 
 
-def _set_status(project: Project, value: str) -> None:
-    if project.spec.standard < STANDARD:
-        raise click.ClickException("needs `cl9 doctor --fix`")
-    project.spec.labels["status"] = value
-    project.save()
-    click.echo(f"{project.spec.name}: status={value}")
-
-
-def _activate(project: Project) -> None:
-    """Whoever starts an agent wants the project active; one that is stays untouched."""
-    if project.spec.labels.get("status") != "active":
-        _set_status(project, "active")
-
-
 @command(BOTH, "activate", changes=True)
 def activate(project: Project) -> None:
     """Mark this project active (label status=active): it is restored after a reboot."""
-    _set_status(project, "active")
+    actions.set_status(project, "active")
 
 
 @command(BOTH, "deactivate", changes=True)
 def deactivate(project: Project) -> None:
     """Mark this project inactive (label status=inactive)."""
-    _set_status(project, "inactive")
+    actions.set_status(project, "inactive")
 
 
 AGENT = group(BOTH, "agent", "Start and end this project's agent. Nothing here changes the project: that is `doctor`'s.")
@@ -263,47 +250,38 @@ AGENT = group(BOTH, "agent", "Start and end this project's agent. Nothing here c
 def agent_start(project: Project, yes: bool = False) -> None:
     """Start the agent in the environment and isolation the project declares, with its conversation. Fails when any of it is not
     there, or the agent does not come up. Never sends input. Sets the project active."""
-    if rec := project.agent.status():
-        if project.spec.standard >= STANDARD:
-            _activate(project)
-        click.echo(f"{project.spec.name}: already running in {rec.terminal}")
-        return
-    _may_start(project, yes)
-    _start(project)
+    actions.start(project, yes, _ask())
+
+
+def _wait_option(then: str) -> Callable:
+    return click.option("--wait", metavar="[SECONDS]", type=click.FloatRange(min=0), is_flag=False, flag_value=actions.WAIT,
+                        help=f"Wait up to SECONDS ({actions.WAIT:g}) while it is working or blocked, then {then}")
+
+
+def _ask() -> actions.Ask:
+    return click.confirm if sys.stdin.isatty() else None
 
 
 @command(AGENT, "stop", changes=True)
 @click.option("--force", is_flag=True, help="Also when it is working or waits for an answer")
-def agent_stop(project: Project, force: bool) -> None:
+@_wait_option("stop")
+def agent_stop(project: Project, force: bool, wait: float | None) -> None:
     """End the agent. Its conversation is kept, and the next start goes on with it."""
-    if project.agent.status() is None:
-        click.echo(f"{project.spec.name}: not running")
-        return
-    _stop(project, force)
-    click.echo(f"{project.spec.name}: stopped")
+    if force and wait is not None:
+        raise click.UsageError("--wait and --force exclude each other")
+    actions.stop(project, force, wait)
 
 
 @command(AGENT, "restart", changes=True, passes_yes=True)
 @click.option("--force", is_flag=True, help="Also when it is working or waits for an answer")
 @click.option("--outdated", is_flag=True, help="Only when it runs with other flags than the project declares")
 @click.option("--yes", is_flag=True, help="Start it also when its isolation differs from this node's default, without asking")
-@click.option("--wait", metavar="[SECONDS]", type=click.FloatRange(min=0), is_flag=False, flag_value=600,
-              help="Wait up to SECONDS (600) while it is working or blocked, then restart")
+@_wait_option("restart")
 def agent_restart(project: Project, force: bool, outdated: bool, wait: float | None, yes: bool = False) -> None:
     """End the agent and start it again with its conversation. Does nothing when it is not running."""
     if force and wait is not None:
         raise click.UsageError("--wait and --force exclude each other")
-    if project.agent.status() is None:
-        click.echo(f"{project.spec.name}: not running")
-        return
-    if outdated and not project.agent.outdated():
-        click.echo(f"{project.spec.name}: up to date")
-        return
-    _may_start(project, yes)  # before the agent is ended: a no leaves it running
-    if wait is not None:
-        _wait_for_turn(project, wait)
-    _stop(project, force)
-    _start(project)
+    actions.restart(project, force, outdated, wait, yes, _ask())
 
 
 @command(AGENT, "pin", changes=True)
@@ -332,63 +310,6 @@ def agent_reset(project: Project) -> None:
     old, project.state.session = project.state.session, ""
     project.state.save(project.path)
     click.echo(f"{project.spec.name}: " + (f"forgot {old}; the next start begins a new conversation" if old else "there was none"))
-
-
-def _may_start(project: Project, yes: bool) -> None:
-    """A project whose own isolation differs from the node's default is started after a yes, which is kept until either of the
-    two changes (ADR 0031 §2). Binary: no isolation ranks above another."""
-    m, node = project.spec, project.node
-    if m.standard < STANDARD:
-        raise click.ClickException("needs `cl9 doctor --fix`")
-    if project.node_blocks:
-        raise click.ClickException(node.problem)
-    if node.problem or node.unseen:  # nothing to compare with: what was agreed to stays
-        return
-    differs = bool(m.isolation and node.isolation) and m.isolation != node.isolation
-    now = (m.isolation, node.isolation) if differs else ("", "")
-    if now == (project.state.isolation_agreed, project.state.isolation_default):
-        return
-    if differs and not yes:
-        question = f"{m.name} runs with {m.isolation}, this node's default is {node.isolation}. Start it so?"
-        if not sys.stdin.isatty():
-            raise click.ClickException(f"{question} Nothing started: answer on a terminal, or pass --yes")
-        if not click.confirm(question):
-            raise click.ClickException("not agreed to, nothing started")
-    project.state.isolation_agreed, project.state.isolation_default = now
-    project.state.save(project.path)
-
-
-def _start(project: Project) -> None:
-    m = project.spec
-    if why := migration.hindrance(project.path):
-        raise click.ClickException(why)
-    _activate(project)
-    try:
-        project.agent.start()
-    except PartError as e:
-        raise click.ClickException(str(e)) from None
-    click.echo(f"{m.name}: started in {m.screen_manager}")
-    for d in project.isolation.diff():  # only told here: to change it is `doctor`'s
-        click.echo(f"  {d.severity} isolation: {d.text}")
-
-
-def _stop(project: Project, force: bool) -> None:
-    rec = project.agent.status()
-    if rec and rec.state in sending.BUSY and not force:
-        raise click.ClickException(f"the agent is {rec.state}; wait, or use --force")
-    try:
-        project.agent.stop()
-    except PartError as e:
-        raise click.ClickException(str(e)) from None
-
-
-def _wait_for_turn(project: Project, seconds: float) -> None:
-    """Until the agent neither works nor waits for an answer, as its hook says; the same under every screen manager."""
-    end = time.monotonic() + seconds
-    while (rec := project.agent.status()) and rec.state in sending.BUSY:
-        if time.monotonic() >= end:
-            raise click.ClickException(f"the agent is still {rec.state} after {seconds:g} s, nothing restarted")
-        time.sleep(0.5)
 
 
 def _working_project() -> Project | None:
@@ -1103,10 +1024,27 @@ def daemon_() -> None:
     """cl9d: the web UI for all projects and the scheduled prompts of ~/.cl9/cron.toml."""
 
 
+def _check_pin(ctx: click.Context, param: click.Parameter, value: str | None) -> str | None:
+    if value:
+        _valid_pin(value)
+    return value
+
+
+def _valid_pin(pin: str) -> None:
+    if not re.fullmatch(r"[0-9]{4,12}", pin):  # the value is not repeated
+        raise click.UsageError("the PIN must be 4 to 12 digits")
+
+
 @daemon_.command("run")
-def daemon_run() -> None:
+@click.option("--pin", metavar="PIN", callback=_check_pin, help="4 to 12 digits; with it the UI offers who knows it to stop, start and "
+              "restart agents. Also from CL9D_PIN. Without one there are no such actions")
+def daemon_run(pin: str | None) -> None:
     """Serve the UI, where ~/.cl9/daemon.toml says, and send what is due, in the foreground."""
-    daemon.run(click.get_current_context().meta[LOCAL_ONLY])
+    said = os.environ.pop("CL9D_PIN", "")  # taken out: what the daemon starts, agents too, must not inherit it
+    if pin is None and said:
+        _valid_pin(said)
+        pin = said
+    daemon.run(click.get_current_context().meta[LOCAL_ONLY], pin or "")
 
 
 def _own_path() -> str:
@@ -1119,13 +1057,15 @@ def _own_path() -> str:
 
 
 @daemon_.command("install")
-def daemon_install() -> None:
+@click.option("--pin", metavar="PIN", callback=_check_pin, help="4 to 12 digits for the UI's stop, start and restart, written into the "
+              "agent's file. Without this option the one there is kept; \"\" removes it")
+def daemon_install(pin: str | None) -> None:
     """Run `cl9 daemon run` as a launchd agent (macOS): now, at every login, and again when it ends."""
     if not launchd.supported():
         raise click.ClickException("`install` needs launchd (macOS); run `cl9 daemon run` under your own supervisor")
     where = listen.load()
     try:
-        busy = launchd.install(_own_path(), where, daemon.log_file())
+        busy = launchd.install(_own_path(), where, daemon.log_file(), pin)
     except PartError as e:
         raise click.ClickException(str(e)) from None
     click.echo(f"installed {launchd.agent_file()}; log: {daemon.log_file()}")
@@ -1150,6 +1090,8 @@ def daemon_status() -> None:
     if launchd.supported():  # elsewhere the host's own supervisor runs it, which cl9 does not know
         there = launchd.agent_file().exists()
         click.echo(f"launchd agent: {f'installed ({launchd.agent_file()})' if there else 'not installed'}")
+        if there:
+            click.echo(f"PIN for the UI's actions: {'set' if launchd.pin() else 'not set'}")
     running = daemon.running()
     click.echo(f"daemon: {'running' if running else 'not running'}")
     try:
