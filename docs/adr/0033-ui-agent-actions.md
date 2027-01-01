@@ -18,15 +18,17 @@ address, so a write action is reachable from the network.
    tabs the owner opened there are left alone. The UI's stop is this, run in the daemon in a thread per project, not as a
    subprocess; the row shows "stopping after this turn" with a cancel. Start resumes the recorded conversation; restart is
    `restart --wait`. One code path for CLI and UI.
-3. **Three states**, from the status the hook writes: **working** (in a turn, or blocked on a question), **idle** (running,
-   waiting), **stopped** (the project is known, no agent runs). The projects page lists them in that order; the project
-   dropdown shows working and idle first and stopped ones below.
+3. **The states are the ones the status hook already writes** (ADR 0006); none is added or merged: **blocked** (waiting for the
+   owner: a permission prompt or a question), **working** (in a turn), **idle** (running, waiting), **stopped** (the project is
+   known, no agent runs; also never started). The projects page groups them in that order; the dropdown shows blocked, working
+   and idle first and stopped ones below. "Stopping after this turn" is the label of a pending action, not a state. The UI does
+   not say "active": that word is the project's status label and the registry's location state.
 4. **A projects page**, reached from the dropdown's last entry: one row per project with its state and the buttons that
-   apply (stopped: start; idle or working: stop, restart). The dropdown stays a switcher; nothing is edited in it.
-5. **A PIN for the actions.** The daemon takes a PIN from its configuration (`~/.cl9/daemon.toml`, the operator's file; never
-   committed, never in the repository). Reading needs none. The first action asks for it on a keypad (as in Penny); a cookie
-   derived from the PIN (HMAC) then unlocks actions on that device; changing the PIN invalidates every cookie. Five wrong tries
-   lock it for 30 s. Without a PIN configured, the UI shows no actions.
+   apply (stopped: start; blocked, working or idle: stop, restart). The dropdown stays a switcher; nothing is edited in it.
+5. **A PIN for the actions.** The daemon takes it as an argument, `cl9 daemon run --pin PIN` or the environment variable
+   `CL9D_PIN`; cl9 writes it nowhere. Reading needs none. The first action asks for it on a keypad (as in Penny); a cookie
+   derived from the PIN (HMAC) then unlocks actions on that device; another PIN invalidates every cookie. Five wrong tries
+   lock it for 30 s. Without a PIN, the UI shows no actions and refuses them.
 6. **Against cross-site requests**: an action is a POST that carries a header the page sets and that a foreign site cannot;
    the server also checks `Origin`. The cookie is `SameSite=Strict`.
 
