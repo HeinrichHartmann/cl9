@@ -39,7 +39,8 @@ def test_a_name_or_the_beginning_of_a_uuid(which, found):
 @pytest.mark.parametrize(("which", "why"), [
     ("b0a1", "fits several"),  # two uuids begin so
     ("77c", "at least 4"), ("nobody", "no project"), ("1", "no project"), ("", "no project")])
-def test_it_must_fit_exactly_one(which, why):
+def test_it_must_fit_exactly_one(which, why, tmp_path, monkeypatch):
+    monkeypatch.setenv("CL9_HOME", str(tmp_path))  # the message reads the registry
     with pytest.raises(LookupError, match=why):
         projects.resolve(which, reg((MATH, "Math"), (PENNY, "Penny"), (TWIN, "Other")))
 

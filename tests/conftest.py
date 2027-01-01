@@ -7,6 +7,12 @@ from pathlib import Path
 import pytest
 
 
+def pytest_configure():
+    """Without a test's own CL9_HOME, also when a thread outlives the test that set it, cl9's state is in a place where
+    nothing can be read or written: never the real ~/.cl9."""
+    os.environ["CL9_HOME"] = f"{os.devnull}/no-cl9-home"
+
+
 @pytest.fixture(autouse=True)
 def no_sandbox_of_our_own(monkeypatch):
     """The suite may be run by an agent in nono: cl9 under test is not inside it, unless a test says so."""
