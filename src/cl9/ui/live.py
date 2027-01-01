@@ -257,6 +257,8 @@ class Hub:
         self._there: dict[str, dict] = {}  # uuid -> what its machine said last, as `registry.view` gives it
         self._asked: dict[Location, float] = {}  # machine -> when it was asked last
         self._asking: set[Location] = set()
+        self._askers: list[threading.Thread] = []
+        self._stopping = False
 
     def get(self, pid: str) -> Feed:
         with self._lock:
@@ -332,11 +334,15 @@ class Hub:
     def _look(self, machines: set[Location]) -> None:
         """Ask those not asked lately, each on its own: one that does not answer holds up no other. Under the lock."""
         now = time.monotonic()
+        if self._stopping:
+            return
+        self._askers = [t for t in self._askers if t.is_alive()]
         for m in machines - self._asking:
             if now - self._asked.get(m, -LOOK_EVERY) >= LOOK_EVERY:
                 self._asked[m] = now
                 self._asking.add(m)
-                threading.Thread(target=self._ask, args=(m,), daemon=True).start()
+                self._askers.append(threading.Thread(target=self._ask, args=(m,), daemon=True))
+                self._askers[-1].start()
 
     def _ask(self, machine: Location) -> None:
         try:
@@ -348,12 +354,15 @@ class Hub:
     def stop(self) -> None:
         """End every feed, and wait for what they run."""
         with self._lock:
-            feeds = list(self._live.values())
+            self._stopping = True
+            feeds, askers = list(self._live.values()), list(self._askers)
             self._live.clear()
         for lv in feeds:
             lv.close()
         for lv in feeds:
             lv.join()
+        for t in askers:
+            t.join()
 
 
 def _twice(current: Projects) -> set[str]:

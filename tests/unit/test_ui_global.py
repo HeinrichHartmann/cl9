@@ -181,3 +181,25 @@ def test_the_schedule_is_shown_and_cannot_be_written(fleet):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_stopped_hub_asks_no_machine_any_more(monkeypatch):
+    """`stop` waits for a question under way: nothing of the hub goes on after it."""
+    asked, answer = [], threading.Event()
+
+    def view(machine):
+        answer.wait(10)
+        asked.append(machine)
+        return [], None
+
+    monkeypatch.setattr(live.registry, "view", view)
+    hub = live.Hub(list)
+    with hub._lock:
+        hub._look({"server"})
+    threading.Timer(0.2, answer.set).start()
+    hub.stop()
+    assert asked == ["server"]
+    with hub._lock:
+        hub._asked.clear()
+        hub._look({"server"})
+    assert not any(t.is_alive() for t in hub._askers) and asked == ["server"]
