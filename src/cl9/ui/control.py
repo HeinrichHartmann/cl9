@@ -82,10 +82,12 @@ class Control:
             return token(self._pin)
 
     # -- the actions ----------------------------------------------------------------------------
-    def rows(self, listing: list[dict]) -> list[dict]:
+    def rows(self) -> list[dict]:
         """The project list with what is pending and what went wrong."""
+        jobs = dict(self.jobs)  # before the states are read: an action that ends meanwhile must not show the state from before it
+        listing = self.hub.listing()
         for row in listing:
-            job = self.jobs.get(row["uuid"])
+            job = jobs.get(row["uuid"])
             row["action"] = {"name": job.name, "waiting": job.name != "start" and job.turn.waiting} if job else None
             row["error"] = self.errors.get(row["uuid"])
         return listing

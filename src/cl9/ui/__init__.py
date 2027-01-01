@@ -168,7 +168,7 @@ def make_handler(hub: Hub, single: str | None, control: Control | None = None) -
                         self._json({"mode": "single" if single else "global",
                                     "name": hub.listing()[0]["name"] if single else "cl9"})
                     case ["api", "projects"]:
-                        self._json(control.rows(hub.listing()) if control else hub.listing())
+                        self._json(control.rows() if control else hub.listing())
                     case ["api", "actions"]:
                         self._json(control.state(self._cookie()) if control else {"enabled": False, "unlocked": False, "digits": 0})
                     case ["api", "cron"] if not single:  # what `cl9 cron list` shows; there is nothing to write with

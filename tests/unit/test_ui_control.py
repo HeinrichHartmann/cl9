@@ -221,6 +221,24 @@ def test_restart_and_what_goes_wrong_is_said_in_the_row(server, agent):
     assert web.row()["error"] is None
 
 
+def test_an_action_that_ends_while_the_list_is_read_is_still_pending_there(server, agent, monkeypatch):
+    """Else the row would show the state from before the action, and nothing pending."""
+    web = server()
+    web.unlock()
+    agent.hold.clear()
+    web.act("start")
+    listing = web.control.hub.listing
+
+    def slow() -> list[dict]:
+        rows = listing()
+        agent.hold.set()
+        wait_for(lambda: not web.control.jobs)
+        return rows
+
+    monkeypatch.setattr(web.control.hub, "listing", slow)
+    assert web.row()["action"] == {"name": "start", "waiting": False}
+
+
 def test_open_streams_are_told(server, agent):
     web = server()
     web.unlock()

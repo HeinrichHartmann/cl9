@@ -100,16 +100,19 @@ main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 40px); max-width: 1
 .pick .ms-blocked { color: var(--red); }
 .pick.off { opacity: .6; }
 .pick.all { border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; color: var(--acc); font-weight: 600; }
-.group h3 { margin: 12px 2px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
-.group h3.ms-blocked { color: var(--red); } .group h3.ms-working { color: var(--green); }
-.group h3 .n { background: var(--panel); border-radius: 8px; padding: 1px 7px; margin-left: 4px; }
-.proj { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.proj .line { display: flex; align-items: center; gap: 10px; }
 .proj .t { flex: 1; min-width: 0; color: var(--fg); }
-.proj .doing { font-size: 13px; color: var(--amber); }
 .proj .btns { display: flex; gap: 6px; }
+.proj .status { display: flex; align-items: center; gap: 10px; min-height: 30px; margin-top: 4px; font-size: 13px; }
+.proj .st { color: var(--dim); } .proj .st.ms-blocked { color: var(--red); } .proj .st.ms-working { color: var(--green); }
+.proj .doing { flex: 1; min-width: 0; color: var(--amber); }
+.spin { display: inline-block; width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; border: 2px solid var(--line); border-top-color: var(--amber); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .proj button, .pad button { background: #262b38; border: 1px solid var(--line); color: var(--fg); border-radius: 8px; font: 600 14px/1 system-ui; padding: 10px 14px; cursor: pointer; }
 .proj button.stop { color: var(--red); }
-.proj .meta, .proj .warn { flex-basis: 100%; margin: 0; }
+.proj button:disabled { opacity: .35; cursor: default; }
+.proj button.cancel { padding: 7px 12px; }
+.proj .meta, .proj .warn { margin: 0; }
 .pin-bg { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.6); }
 .pin { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px 24px 24px; display: flex; flex-direction: column; align-items: center; gap: 10px; user-select: none; -webkit-user-select: none; }
 .pin p { margin: 0; } .pin .note { color: var(--amber); min-height: 1.5em; }

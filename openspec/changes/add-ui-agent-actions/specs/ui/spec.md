@@ -62,15 +62,21 @@ the schedule or to send a prompt.
 ## ADDED Requirements
 
 ### Requirement: A projects page
-The UI for all projects SHALL have a projects page, reached from the selector's last entry, with one row per project, grouped in this order by the
-state the status hook records: blocked, working, idle, stopped (no agent process, also never started). It SHALL NOT call any of them active.
+The UI for all projects SHALL have a projects page, reached from the selector's last entry, with one row per project showing the state the status
+hook records, listed in this order: blocked, working, idle, stopped (no agent process, also never started). It SHALL NOT call any of them active.
+The order SHALL be taken when the page is loaded or refreshed; while it is open a row MUST NOT move, and a new state SHALL only change that row.
 
-#### Scenario: Grouped
+#### Scenario: Order
 - **WHEN** one agent is idle, one blocked and one project never started
-- **THEN** the page lists the blocked, then the idle, then the never started one under stopped
+- **THEN** the page lists the blocked, then the idle, then the never started one as stopped
+
+#### Scenario: Rows stay
+- **WHEN** an idle agent is stopped while the page is open
+- **THEN** its row stays in place and says stopped, until the page is loaded or refreshed
 
 ### Requirement: The buttons of the projects page
-With actions enabled a stopped project SHALL offer start, the others stop and restart; a project on another machine SHALL offer none. A stop or
+With actions enabled a stopped project SHALL offer start, the others stop and restart; a project on another machine SHALL offer none. From the press
+until the action is done the row SHALL show a spinner and what is happening, with its buttons disabled; an error SHALL show on that row. A stop or
 restart of a blocked or working agent SHALL be asked about first, and while it waits the row SHALL say so and offer cancel.
 
 #### Scenario: Stop a working agent

@@ -114,9 +114,9 @@ export function prefetch(list, cur) {   // next, next+1, prev
 }
 
 // ---- the agent's stop, start and restart (ADR 0033); global mode only --------------------------
-export const actions = reactive({ enabled: false, unlocked: false, digits: 0 })
+export const actions = reactive({ known: false, enabled: false, unlocked: false, digits: 0 })
 export const loadActions = async () => {
-  try { Object.assign(actions, await raw('actions')) } catch { /* the top bar says that we are offline */ }
+  try { Object.assign(actions, await raw('actions'), { known: true }) } catch { /* the top bar says that we are offline */ }
 }
 // The header is what a page of another site cannot send.
 async function post(path, body) {
@@ -136,7 +136,7 @@ export async function unlock(pin) {
 export async function act(uuid, name) {
   const why = await post('p/' + encodeURIComponent(uuid) + '/agent/' + name)
   if (why === 'locked') actions.unlocked = false
-  refreshProjects()
+  await refreshProjects()
   return why
 }
 
@@ -232,9 +232,14 @@ async function start() {
   }
   ready.value = true
 }
+let asked = 0, applied = 0   // of the project list: a slow older answer does not replace a newer one
 export const refreshProjects = async () => {
   if (mode.value !== 'global') return
-  try { store.projects = await raw('projects') } catch { /* the list stays; the top bar says that we are offline */ }
+  const n = ++asked
+  try {
+    const list = await raw('projects')
+    if (n > applied) { applied = n; store.projects = list }
+  } catch { /* the list stays; the top bar says that we are offline */ }
 }
 
 export const ago = (s) => {

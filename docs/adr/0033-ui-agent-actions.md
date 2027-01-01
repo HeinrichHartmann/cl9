@@ -20,11 +20,13 @@ address, so a write action is reachable from the network.
    `restart --wait`. One code path for CLI and UI.
 3. **The states are the ones the status hook already writes** (ADR 0006); none is added or merged: **blocked** (waiting for the
    owner: a permission prompt or a question), **working** (in a turn), **idle** (running, waiting), **stopped** (the project is
-   known, no agent runs; also never started). The projects page groups them in that order; the dropdown shows blocked, working
+   known, no agent runs; also never started). The projects page lists them in that order; the dropdown shows blocked, working
    and idle first and stopped ones below. "Stopping after this turn" is the label of a pending action, not a state. The UI does
    not say "active": that word is the project's status label and the registry's location state.
 4. **A projects page**, reached from the dropdown's last entry: one row per project with its state and the buttons that
    apply (stopped: start; blocked, working or idle: stop, restart). The dropdown stays a switcher; nothing is edited in it.
+   The order is taken when the page is loaded or refreshed, and rows do not move while it is open: a new state only changes
+   the row's label. A pressed button shows a spinner on its row at once and disables the row's buttons until the action is done.
 5. **A PIN for the actions.** The daemon takes it as an argument, `cl9 daemon run --pin PIN` or the environment variable
    `CL9D_PIN`; cl9 writes it nowhere. Reading needs none. The first action asks for it on a keypad (as in Penny); a cookie
    derived from the PIN (HMAC) then unlocks actions on that device; another PIN invalidates every cookie. Five wrong tries
