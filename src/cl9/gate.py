@@ -4,7 +4,6 @@ the calling project: nothing is implemented here, and nothing asks whether it ru
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
@@ -25,8 +24,6 @@ def _caller():
 def main(ctx: click.Context) -> None:
     """What reaches other projects, also from inside the sandbox."""
     privileges.drop()
-    if path := env.gate_path():
-        os.environ["PATH"] = path
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
 
@@ -37,7 +34,7 @@ def main(ctx: click.Context) -> None:
 def send(project: str, text: str) -> None:
     """Send TEXT to the master session of PROJECT, as `cl9 -p PROJECT send`; prints the msg id."""
     caller, target = _caller(), cli.other(project)
-    sender = "" if target.path == caller.path else caller.spec.name
+    sender = None if target.path == caller.path else caller
     cli.send(target, text, force=False, msg_id=msgs.new_id(), sender=sender)
 
 

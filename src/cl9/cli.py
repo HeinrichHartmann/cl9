@@ -393,7 +393,7 @@ def _wait_for_turn(project: Project, seconds: float) -> None:
 @command(BOTH, "send", changes=True, once=lambda: {"msg_id": msgs.new_id()})
 @click.argument("text")
 @click.option("--force", is_flag=True, help="Send even when the master is working or blocked")
-def send(project: Project, text: str, force: bool, msg_id: str, sender: str = "") -> None:
+def send(project: Project, text: str, force: bool, msg_id: str, sender: Project | None = None) -> None:
     """Send TEXT to this project's master session, plus a reply instruction; prints the msg id."""
     text = text.rstrip()
     if not text:
@@ -433,15 +433,52 @@ MSG = group(BOTH, "msg", "Messages sent to this project's master and the replies
 @click.option("-f", "--file", "file", type=click.Path(dir_okay=False, path_type=Path), help="Reply text file (default: stdin)")
 @click.option("--status", "state", type=click.Choice(msgs.STATUSES), default="done", show_default=True)
 def msg_reply(project: Project, msg_id: str, file: Path | None, state: str) -> None:
-    """Reply to message MSG_ID (text from FILE or stdin); a further reply is added below the earlier ones."""
-    if not msgs.sent_path(project.path, msg_id).exists():
+    """Reply to message MSG_ID (text from FILE or stdin); a further reply is added below the earlier ones. A message from
+    another project gets it there too, and its master is told."""
+    sent = msgs.read(msgs.sent_path(project.path, msg_id))
+    if sent is None:
         raise click.ClickException(f"no message {msg_id} was sent to this project")
     try:
         body = file.read_text() if file and str(file) != "-" else sys.stdin.read()
     except OSError as e:
         raise click.ClickException(str(e)) from None
+    sender = _sender(project, sent[0])
+    if sender:  # first: where that is refused, nothing is written, and the same reply goes through `cl9-gate`
+        msgs.add_reply(sender.path, project.spec.name, msg_id, state, body)
     msgs.add_reply(project.path, project.spec.name, msg_id, state, body)
     click.echo(f"replied to {msg_id} ({state})")
+    if sender:
+        click.echo(f"delivered to {sender.spec.name}{_tell(sender, project, msg_id, state)}")
+
+
+def _sender(project: Project, header: dict[str, str]) -> Project | None:
+    """The other project a message came from; None for the owner's, and for one that is not here any more, which is said."""
+    which = header.get("from-uuid") or header.get("from")
+    if not which:
+        return None
+    try:
+        sender = other(which)
+    except click.ClickException as e:
+        if index.load().denied:  # not gone: closed to us
+            raise
+        click.echo(f"not delivered to {header.get('from')}: {e.format_message()}", err=True)
+        return None
+    return None if sender.path.resolve() == project.path.resolve() else sender
+
+
+def _tell(sender: Project, replier: Project, msg_id: str, state: str) -> str:
+    """The note about a reply, typed as a message is; what is added to `delivered to ...` when it could not be."""
+    try:
+        sending.notify(sender, f"{' '.join(replier.spec.name.split())} replied ({state}) to message {msg_id}: `cl9 msg show {msg_id}`")
+    except sending.NotRunning:
+        return "; its agent is not running, so it was not told"
+    except sending.NoTerminal:
+        return "; its agent is in no screen manager, so it was not told"
+    except sending.Busy as e:
+        return f"; its agent is {e.state}, so it was not told"
+    except sending.SendError as e:
+        return f"; telling its agent failed: {e}"
+    return " and told its agent"
 
 
 @command(MSG, "ls", changes=False)
@@ -465,8 +502,12 @@ def msg_show(project: Project, msg_id: str, as_json: bool) -> None:
     if as_json:
         click.echo(json.dumps(s))
         return
-    click.echo(f"{msg_id}: {'sent' if s['sent'] else 'not sent'}, "
-               + (f"replied ({s['status'] or '-'})" if s["replied"] else "not replied"))
+    replied = f"replied ({s['status'] or '-'})" if s["replied"] else "not replied"
+    if s["replied"] and not s["sent"]:  # the reply to what was sent from here
+        replied = f"reply received ({s['status'] or '-'})"
+    else:
+        replied = f"{'sent' if s['sent'] else 'not sent'}, {replied}"
+    click.echo(f"{msg_id}: {replied}")
     if s["reply"]:
         click.echo(s["reply"])
 

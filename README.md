@@ -173,10 +173,9 @@ cl9-gate task PROJECT "TITLE" [-d TEXT | -f -]  # as `cl9 task create --to PROJE
 cl9-gate reply ID [--status ...] < answer       # as `cl9 msg reply ID`
 ```
 
-nono runs it outside the agent's sandbox, under one of its own that may write the projects of this machine, and reach the terminal
-manager and the network. `cl9 doctor --fix` writes that rule into the agreed copy of the rules (`.cl9/isolation.agreed.json`); it names
-the installed `cl9-gate`, the projects' folders and the `PATH` for what it starts, so after registering a project or updating tools
-`cl9 doctor` says the rule is out of date, and the next start uses the new one. There is no `--force` and no `--public` through the gate.
+nono runs it outside the agent's sandbox, unrestricted: its few subcommands are the guard. `cl9 doctor --fix` writes that rule into the
+agreed copy of the rules (`.cl9/isolation.agreed.json`), and the next start uses it. A reply to another project's message reaches that
+project too, and its idle agent is told. There is no `--force` and no `--public` through the gate.
 Only projects of this machine, and no project with a Unix user of its own, for now.
 
 **A Unix user of its own.** With `provider = "unix-user"` under `[isolation]` in `cl9.toml`, a project runs as a Linux user of its own in

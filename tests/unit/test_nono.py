@@ -1,6 +1,7 @@
 """The nono providers with a stand-in for nono. The real one: tests/e2e/test_nono_real.py."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -46,7 +47,7 @@ def test_the_preset_is_written_once_and_used(make, preset):
         p.agent.command()
     p.isolation.fix()
     rules, approved = p.path / nono.RULES, p.path / nono.AGREED
-    assert rules.read_text() == PRESET[preset or "project"] and same(nono_gate.remove(approved.read_text()), PRESET[preset or "project"])
+    assert rules.read_text() == PRESET[preset or "project"] and same(nono_gate.remove(approved.read_text()), nono_gate.remove(PRESET[preset or "project"]))
     assert "cl9-gate" in json.loads(approved.read_text())["command_policies"]["commands"]
     line = p.agent.command()
     assert line[1:7] == ["-s", "run", "--profile", str(approved), "--allow-cwd", "--"]
@@ -194,3 +195,34 @@ def test_the_gates_rule_is_no_change_of_the_owners(make):
     p.isolation.apply()
     assert set(json.loads(agreed.read_text())["command_policies"]["commands"]) == {"gh", "cl9-gate"}
     assert not p.isolation.pending()
+
+
+def test_the_gates_rule_does_not_depend_on_who_writes_it(make, monkeypatch, tmp_path):
+    """The gate runs as good as unrestricted (ADR 0032 §4): neither the registry nor the caller's PATH is in its rule."""
+    p = make("nono")
+    monkeypatch.setattr(nono_gate.sys, "platform", "darwin")
+    for name in ("CL9_TMUX", "CL9_TMUX_CONF"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PATH", "/usr/bin")
+    first = nono_gate.rule(p)
+    monkeypatch.setenv("PATH", "/nowhere")
+    monkeypatch.setenv("CL9_TMUX", "default")  # says the default: no change
+    (tmp_path / "h").mkdir(exist_ok=True)
+    (tmp_path / "h/index.toml").write_text('format = 2\n[[project]]\nuuid = "v"\npath = "/elsewhere"\n')
+    assert nono_gate.rule(p) == first
+    sandbox = first["sandbox"]
+    assert sandbox["fs_read"] == sandbox["fs_write"] == ["/"] and sandbox["network"] == {"allow_all": True}
+    assert set(sandbox["environment"]["set_vars"]) == {"CL9_HOME", "CL9_GATE_PROJECT", "DO_NOT_TRACK"}
+
+
+def test_everything_but_nonos_state_where_the_system_cannot_leave_it_out(monkeypatch, tmp_path):
+    home = tmp_path / "home"
+    for d in ("project", ".config", ".local/share", ".local/state/other", ".local/state/nono", ".nono"):
+        (home / d).mkdir(parents=True)
+    monkeypatch.setattr(nono_gate.sys, "platform", "linux")
+    monkeypatch.setattr(nono_gate.Path, "home", classmethod(lambda cls: home))
+    monkeypatch.delenv("XDG_STATE_HOME", raising=False)
+    granted = nono_gate._everything()
+    inside = lambda d: any(Path(d).resolve().is_relative_to(q) for q in granted)
+    assert all(inside(home / d) for d in ("project", ".config", ".local/share", ".local/state/other")) and inside("/usr/bin")
+    assert not inside(home / ".nono") and not inside(home / ".local/state/nono") and "/" not in granted

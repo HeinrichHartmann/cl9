@@ -1,35 +1,28 @@
 """The gate's rule in the nono profile (ADR 0032 §4): nono runs `cl9-gate`, and nothing else, outside the agent's sandbox,
-under a sandbox of its own that may write the projects' folders. cl9 adds it to the agreed rules and takes it out again before it
-compares them with the owner's: it is cl9's, not the owner's.
+as good as unrestricted: it is guarded against accidents by its own small grammar, not by a second sandbox. cl9 adds the rule
+to the agreed rules and takes it out again before it compares them with the owner's: it is cl9's, not the owner's.
 
-The command sandbox starts with nothing: what may be read, run and reached is listed here."""
+nono has no word for "everything" and gives a mediated command a minimal environment: the first is spelled out here, the second
+keeps the agent's `CL9_*` out of the gate."""
 
 from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
 import sysconfig
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .. import env, index
+from .. import env
 
 if TYPE_CHECKING:
     from ..project import Project
 
 COMMAND = "cl9-gate"
 MARKER = "CL9_SANDBOX"  # in the agent's environment
-TOOLS = ("bd", "hc", "git", "gh", "td", "linear", "tmux", "direnv", "mise")  # what delivery may start
-SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/private/etc", "/System", "/Library", "/dev", "/opt/homebrew", "/nix")
-PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")  # after the tools' folders
-READ = (".gitconfig", ".config/git", ".config/gh", ".config/direnv", ".local/share/direnv", ".config/mise", ".local/share/mise",
-        ".local/share/herdr-core", ".local/state/herdr-core", ".config/td", ".config/linear")  # below the home
-WRITE = (".dolt",)  # below the home: what bd writes besides the project
-KEPT = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR")
-# what the operator, not the agent, has chosen for cl9: fixed in the profile when `doctor` runs with it
-FIXED = ("CL9_HOME", "CL9_TMUX", "CL9_TMUX_CONF")
+PARENT = "allow_parent_of_protected"  # lets macOS grant `/`, in which nono keeps its own state closed
+KEPT = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR")  # PATH nono passes on itself
 
 
 def _executable() -> Path:
@@ -37,38 +30,44 @@ def _executable() -> Path:
     return Path(sysconfig.get_path("scripts")) / COMMAND
 
 
-def _there(paths) -> list[str]:
-    return sorted({str(p) for p in paths if os.path.exists(p)})  # never raises: closed is not there
+def _everything() -> list[str]:
+    """All folders. nono refuses a grant that holds its own state; only macOS can leave that out of `/`, so elsewhere the
+    folders on the way to it are listed by what else is in them."""
+    if sys.platform == "darwin":
+        return ["/"]
+    state = [(Path.home() / ".nono").resolve(), (env.state_home() / "nono").resolve()]
+    holding = {parent for s in state for parent in s.parents}
+    return sorted(str(c) for d in holding for c in _listed(d)
+                  if os.path.isdir(c) and c.resolve() not in holding and c.resolve() not in state)
 
 
-def _projects(project: Project) -> list[str]:
-    """The folders delivery writes to: the projects here, and the folder the node puts new ones in."""
-    idx = index.load()
-    folders = [Path(e.path) for e in idx.projects if not idx.stopped(e)] + [project.path.resolve()]
-    if project.node.root:
-        folders.append(project.node.root.resolve())
-    found = _there(folders)
-    return [p for p in found if not any(Path(p).is_relative_to(q) for q in found if q != p)]
+def _listed(folder: Path) -> list[Path]:
+    try:
+        return list(folder.iterdir())
+    except OSError:  # not there, or closed to who writes the rule
+        return []
+
+
+def _fixed() -> dict[str, str]:
+    """What the operator has set up cl9 with, fixed in the profile. A variable that only says the default is none."""
+    home, server, conf = env.home(), env.tmux_server(), env.tmux_conf()
+    return {**({"CL9_HOME": str(home)} if home.resolve() != (Path.home() / ".cl9").resolve() else {}),
+            **({"CL9_TMUX": server} if server not in ("", "default") else {}),
+            **({"CL9_TMUX_CONF": conf} if conf else {})}
 
 
 def rule(project: Project) -> dict:
-    home, mine = Path.home(), Path(__file__).resolve().parents[2]
-    tools = [Path(found) for name in TOOLS if (found := shutil.which(name))]
-    path = list(dict.fromkeys([*(str(t.parent) for t in tools), *PATH]))
-    writes = _projects(project) + _there(home / p for p in WRITE)
-    tmux = Path("/tmp").resolve() / f"tmux-{os.getuid()}"
-    reads = ["/tmp", *SYSTEM,  # `tmux -L` looks for its socket's folder there
-              *path, *(t.resolve().parent for t in tools), sys.prefix, sys.base_prefix, mine, env.home(), *(home / p for p in READ)]
-    sockets = [s for s in (home / ".local/state/herdr-core/default/default.sock", tmux / (env.tmux_server() or "default")) if os.path.isdir(s.parent)]
-    fixed = {k: os.environ[k] for k in FIXED if os.environ.get(k)}
+    everything = _everything()
+    gitconfig = Path.home() / ".gitconfig"  # a file beside nono's state, which the folders do not cover
+    files = [str(gitconfig)] if sys.platform != "darwin" and gitconfig.is_file() else []
     return {"executable": str(_executable()), "sandbox": {
-        "fs_read": sorted({*_there(reads), *writes}),
-        "fs_write": writes,
-        "unix_socket_bind": [str(s) for s in sockets],
-        "network": {"allow_all": True},  # tasks at GitHub, Todoist and Linear
-        **({"keychain_access": "read"} if sys.platform == "darwin" else {}),  # `gh` keeps its login there
+        "fs_read": everything,
+        "fs_write": everything,
+        **({"fs_read_file": files} if files else {}),
+        "network": {"allow_all": True},
+        **({"keychain_access": "readwrite"} if sys.platform == "darwin" else {}),
         "environment": {"allow_vars": list(KEPT), "set_vars": {
-            **fixed, "CL9_GATE_PROJECT": str(project.path.resolve()), "CL9_GATE_PATH": os.pathsep.join(path), "DO_NOT_TRACK": "1"}},
+            **_fixed(), "CL9_GATE_PROJECT": str(project.path.resolve()), "DO_NOT_TRACK": "1"}},
     }}
 
 
@@ -97,6 +96,7 @@ def _drop(data: dict, key: str, *below: str) -> None:
 def _clear(data: dict) -> None:
     _drop(data, "command_policies", "commands", COMMAND)
     _drop(data, "environment", "set_vars", MARKER)
+    data.pop(PARENT, None)
 
 
 def remove(text: str) -> str:
@@ -111,4 +111,6 @@ def add(text: str, project: Project) -> str:
         if _executable().is_file():
             data.setdefault("environment", {}).setdefault("set_vars", {})[MARKER] = "nono"
             data.setdefault("command_policies", {}).setdefault("commands", {})[COMMAND] = rule(project)
+            if sys.platform == "darwin":
+                data[PARENT] = True
     return _edit(text, change)

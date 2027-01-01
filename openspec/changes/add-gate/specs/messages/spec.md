@@ -12,3 +12,16 @@ for the calling project, with the text from stdin.
 #### Scenario: Busy
 - **WHEN** two's master is working
 - **THEN** it exits 1 and nothing is sent
+
+### Requirement: A reply reaches the sender
+When the message names another project as its sender, `msg reply`, also through the gate, SHALL write the reply into that project's
+`.cl9/msgs/` too, and type a note into its master's terminal when it runs and is neither working nor blocked; else it is only stored.
+Where writing there is refused, nothing SHALL be written. A sender that is not on this machine any more SHALL be said, and the reply kept.
+
+#### Scenario: A sandboxed sender
+- **WHEN** an agent in nono sent a message with `cl9-gate send` and the receiver replies
+- **THEN** `cl9 msg show ID` of the sender shows the reply, and its idle master is told
+
+#### Scenario: Plain cl9 in the sandbox
+- **WHEN** an agent in nono runs `cl9 msg reply ID` on a message from another project
+- **THEN** it exits 1, names `cl9-gate`, and nothing is written

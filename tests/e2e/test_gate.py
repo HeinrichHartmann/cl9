@@ -2,6 +2,7 @@
 
 import json
 import os
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -28,14 +29,12 @@ def test_the_rule_is_cl9s_and_doctor_keeps_it(sandbox):
     assert gate["executable"] == str(GATE) and rules()["environment"]["set_vars"]["CL9_SANDBOX"] == "nono"
     assert own["set_vars"]["CL9_GATE_PROJECT"] == str(p.resolve()) and own["set_vars"]["CL9_HOME"] == str(sandbox.cl9_home)
     assert not [v for v in own["allow_vars"] if v == "PATH" or v.startswith("CL9")]
-    assert {str(p.resolve()), str(other.resolve())} <= set(gate["sandbox"]["fs_write"])
+    writable = gate["sandbox"]["fs_write"]
+    assert all(any(d.resolve().is_relative_to(q) for q in writable) for d in (p, other))
     assert "cl9-gate" not in (p / RULES).read_text()  # the owner's file stays the owner's
     assert "isolation" not in sandbox.cl9("doctor", p, check=False, env=env).stdout
 
-    third = sandbox.project("three")
-    assert "`cl9-gate` in .cl9/isolation.agreed.json is out of date" in sandbox.cl9("doctor", p, check=False, env=env).stdout
-    sandbox.cl9("doctor", p, "--fix", check=False, env=env)  # no yes: it is not the owner's rule
-    assert str(third.resolve()) in rules()["command_policies"]["commands"]["cl9-gate"]["sandbox"]["fs_write"]
+    sandbox.project("three")  # the rule does not depend on what is registered
     assert "isolation" not in sandbox.cl9("doctor", p, check=False, env=env).stdout
 
 
@@ -95,3 +94,48 @@ def test_the_hint_on_a_permission_error(sandbox):
         msgs.chmod(0o700)
     r = sandbox.cl9("msg", "reply", "nope", cwd=p, check=False, input="x", env={"CL9_SANDBOX": "nono"})
     assert r.returncode == 1 and "cl9-gate" not in r.stderr  # no permission error, no hint
+
+
+def test_a_reply_reaches_the_sender(sandbox, tmux):
+    """It is where the sender's `msg show` reads, and its master is told as of a message, when it runs and is idle."""
+    one, two = nono(make(sandbox, "one")), make(sandbox, "two")
+    sandbox.cl9("doctor", one, "--fix", check=False, env={"CL9_NONO": str(FAKE_NONO)})
+    env = {"CL9_NONO": str(FAKE_NONO), "FAKE_NONO_KEEP": "CL9_BD CL9_HC CL9_BIN CL9_CLAUDE FAKE_*"}
+    inside = lambda *argv, **kw: sandbox.cl9("run", "--", *argv, cwd=one, env=env, **kw)
+    shown = lambda p, msg: json.loads(sandbox.cl9("msg", "show", msg, "--json", cwd=p).stdout)
+    screen = lambda: "".join(tmux.capture(x["id"]) for x in tmux.panes()).replace("\n", "")
+    for p in (one, two):
+        sandbox.cl9("agent", "start", cwd=p, env={"CL9_NONO": str(FAKE_NONO)})
+        wait_for(lambda p=p: (p / ".cl9/master.pid").exists())
+
+    msg = inside("cl9-gate", "send", "two", "Brief me").stdout.strip()  # two's fake claude replies with `cl9 msg reply`
+    wait_for(lambda: shown(one, msg)["replied"])
+    assert "reply from two: done" in shown(one, msg)["reply"] and "reply from two: done" in shown(two, msg)["reply"]
+    wait_for(lambda: f"two replied (done) to message {msg}" in screen())
+    assert "reply received (done)" in sandbox.cl9("msg", "show", msg, cwd=one).stdout
+
+    sandbox.cl9("agent", "stop", "--force", cwd=two)
+    uuid = tomllib.loads((two / "cl9.toml").read_text())["uuid"]
+    (one / ".cl9/msgs").mkdir(exist_ok=True)
+    (one / ".cl9/msgs/m2.sent").write_text(f"---\nmsg: m2\nfrom: two\nfrom-uuid: {uuid}\n---\nhello\n")
+    r = inside("cl9-gate", "reply", "m2", input="from the sandbox\n")
+    assert "delivered to two; its agent is not running, so it was not told" in r.stdout
+    assert shown(two, "m2")["reply"] == "from the sandbox"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may write anything")
+def test_a_refused_delivery_writes_nothing(sandbox):
+    """Plain `cl9 msg reply` in the sandbox: the hint, and no half of a reply that the gate would then repeat."""
+    p, other = sandbox.project("one"), sandbox.project("two")
+    (p / ".cl9/msgs").mkdir()
+    (p / ".cl9/msgs/m1.sent").write_text("---\nmsg: m1\nfrom: two\n---\nhello\n")
+    (other / ".cl9/msgs").mkdir()
+    (other / ".cl9/msgs").chmod(0o500)
+    try:
+        r = sandbox.cl9("msg", "reply", "m1", cwd=p, check=False, input="x", env={"CL9_SANDBOX": "nono"})
+        assert r.returncode == 1 and "cl9-gate" in r.stderr and not (p / ".cl9/msgs/m1.reply.md").exists()
+    finally:
+        (other / ".cl9/msgs").chmod(0o700)
+    (p / ".cl9/msgs/m3.sent").write_text("---\nmsg: m3\nfrom: gone\n---\nhello\n")
+    r = sandbox.cl9("msg", "reply", "m3", cwd=p, input="kept")
+    assert "not delivered to gone" in r.stderr and (p / ".cl9/msgs/m3.reply.md").exists()
