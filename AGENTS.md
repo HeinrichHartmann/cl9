@@ -9,13 +9,26 @@ git, `bd` and the ADRs over it. Verify what it says is in flight, move what stil
 ADRs, memory), then delete the file. It is never committed: this repo is public.
 
 ## Purpose
-What this project is, its goal and its boundary (in scope / out of scope), and why it matters.
+cl9 is the project standard and the tooling every project of the federation runs on: the `cl9` CLI (`init`, `doctor`, agents,
+messages, snapshots, export and import, the gate), the skill agents read, and the web UI. It matters because every other
+project depends on it: a bug here reaches all of them.
+- In scope: cl9's code, ADRs (`docs/adr/`), principles (`docs/principles.md`), OpenSpec (`openspec/`), the skill, the UI,
+  releases.
+- Out of scope: the content of other projects (cl9 tends their shape, not their work), and running the machines themselves.
 
 ## How to work here
-Where code and documents live, tools, commands, deploy and review rules.
+- Code in `src/cl9/`, tests in `tests/` (fakes in `tests/e2e/bin/` on CI; real tools only in `make smoke`, ADR 0007).
+- `make test` (lint, types, the normal tests) before every commit; `make test-all` for the slow ones; CI runs on every push
+  to main and must stay green. A failing test is investigated and explained, never left as it is.
+- Design first: an ADR or an OpenSpec change before code that changes behaviour; every batch gets an Opus review.
+- `make install` installs `cl9` and `cl9-gate` on this machine.
 
 ## Rules
-What you must never do without asking.
+- Never without the owner: a release, a change to `.github/workflows`, making anything public, anything in another
+  project beyond what `cl9 doctor --fix` does there.
+- Never `bd dolt push` or any other beads sync: the remote is this public repo. Nothing private (machine names, private
+  projects, paths, secrets) goes into a committed file.
+- Never run cl9 `--fix` against the owner's real projects from a test.
 
 ## Work loop (beads)
 Work is driven from beads (`bd ready`). Each bead has a label saying who does it:
