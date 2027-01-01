@@ -1,0 +1,53 @@
+# ADR 0032: The gate: the one door out of the sandbox
+
+**Date**: 2027-01-01
+**Status**: Accepted 2027-01-01
+**Changes**: ADR 0005 §5 (`cl9 send`, `msg reply`), ADR 0021 (the nono profile cl9 writes)
+**Related**: `docs/principles.md` 2, 10, 13; ADR 0006 (status hook), 0031 (node)
+
+## Context
+An agent inside nono may write only its own project. That is intended: it must not be able to change other projects. But the
+ways agents work together write outside it: `cl9 send` records the message in the target's `.cl9/` and types into its Herdr
+terminal, `cl9 task create --to` runs `bd` in the target's folder, `cl9 msg reply` writes into the sender's folder. Inside the
+sandbox all three fail, so sandboxed agents cannot collaborate.
+
+Considered and dropped:
+- **Write access to all projects**: the sandbox would be gone.
+- **The Herdr socket in the sandbox**: it could type into any terminal, and tasks still would not work.
+- **An outbox that a daemon delivers**: latency, a process that scans folders, and a daemon someone has to keep running.
+- **A socket-activated helper** (launchd, systemd): no daemon, but a second mechanism of our own beside nono.
+- **A setuid helper**: what a sandboxed process starts stays sandboxed (Landlock sets no-new-privileges, Seatbelt is inherited),
+  and most agents run as the operator anyway.
+
+nono already has the facility: command mediation. Its supervisor, outside the sandbox and alive as long as the agent, runs a
+named executable under a sandbox of its own, when the arguments match the profile's rules.
+
+## Decision
+1. **`cl9 gate SUBCOMMAND ...`** is the one door out of the sandbox. It is part of cl9, same codebase, same installation. Every
+   operation an agent may always do but that needs more than its own folder is a subcommand of it. `cl9 gate` alone lists them.
+   The first: `send PROJECT TEXT`, `reply ID`, `task PROJECT TITLE`; later `refresh`.
+2. **A gate subcommand is the normal command under a second name.** `cl9 gate send` calls what `cl9 send` calls. There is no
+   second implementation and no "if sandboxed" in the logic.
+3. **What may pass**: an operation on behalf of the calling project, with arguments the command checks itself, that the agent may
+   always do. What needs the owner's yes (snapshot drop, export, restore, `--force`) never goes into the gate.
+4. **The nono profile** cl9 writes for a project (`.cl9/isolation.agreed.json`) mediates `cl9` with the argument prefix `gate`,
+   pinned to the installed executable by path, under a command sandbox that grants what delivery needs: write to the projects'
+   folders, the Herdr socket, read of the tools. What the gate starts (`bd`, `hc`, `git`) inherits that sandbox. `doctor --fix`
+   keeps the rule current. Plain `cl9` stays inside the agent's sandbox.
+5. **The sender** is the project the agent was started for, written into the profile by cl9; not the working folder.
+6. **The test overrides** (`CL9_BD`, `CL9_HC`, `CL9_HOME` and the other `CL9_*` of ADR 0007) must not reach the gate: the agent's
+   environment would choose what runs with the broader rights. The profile's invocation rule refuses the gate while one is set;
+   if nono's environment rules cannot express that, the gate's entry drops them, in one place. No other code asks where it runs.
+7. **The hint**: cl9 sets `CL9_SANDBOX=nono` when it starts an agent in nono. When a command fails on a permission error and the
+   variable is set, cl9's top-level error handler adds: you are in the sandbox, use `cl9 gate ...`. One place; no command checks
+   its environment itself. Unset, the agent gets the plain permission error; nothing opens.
+8. **Not sandboxed** (isolation none): the normal commands work as today; `cl9 gate` works there too.
+
+## Consequences
++ Sandboxed agents collaborate: messages, tasks and replies are delivered at once, in the call, with the result as exit code.
++ No daemon, no socket, no outbox of ours: nono's supervisor is the parent that carries it.
++ The exception is visible in the profile and small: one mediated command, one prefix.
+- A bug in a gate subcommand runs with write access to all projects. Guarded against accidents, not sabotage (principle 10).
+- Projects with a Unix user of their own run without nono: they need a second route (e.g. a sudo rule for `cl9 gate`). Open.
+- Across nodes, the gate forwards over ssh to the node's cl9 (ADR 0025). Open; not in the first step.
+- Agent mail, later, is another gate subcommand.
