@@ -6,16 +6,25 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10  # a healthy run takes 4-7 min
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: sudo apt-get update -q && sudo apt-get install -yq tmux acl
+        timeout-minutes: 2
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid && git config --global init.defaultBranch main
+        timeout-minutes: 1
       - run: uv sync
+        timeout-minutes: 2
       - run: make lint
+        timeout-minutes: 2
       - run: make e2e-sudo
+        timeout-minutes: 3
       - run: make test
+        timeout-minutes: 6
       - uses: actions/setup-node@v4
+        timeout-minutes: 2
         with:
           node-version: 24
       - run: make ui-check
+        timeout-minutes: 3
