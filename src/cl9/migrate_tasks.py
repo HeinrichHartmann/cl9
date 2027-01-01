@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import click
 
+from . import retry
 from .manifest import MANIFEST
 from .migration import Migration
 from .parts import Comment, PartError, Takeover, Task, Tasks
@@ -19,8 +20,9 @@ class MoveTasks(Migration):
     def plan(self) -> list[str]:
         if self._switched():
             return ["the tickets are there already: only the end is left"] if self.record.done else []
-        tickets = self._read()
-        over = self._new().check_take(tickets)
+        with retry.patient(self.options.retry_for):
+            tickets = self._read()
+            over = self._new().check_take(tickets)
         closed = sum(t.status == "closed" for t, _ in tickets)
         if over.public and not self.options.public:
             raise PartError(f"{over.place} is public: everybody could read all {len(tickets)} tickets ({closed} of them closed), which were never "
@@ -33,11 +35,16 @@ class MoveTasks(Migration):
     def carry(self) -> None:
         if self._switched():
             return
-        tickets, new = self._read(), self._new()
-        over = new.check_take(tickets)
-        click.echo(f"carrying {len(tickets)} tickets to {over.place}")
-        new.take(tickets, self.record.done, self.note, self.options.public)
-        self._verify(tickets, new, over)
+        with retry.patient(self.options.retry_for) as patience:
+            tickets, new = self._read(), self._new()
+            patience.progress = lambda: f"{len(self.record.done)}/{len(tickets)}"
+            over = new.check_take(tickets)
+            click.echo(f"carrying {len(tickets)} tickets to {over.place}")
+            new.take(tickets, self.record.done, self.note, self.options.public)
+            try:
+                self._verify(tickets, new, over)
+            except retry.Passing as e:
+                raise PartError(f"all {len(tickets)} tickets are sent, but they could not be read back ({e}). The same command goes on") from None
 
     def switch(self) -> Project:
         if not self._switched():

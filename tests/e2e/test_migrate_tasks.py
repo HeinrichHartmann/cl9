@@ -1,6 +1,7 @@
 """`cl9 migrate tasks github`, from the fake beads to the fake GitHub."""
 
 import json
+import re
 
 import pytest
 from click.testing import CliRunner
@@ -131,12 +132,67 @@ def test_it_goes_on_after_github_refused(sandbox, project, allow):
 
 def test_an_issue_that_was_not_noted_is_not_made_again(sandbox, project):
     github(sandbox, lose=3)
-    r = migrate()
+    r = migrate("--retry-for", "0")
     assert r.exit_code == 1 and "stopped with 2 of 5" in r.output
     assert len(github(sandbox)["issues"]) == 3 and "t-3" not in json.loads((project / RECORD).read_text())["done"]
     r = migrate()
     assert r.exit_code == 0, r.output
     check_all_there(sandbox, project)
+
+
+def fail(sandbox, times, say, when="-X POST", **headers):
+    (sandbox.github / "fail.json").write_text(json.dumps({"times": times, "say": say, "when": when, "headers": headers}))
+
+
+LIMIT = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)"
+
+
+def test_a_rate_limit_is_waited_out(sandbox, project):
+    fail(sandbox, 3, LIMIT, **{"Retry-After": "64"})
+    r = migrate()
+    assert r.exit_code == 0, r.output
+    waits = [int(s) for s in re.findall(r"rate-limited by GitHub, retrying in (\d+) s \(0/5\)", r.stderr)]
+    assert len(waits) == 3 and all(64 <= s <= 77 for s in waits), r.stderr
+    check_all_there(sandbox, project)
+
+
+@pytest.mark.parametrize("say,when", [("Server Error (HTTP 502)", "-X POST"), ("connection reset by peer", "comments"),
+                                      ("Something went wrong while executing your query.", "graphql")])
+def test_an_unstable_github_is_asked_again(sandbox, project, say, when):
+    fail(sandbox, 2, say, when)
+    r = migrate()
+    assert r.exit_code == 0 and "retrying in" in r.stderr, r.output
+    check_all_there(sandbox, project)
+
+
+def test_a_lost_answer_makes_no_duplicate(sandbox, project):
+    github(sandbox, lose=3)
+    r = migrate()
+    assert r.exit_code == 0 and "GitHub cannot be reached, retrying in" in r.stderr, r.output
+    check_all_there(sandbox, project)
+
+
+def test_it_gives_up_after_the_time_and_goes_on_later(sandbox, project):
+    github(sandbox, allow=6)
+    r = migrate("--retry-for", "10m")
+    assert r.exit_code == 1 and "Gave up retrying" in r.output and re.search(r"stopped with \d of 5 issues", r.output), r.output
+    assert 1 <= r.stderr.count("retrying in") <= 4 and 'provider = "beads"' in manifest(project)
+    d = github(sandbox)
+    del d["allow"]
+    (sandbox.github / "garden.json").write_text(json.dumps(d))
+    assert migrate().exit_code == 0
+    check_all_there(sandbox, project)
+
+
+def test_a_real_error_is_not_asked_again(sandbox, project):
+    fail(sandbox, 1, "Resource not accessible by integration (HTTP 403)")
+    r = migrate()
+    assert r.exit_code == 1 and "retrying" not in r.output + r.stderr and "not accessible" in r.output
+
+
+def test_a_duration_that_is_none(sandbox, project):
+    r = migrate("--retry-for", "soon")
+    assert r.exit_code == 2 and "not a duration" in r.output + r.stderr
 
 
 def test_a_list_that_lags_behind_makes_no_duplicate(sandbox, project):

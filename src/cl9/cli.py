@@ -665,14 +665,22 @@ command(group(BOTH, "wiki", "This project's knowledge, in wiki/."), "list", chan
 command(group(BOTH, "presentation", "This project's presentations, in slides/."), "list", changes=False)(_json(lists.presentations))
 
 
+def _seconds(text: str) -> float:
+    if not (m := re.fullmatch(r"(\d+)([smh]?)", text)):
+        raise click.BadParameter(f"{text!r} is not a duration such as 90s, 10m or 2h")
+    return int(m[1]) * {"": 1, "s": 1, "m": 60, "h": 3600}[m[2]]
+
+
 @main.command("migrate")
 @click.argument("what")
 @click.argument("target", required=False)
 @click.option("--to", type=click.Path(file_okay=False, path_type=Path), help="The folder to move to, where TARGET does not say it")
 @click.option("--public", is_flag=True, help="Also when everybody will be able to read what is carried over")
+@click.option("--retry-for", default="30m", show_default=True, metavar="DURATION", callback=lambda _c, _p, v: _seconds(v),
+              help="tasks: how long to go on while the other side refuses or fails, such as 90s, 10m or 2h")
 @click.option("--no-handover", is_flag=True, help="Do not ask the agent to write down what is in work")
 @click.option("--force", is_flag=True, help="Also when the agent is working or waits for an answer")
-def migrate_(what: str, target: str | None, to: Path | None, public: bool, no_handover: bool, force: bool) -> None:
+def migrate_(what: str, target: str | None, to: Path | None, public: bool, retry_for: float, no_handover: bool, force: bool) -> None:
     """Change where or how this project lives, and carry its data along: `isolation unix-user`, `isolation none --to PATH`, `tasks github`.
     Shows what it will do and asks. After a failure the same command goes on."""
     if target is None:
@@ -681,7 +689,7 @@ def migrate_(what: str, target: str | None, to: Path | None, public: bool, no_ha
     if project.spec.standard < STANDARD:
         raise click.ClickException("needs `cl9 doctor --fix`")
     try:
-        done = migrate.run(project, what, target, migration.Options(to.resolve() if to else None, public), not no_handover, force)
+        done = migrate.run(project, what, target, migration.Options(to.resolve() if to else None, public, retry_for), not no_handover, force)
     except (OSError, RuntimeError) as e:
         raise click.ClickException(str(e)) from None
     sys.exit(0 if done else 1)

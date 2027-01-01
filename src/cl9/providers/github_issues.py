@@ -8,7 +8,7 @@ import json
 import time
 from collections.abc import Callable, Mapping, Sequence
 
-from .. import env
+from .. import env, retry
 from ..parts import Comment, Difference, PartError, Takeover, Task
 from .github_drafts import Draft, drafts, old_id
 from .items import signed
@@ -33,7 +33,6 @@ OPEN = ISSUES % ("", "states: [OPEN]")
 CLOSED = ISSUES % (", $since: DateTime!", "states: [CLOSED], filterBy: {since: $since}")  # changed since then, so not closed before
 EVERY = ISSUES % ("", "states: [OPEN, CLOSED]")  # of any age
 LAG = 60.0  # seconds that GitHub's list may take until it has a new issue; seen: a few
-REFUSED = ("rate limit", "too quickly")  # how GitHub says that it is too much for now
 
 
 def _task(i: dict, repo: str) -> Task:
@@ -121,35 +120,42 @@ class GitHubIssues(Listed):
         if everybody and not public:
             raise PartError(f"{repo} is public, so everybody could read these issues; nothing created. With the owner's go: --public")
         made = drafts(tasks, everybody)[0]
+        new: dict[str, str] = {}
+        try:
+            # A request that creates and got no answer is not sent again: the whole pass is, which first looks for what is there. Not before
+            # GitHub's list can be expected to have it.
+            retry.again(lambda: self._pass(repo, made, done, note, new), least=LAG)
+        except GhError as e:
+            later = " GitHub limits how much may be created: wait, up to an hour." if e.trouble and e.trouble.refused else ""
+            gave_up = " Gave up retrying (see --retry-for)." if e.given_up else ""
+            raise PartError(f"stopped with {len(done)} of {len(made)} issues there ({e}).{gave_up}{later} The same command goes on") from None
+
+    def _pass(self, repo: str, made: Mapping[str, Draft], done: Mapping[str, str], note: Callable[[str, str], None], new: dict[str, str]) -> None:
+        """Make what is missing of `made`, and put the numbers in `new`."""
         self._made = frozenset(done.values())
         there = {str(i["number"]): i for i in self._issues()}
         marked: dict[str, str] = {}
         for number in sorted(there, key=int):
             if there[number]["viewerDidAuthor"] and (old := old_id(there[number]["body"])):
                 marked.setdefault(old, number)
-        new: dict[str, str] = {}
-        try:
-            self._add_labels(repo, {x for d in made.values() for x in d.labels})
-            for old, draft in made.items():
-                number = marked.get(old) or done.get(old, "")
-                if number not in there:
-                    issue = self._write("POST", f"repos/{repo}/issues", title=draft.title, body=draft.body, labels=draft.labels)
-                    number = str(issue["number"])
-                    there[number] = {"databaseId": issue["id"], "state": "OPEN", "comments": {"totalCount": 0}, "blockedBy": {"nodes": []}}
-                new[old] = number
-                if done.get(old) != number:
-                    note(old, number)
-                self._complete(repo, number, there[number], draft)
-            for old, draft in made.items():  # now that all of them have a number
-                waits = {str(b["number"]) for b in there[new[old]]["blockedBy"]["nodes"]
-                         if b["repository"]["nameWithOwner"].casefold() == repo.casefold()}
-                for blocker in draft.blockers:
-                    if new[blocker] not in waits:
-                        self._write("POST", f"repos/{repo}/issues/{new[old]}/dependencies/blocked_by", issue_id=there[new[blocker]]["databaseId"])
-            self._made = frozenset(new.values())
-        except GhError as e:
-            later = " GitHub limits how much may be created: wait, up to an hour." if any(x in str(e).casefold() for x in REFUSED) else ""
-            raise PartError(f"stopped with {len(new)} of {len(made)} issues there ({e}).{later} The same command goes on") from None
+        self._add_labels(repo, {x for d in made.values() for x in d.labels})
+        for old, draft in made.items():
+            number = marked.get(old) or done.get(old, "")
+            if number not in there:
+                issue = self._write("POST", f"repos/{repo}/issues", title=draft.title, body=draft.body, labels=draft.labels)
+                number = str(issue["number"])
+                there[number] = {"databaseId": issue["id"], "state": "OPEN", "comments": {"totalCount": 0}, "blockedBy": {"nodes": []}}
+            new[old] = number
+            if done.get(old) != number:
+                note(old, number)
+            self._complete(repo, number, there[number], draft)
+        for old, draft in made.items():  # now that all of them have a number
+            waits = {str(b["number"]) for b in there[new[old]]["blockedBy"]["nodes"]
+                     if b["repository"]["nameWithOwner"].casefold() == repo.casefold()}
+            for blocker in draft.blockers:
+                if new[blocker] not in waits:
+                    self._write("POST", f"repos/{repo}/issues/{new[old]}/dependencies/blocked_by", issue_id=there[new[blocker]]["databaseId"])
+        self._made = frozenset(new.values())
 
     def _takes(self) -> tuple[str, bool]:
         """The repository that would get the issues, and whether everybody can read it."""
@@ -182,7 +188,7 @@ class GitHubIssues(Listed):
 
     def _write(self, method: str, path: str, **data: object) -> dict:
         time.sleep(env.gh_pace())
-        return self._json("api", "-X", method, path, "--input", "-", input=json.dumps(data))
+        return self._json("api", "-i", "-X", method, path, "--input", "-", input=json.dumps(data))  # -i: for Retry-After
 
     def _repo(self) -> str:
         """owner/name. An enclosing repository is not the project's own."""
@@ -250,4 +256,5 @@ class GitHubIssues(Listed):
             raise GhError("gh printed something that is not JSON") from None
 
     def _gh(self, *args: str, input: str | None = None) -> str:
-        return call(self.project.environment.vars(), *args, input=input, timeout=20)
+        vars = self.project.environment.vars()
+        return retry.again(lambda: call(vars, *args, input=input, timeout=20), safe="POST" not in args or "graphql" in args)

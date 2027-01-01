@@ -23,6 +23,15 @@ def die(msg):
     sys.exit(f"gh: {msg}")
 
 
+if (DIR / "fail.json").exists():  # a test sets: {"times": N, "when": a part of the command, "say": stderr, "headers": {..}}
+    fail = json.loads((DIR / "fail.json").read_text())
+    if fail["times"] and fail.get("when", "") in " ".join(a):
+        (DIR / "fail.json").write_text(json.dumps({**fail, "times": fail["times"] - 1}))
+        if "-i" in a:
+            print("HTTP/2.0 403 Forbidden", *(f"{k}: {v}" for k, v in fail.get("headers", {}).items()), "", "{}", sep="\r\n")
+        die(fail["say"])
+
+
 def repo(slug):
     p = DIR / f"{slug.split('/')[1]}.json"
     return p if p.exists() else die("Not Found (HTTP 404)")
@@ -64,10 +73,11 @@ elif a[:2] == ["api", "graphql"]:  # issues live in <name>.json: "issues" as Gra
         print(json.dumps([{"data": {"repository": {"issues": {"nodes": p}}}} for p in parts]))
         sys.exit()
     print(json.dumps({"data": {"repository": out}}))
-elif a[:2] == ["api", "-X"] and re.match(r"repos/[^/]+/[^/]+/(labels|issues)", a[3]):
+elif a[0] == "api" and "-X" in a and re.match(r"repos/[^/]+/[^/]+/(labels|issues)", a[a.index("-X") + 1 + 1]):
     # Writing. A test can set in <name>.json: "allow": how many are accepted before GitHub refuses; "lose": the number of the issue
     # that is created although the answer never arrives; "drop_comments": accepted and not kept.
-    method, (slug, what) = a[2], re.match(r"repos/([^/]+/[^/]+)/(.*)", a[3]).groups()
+    at = a.index("-X")
+    method, (slug, what) = a[at + 1], re.match(r"repos/([^/]+/[^/]+)/(.*)", a[at + 2]).groups()
     p = repo(slug)
     d = json.loads(p.read_text())
     given = json.load(sys.stdin) if "--input" in a else dict(x.split("=", 1) for flag, x in zip(a, a[1:]) if flag == "-f")
@@ -109,6 +119,8 @@ elif a[:2] == ["api", "-X"] and re.match(r"repos/[^/]+/[^/]+/(labels|issues)", a
     else:
         die(f"fake-gh: unsupported: {a}")
     p.write_text(json.dumps(d))
+    if "-i" in a:
+        print("HTTP/2.0 200 OK", "Content-Type: application/json", "", sep="\r\n")
     print(json.dumps(out))
 elif a[0] == "api" and re.fullmatch(r"repos/[^/]+/[^/]+/issues/\d+", a[1]):
     slug, _, number = a[1].removeprefix("repos/").partition("/issues/")

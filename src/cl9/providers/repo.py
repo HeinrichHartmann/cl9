@@ -7,14 +7,13 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 
-from .. import env
-from ..parts import PartError
+from .. import env, retry
 from .process import Timeout, capture
 
 SLUG = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
 
 
-class GhError(PartError):
+class GhError(retry.Passing):
     pass
 
 
@@ -77,14 +76,26 @@ def foreign_top(root: Path) -> str:
 
 
 def call(vars: Mapping[str, str], *args: str, input: str | None = None, timeout: float | None = None) -> str:
-    """Run `gh` and return what it printed. GhError when it fails."""
+    """Run `gh` and return what it printed. GhError when it fails. With `-i` among `args` the headers of the answer are read and taken off."""
     try:
         r = capture([env.gh(), *args], env=vars, input=input, timeout=timeout)
     except FileNotFoundError:
         raise GhError("`gh` not on PATH: install the GitHub CLI") from None
     except Timeout:
-        raise GhError(f"GitHub did not answer within {timeout:.0f} s") from None
+        said = f"GitHub did not answer within {timeout:.0f} s"
+        raise GhError(said, retry.trouble("GitHub", said)) from None
+    headers, body = _headers(r.stdout) if "-i" in args else ({}, r.stdout)
     if r.returncode != 0:
-        lines = (r.stderr or r.stdout).strip().splitlines()
-        raise GhError(f"gh {' '.join(args[:2])}: {lines[-1] if lines else 'failed'}")
-    return r.stdout
+        said = (r.stderr or body).strip()
+        lines = said.splitlines()
+        asked = " ".join(x for x in args if x != "-i").split()[:2]
+        raise GhError(f"gh {' '.join(asked)}: {lines[-1] if lines else 'failed'}", retry.trouble("GitHub", said, headers))
+    return body
+
+
+def _headers(out: str) -> tuple[dict[str, str], str]:
+    """What `gh api -i` printed: the status line and the headers, an empty line, and the body."""
+    if not out.startswith("HTTP/"):
+        return {}, out
+    head, _, body = out.replace("\r\n", "\n").partition("\n\n")
+    return {k.strip().lower(): v.strip() for k, _, v in (x.partition(":") for x in head.splitlines()[1:])}, body

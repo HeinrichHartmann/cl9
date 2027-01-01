@@ -83,7 +83,7 @@ class Sandbox:
                    # no background git maintenance: a lock file it writes races the tests' folder copies
                    GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="gc.auto", GIT_CONFIG_VALUE_0="0",
                    GIT_CONFIG_KEY_1="maintenance.auto", GIT_CONFIG_VALUE_1="false",
-                   CL9_GH=str(FAKE_GH), FAKE_GH_DIR=str(self.github), CL9_GH_PACE="0",
+                   CL9_GH=str(FAKE_GH), FAKE_GH_DIR=str(self.github), CL9_GH_PACE="0", CL9_RETRY_SCALE="0",
                    CL9_TD=str(FAKE_TD), FAKE_TD_DIR=str(self.todoist),
                    CL9_LINEAR=str(FAKE_LINEAR), FAKE_LINEAR_DIR=str(self.linear),
                    CL9_LAUNCHCTL=str(FAKE_LAUNCHCTL), CL9_LAUNCH_AGENTS=str(self.launch_agents), FAKE_LAUNCHCTL_DIR=str(self.launchd),

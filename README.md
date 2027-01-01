@@ -51,7 +51,7 @@ cl9 import STORE/UUID [ssh://NODE] [--to DIR] [--yes] [--force] | DIR    # open 
 cl9 broadcast [-p PROJECTS] [-l key=value]... [--local] [--yes] [--keep-going] [--json] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt), see "Broadcast"
 cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
-cl9 migrate tasks github [--public]                          # carry all beads tickets over to GitHub issues, closed ones too; asks first
+cl9 migrate tasks github [--public] [--retry-for 30m]        # carry all beads tickets over to GitHub issues, closed ones too; asks first; waits out rate limits
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # read-only mobile web UI: tasks, wiki, slides/, live via SSE; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every project of the registry, project selector on the logo
 cl9 global doctor [--fix]                                       # registry health; removes nothing

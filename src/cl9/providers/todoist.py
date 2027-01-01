@@ -8,7 +8,7 @@ import json
 import time
 from collections.abc import Sequence
 
-from .. import env
+from .. import env, retry
 from ..manifest import STANDARD
 from ..parts import Comment, Difference, PartError, Task
 from ..state import STATE
@@ -100,13 +100,18 @@ class Todoist(Listed):
         return [_task(t) for t in self._td("task", "list", *sel)["results"] + self._td("completed", "list", "--since", since, *sel)["results"]]
 
     def _td(self, *args: str) -> dict:
+        """Ask td, again while the failure can pass. What is not `view` or `list` may create something."""
+        return retry.again(lambda: self._td_once(*args), safe=args[1] in ("view", "list"))
+
+    def _td_once(self, *args: str) -> dict:
         """Run td with --json. It prints errors as JSON or text."""
         try:
             r = capture([env.td(), *args, "--json"], timeout=20, env=self.project.environment.vars())
         except FileNotFoundError:
             raise PartError("`td` not on PATH: npm install -g @todoist/cli") from None
         except Timeout:
-            raise PartError("Todoist did not answer within 20 s") from None
+            said = "Todoist did not answer within 20 s"
+            raise retry.Passing(said, retry.trouble("Todoist", said)) from None
         try:
             out = json.loads(r.stdout or r.stderr)
         except ValueError:
@@ -114,7 +119,7 @@ class Todoist(Listed):
         if r.returncode != 0:
             said = out.get("error") if isinstance(out, dict) else None
             text = said.get("message") if isinstance(said, dict) else (r.stderr or r.stdout).strip().split("\n")[0]
-            raise PartError(f"td {' '.join(args[:2])}: {text or 'failed'}")
+            raise retry.Passing(f"td {' '.join(args[:2])}: {text or 'failed'}", retry.trouble("Todoist", r.stderr or r.stdout))
         if not isinstance(out, dict):
             raise PartError(f"td {' '.join(args[:2])} printed something that is not JSON")
         return out

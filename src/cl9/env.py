@@ -49,6 +49,11 @@ def gh_pace() -> float:
     return float(os.environ.get("CL9_GH_PACE") or 1)
 
 
+def retry_scale() -> float:
+    """What the waits before asking a remote service again are multiplied with (CL9_RETRY_SCALE, default 1). Only the tests set it."""
+    return float(os.environ.get("CL9_RETRY_SCALE") or 1)
+
+
 def td() -> str:
     """The Todoist CLI (CL9_TD, default td)."""
     return os.environ.get("CL9_TD") or "td"

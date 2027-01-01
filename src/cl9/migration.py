@@ -127,6 +127,7 @@ def hindrance(root: Path) -> str:
 class Options:
     to: Path | None = None  # where to, when the target does not say it
     public: bool = False  # the owner knows that everybody will be able to read it
+    retry_for: float = 1800.0  # seconds after which a service that keeps failing is given up (#176)
 
 
 class Migration(ABC):

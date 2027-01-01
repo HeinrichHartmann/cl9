@@ -12,7 +12,7 @@ import time
 from collections.abc import Sequence
 from typing import Any
 
-from .. import env
+from .. import env, retry
 from ..manifest import STANDARD
 from ..parts import Comment, Difference, PartError, Task
 from ..state import STATE
@@ -150,10 +150,13 @@ class Linear(Listed):
         return self._api(query, paginate=True, project=id, closed=CLOSED, since=since)
 
     def _api(self, query: str, paginate: bool = False, **variables: object) -> Any:
-        """Send a query. The whole answer, or with `paginate` the nodes of its one list, from all pages."""
+        """Send a query. The whole answer, or with `paginate` the nodes of its one list, from all pages. Again while the failure can pass."""
+        return retry.again(lambda: self._api_once(query, paginate, **variables), safe=not query.startswith("mutation"))
+
+    def _api_once(self, query: str, paginate: bool, **variables: object) -> Any:
         r = self._linear("api", query, "--variables-json", json.dumps(variables), *(["--paginate"] if paginate else []))
         if r.returncode != 0:
-            raise PartError(f"linear api: {_said(r.stdout or r.stderr) or 'failed'}")
+            raise retry.Passing(f"linear api: {_said(r.stdout or r.stderr) or 'failed'}", retry.trouble("Linear", f"{r.stdout}\n{r.stderr}"))
         try:
             out = json.loads(r.stdout)
         except ValueError:
@@ -168,4 +171,5 @@ class Linear(Listed):
         except FileNotFoundError:
             raise PartError(INSTALL) from None
         except Timeout:
-            raise PartError("Linear did not answer within 20 s") from None
+            said = "Linear did not answer within 20 s"
+            raise retry.Passing(said, retry.trouble("Linear", said)) from None
