@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 COMMAND = "cl9-gate"
 MARKER = "CL9_SANDBOX"  # in the agent's environment
 PARENT = "allow_parent_of_protected"  # lets macOS grant `/`, in which nono keeps its own state closed
-KEPT = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR")  # PATH nono passes on itself
+KEPT = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR", "SSH_AUTH_SOCK")  # PATH nono passes on itself
 
 
 def _executable() -> Path:
