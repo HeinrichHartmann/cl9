@@ -390,11 +390,18 @@ def _wait_for_turn(project: Project, seconds: float) -> None:
         time.sleep(0.5)
 
 
-@command(BOTH, "send", changes=True, once=lambda: {"msg_id": msgs.new_id()})
+def _working_project() -> Project | None:
+    """The project of the working folder, which a message is from; None outside any."""
+    return here(Path.cwd()) if find_root(Path.cwd()) else None
+
+
+@command(BOTH, "send", changes=True, once=lambda: {"msg_id": msgs.new_id()}, here_only=lambda: {"sender": _working_project()})
 @click.argument("text")
 @click.option("--force", is_flag=True, help="Send even when the master is working or blocked")
 def send(project: Project, text: str, force: bool, msg_id: str, sender: Project | None = None) -> None:
     """Send TEXT to this project's master session, plus a reply instruction; prints the msg id."""
+    if sender and sender.path.resolve() == project.path.resolve():
+        sender = None
     text = text.rstrip()
     if not text:
         raise click.ClickException("empty text")

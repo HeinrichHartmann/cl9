@@ -92,12 +92,12 @@ Claude-shaped JSON on stdin for `SessionStart`, `UserPromptSubmit`, `Stop`, `Not
 - **THEN** it fires `UserPromptSubmit` then `Stop`, in that order
 
 ### Requirement: Fake Claude answers cl9 messages
-When an input contains an instruction of the form "reply with `cl9 msg reply <id>`", the fake SHALL
+When an input contains an instruction of the form "reply with `cl9-gate reply <id>`", the fake SHALL
 run that command with a canned reply that names the project, then fire `Stop`.
 
 #### Scenario: Message triggers the reply command
-- **WHEN** the fake receives a message containing "reply with `cl9 msg reply m1`"
-- **THEN** it runs `cl9 msg reply m1` with a canned reply naming the project on stdin (the change that adds `cl9 msg` checks the stored reply end to end)
+- **WHEN** the fake receives a message containing "reply with `cl9-gate reply m1`"
+- **THEN** it runs `cl9-gate reply m1` with a canned reply naming the project on stdin (the change that adds `cl9 msg` checks the stored reply end to end)
 
 ### Requirement: Fake Claude can simulate stuck states
 The fake SHALL support switches (environment variables) to simulate a slow turn, a folder-trust

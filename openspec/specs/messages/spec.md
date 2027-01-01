@@ -8,10 +8,12 @@ Transport for messages to master agents and their replies: `send`, `.cl9/msgs/` 
 
 ### Requirement: send delivers text to the master session
 `cl9 send "<text>"` SHALL refuse empty text, strip trailing whitespace, refuse a msg id whose `.sent` already exists (nothing sent), append one space and the
-exact clause ``(reply with `cl9 msg reply <msg-id>`)`` to the last line, deliver the result through
+exact clause ``(reply with `cl9-gate reply <msg-id>`)`` to the last line, deliver the result through
 the project's screen-manager adapter, record `.cl9/msgs/<msg-id>.sent` (header `msg`, `date`; body
 the text) and print the msg id. Multi-line text arrives as several lines; only the last carries the
-clause.
+clause. Run inside a project (the one of the working folder; for `cl9-gate send` the calling project), and not for that
+project itself, the header also has `from` and `from-uuid`, the clause says `from <name>; ` first, and the reply is delivered
+there too. Outside any project, and under `broadcast`, there is no sender.
 
 #### Scenario: Failure before the pane is reached
 - **WHEN** delivery fails before anything reached the pane
@@ -27,7 +29,7 @@ clause.
 
 #### Scenario: Round trip with the fake
 - **WHEN** an active tmux project's master (fake Claude) is running and `cl9 send "Brief me"` runs
-- **THEN** the fake receives the line, runs `cl9 msg reply <id>`, and `cl9 msg show <id>` reports replied with the fake's text
+- **THEN** the fake receives the line, runs `cl9-gate reply <id>`, and `cl9 msg show <id>` reports replied with the fake's text
 
 ### Requirement: send guards the master
 `send` SHALL refuse, sending nothing, when the running check reports the master not running ("master

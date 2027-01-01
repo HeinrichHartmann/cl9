@@ -108,7 +108,7 @@ def test_a_reply_reaches_the_sender(sandbox, tmux):
         sandbox.cl9("agent", "start", cwd=p, env={"CL9_NONO": str(FAKE_NONO)})
         wait_for(lambda p=p: (p / ".cl9/master.pid").exists())
 
-    msg = inside("cl9-gate", "send", "two", "Brief me").stdout.strip()  # two's fake claude replies with `cl9 msg reply`
+    msg = inside("cl9-gate", "send", "two", "Brief me").stdout.strip()  # two's fake claude replies with `cl9-gate reply`
     wait_for(lambda: shown(one, msg)["replied"])
     assert "reply from two: done" in shown(one, msg)["reply"] and "reply from two: done" in shown(two, msg)["reply"]
     wait_for(lambda: f"two replied (done) to message {msg}" in screen())
@@ -139,3 +139,14 @@ def test_a_refused_delivery_writes_nothing(sandbox):
     (p / ".cl9/msgs/m3.sent").write_text("---\nmsg: m3\nfrom: gone\n---\nhello\n")
     r = sandbox.cl9("msg", "reply", "m3", cwd=p, input="kept")
     assert "not delivered to gone" in r.stderr and (p / ".cl9/msgs/m3.reply.md").exists()
+
+
+def test_plain_send_records_the_project_it_is_run_in(sandbox, tmux):
+    one, two = make(sandbox, "one"), make(sandbox, "two")
+    sandbox.cl9("agent", "start", cwd=two)
+    wait_for(lambda: (two / ".cl9/master.pid").exists())
+    msg = sandbox.cl9("-p", "two", "send", "Brief me", cwd=one).stdout.strip()
+    assert "from: one\n" in (two / f".cl9/msgs/{msg}.sent").read_text()
+    wait_for(lambda: (one / f".cl9/msgs/{msg}.reply.md").exists())
+    msg = sandbox.cl9("-p", "two", "send", "Again", cwd=sandbox.root).stdout.strip()
+    assert "from:" not in (two / f".cl9/msgs/{msg}.sent").read_text()

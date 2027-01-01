@@ -56,7 +56,7 @@ def send(project: Project, text: str, msg_id: str, holds: tuple[str, ...] = BUSY
     msgs.write(sent, head, text)  # before sending: the reply needs it
     said = f"from {' '.join(sender.spec.name.split())}; " if sender else ""
     try:
-        _type(screen, terminal, f"{text} ({said}reply with `cl9 msg reply {msg_id}`)")
+        _type(screen, terminal, f"{text} ({said}reply with `cl9-gate reply {msg_id}`)")
     except NotReached:
         sent.unlink(missing_ok=True)
         raise

@@ -49,7 +49,8 @@ named executable under a sandbox of its own, when the arguments match the profil
    variable is set, cl9's top-level error handler adds: you are in the sandbox, use `cl9-gate ...`. One place; no command checks
    its environment itself. Unset, the agent gets the plain permission error; nothing opens.
 8. **Not sandboxed** (isolation none): the normal commands work as today; `cl9-gate` works there too.
-9. **Replies are delivered to the sender** and its master is told.
+9. **Replies are delivered to the sender** and its master is told. Plain `cl9 send` run inside a project records it as the
+   sender too, and the instruction typed to the receiver names `cl9-gate reply ID`, which works in and outside the sandbox.
 
 ## Consequences
 + Sandboxed agents collaborate: messages, tasks and replies are delivered at once, in the call, with the result as exit code.

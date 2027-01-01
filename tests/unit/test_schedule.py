@@ -146,7 +146,7 @@ def test_a_missing_file_is_an_empty_schedule(fleet):
 def test_label(fleet):
     fleet.cron(morning="30 7 * * *")
     rounds(BEFORE, DUE)
-    assert fleet.typed == [(n, f"do morning (reply with `cl9 msg reply {MSG}`)") for n in ("alpha", "beta")]
+    assert fleet.typed == [(n, f"do morning (reply with `cl9-gate reply {MSG}`)") for n in ("alpha", "beta")]
     assert fleet.msgs("alpha") == fleet.msgs("beta") == [f"{MSG}.sent"] and fleet.msgs("gamma") == []
 
 
@@ -429,7 +429,7 @@ def test_outdated(fleet):
 def test_two_entries_at_the_same_time(fleet):
     fleet.cron(one="30 7 * * * | 1", two="30 7 * * * | 1")
     s = rounds(BEFORE, DUE)
-    assert [t for _, t in fleet.typed] == ["do one (reply with `cl9 msg reply one-20270104-0630`)"]
+    assert [t for _, t in fleet.typed] == ["do one (reply with `cl9-gate reply one-20270104-0630`)"]
     assert fleet.result("two", A) == "waiting"
     rounds(DUE + timedelta(seconds=30), scheduler=s)
     assert len(fleet.typed) == 2 and fleet.result("two", A) == "sent"
@@ -476,7 +476,7 @@ def test_waiting_prompts_use_the_entry_as_it_is_now(fleet):
     fleet.agent("alpha")
     fleet.agent("beta")
     rounds(DUE + timedelta(minutes=1), scheduler=s)
-    assert fleet.typed == [("alpha", f"changed (reply with `cl9 msg reply {MSG}`)")]
+    assert fleet.typed == [("alpha", f"changed (reply with `cl9-gate reply {MSG}`)")]
     assert schedule.load_state().waiting == [] and "other" not in schedule.load_state().results
 
 

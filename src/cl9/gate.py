@@ -33,9 +33,8 @@ def main(ctx: click.Context) -> None:
 @click.argument("text")
 def send(project: str, text: str) -> None:
     """Send TEXT to the master session of PROJECT, as `cl9 -p PROJECT send`; prints the msg id."""
-    caller, target = _caller(), cli.other(project)
-    sender = None if target.path == caller.path else caller
-    cli.send(target, text, force=False, msg_id=msgs.new_id(), sender=sender)
+    caller = _caller()
+    cli.send(cli.other(project), text, force=False, msg_id=msgs.new_id(), sender=caller)
 
 
 @main.command()

@@ -89,16 +89,16 @@ def test_no_hooks_is_silent(sandbox):
 def test_message_triggers_the_reply_command(sandbox):
     proj, log = hooked_project(sandbox)
     calls = sandbox.root / "calls.log"
-    stub = sandbox.root / "cl9-stub"
+    stub = sandbox.root / "cl9-stub-gate"
     stub.write_text(f'#!/bin/sh\necho "args: $*" >> {calls}\ncat >> {calls}\n')
     stub.chmod(0o755)
-    p = start(cwd=proj, env={**sandbox.env, "CL9_BIN": str(stub)})
+    p = start(cwd=proj, env={**sandbox.env, "CL9_BIN": str(stub).removesuffix("-gate")})
     p.stdout.readline()
-    p.stdin.write("Please brief me. When done, reply with `cl9 msg reply m1`.\n")
+    p.stdin.write("Please brief me. When done, reply with `cl9-gate reply m1`.\n")
     p.stdin.flush()
     assert wait_for(lambda: [e["hook_event_name"] for e in seen(log)][-1:] == ["Stop"])
     stop(p)
-    assert calls.read_text() == "args: msg reply m1\nreply from hooked: done\n"
+    assert calls.read_text() == "args: reply m1\nreply from hooked: done\n"
 
 
 def names(log):

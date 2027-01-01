@@ -1172,7 +1172,7 @@ def test_send_guard_clause_and_files(repo, monkeypatch):
         record("started")
         r = run("send", "--force", "line1\nline2 \t\n\n")
         assert r.exit_code == 0 and r.output.strip() == "m1"
-        assert fake.sent == [("%1", "line1\nline2 (reply with `cl9 msg reply m1`)")]
+        assert fake.sent == [("%1", "line1\nline2 (reply with `cl9-gate reply m1`)")]
         assert (repo / ".cl9/msgs/m1.sent").read_text().endswith("---\nline1\nline2\n")
         assert json.loads(run("msg", "show", "m1", "--json").output) == {
             "msg": "m1", "sent": True, "replied": False, "status": None, "reply": None}

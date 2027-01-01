@@ -141,13 +141,14 @@ class Command:
     secret: Callable[[str], str] | None = None
     reads: bool = False  # it reads stdin when no -f says otherwise
     passes_yes: bool = False  # its --yes answers what broadcast's --yes answers too
+    here_only: Callable[[], dict] = dict  # more arguments of the one-project command; broadcast has none
 
     def here(self, path: Path | None = None, **values: object) -> None:
         ctx = click.get_current_context()
         project = here(path)
         if self.secret:
             values = self.read(apart(values))
-        ctx.exit(self.f(project, **values, **{**self.once(), **ctx.meta.get(ONCE, {})}) or 0)
+        ctx.exit(self.f(project, **values, **{**self.once(), **self.here_only(), **ctx.meta.get(ONCE, {})}) or 0)
 
     def read(self, values: dict[str, object]) -> dict[str, object]:
         """With the secret value, asked for unless the words gave it."""
@@ -179,10 +180,11 @@ def apart(values: dict[str, object]) -> dict[str, object]:
 
 def command(groups: tuple[click.Group, click.Group], *names: str, changes: bool | str, old_standard: bool = False,
             once: Callable[[], dict[str, str]] = dict, secret: Callable[[str], str] | None = None, reads: bool = False,
-            passes_yes: bool = False, **settings: bool) -> Callable[[Callable[..., int | None]], Callable[..., int | None]]:
+            passes_yes: bool = False, here_only: Callable[[], dict] = dict,
+            **settings: bool) -> Callable[[Callable[..., int | None]], Callable[..., int | None]]:
     """Register a function under both groups, by its click options and docstring. `names`: the name and its aliases."""
     def register(f: Callable[..., int | None]) -> Callable[..., int | None]:
-        params, c = [*reversed(getattr(f, "__click_params__", []))], Command(names[0], f, changes, old_standard, once, secret, reads, passes_yes)
+        params, c = [*reversed(getattr(f, "__click_params__", []))], Command(names[0], f, changes, old_standard, once, secret, reads, passes_yes, here_only)
         one, many = (OneSecret, Unrepeated) if secret else (OneProject, click.Command)
         for group, run in zip(groups, (c.here, c.everywhere), strict=True):
             for name in names:
