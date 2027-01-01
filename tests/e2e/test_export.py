@@ -10,6 +10,8 @@ import pytest
 from conftest import HERE
 from machines import Machine
 
+from cl9 import procinfo
+
 pytestmark = pytest.mark.slow
 
 SESSION = "11111111-2222-3333-4444-555555555555"
@@ -66,7 +68,7 @@ def export(sandbox, p, *args, **kw):
 
 def running(sandbox, p):
     pid = dict(ln.split("=", 1) for ln in (p / ".cl9/master.pid").read_text().splitlines())["pid"]
-    return sandbox.run(["ps", "-ww", "-o", "args=", "-p", pid]).stdout
+    return procinfo.args_of(int(pid))
 
 
 def test_a_conversation_moves_to_another_folder_and_is_resumed(sandbox, tmux):

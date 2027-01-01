@@ -33,6 +33,7 @@ from . import (
     migration,
     msgs,
     privileges,
+    procinfo,
     projects,
     registry,
     schedule,
@@ -897,6 +898,13 @@ def registry_forget(uuid: str) -> None:
 def look_(paths: tuple[str, ...], as_json: bool) -> None:
     """What is at these paths and patterns, without any at the folders of the registry. For another machine."""
     click.echo(json.dumps(registry.look(paths)))
+
+
+@main.command("_started", hidden=True)
+@click.argument("pid", type=int)
+def started_(pid: int) -> None:
+    """When process PID was started, or an empty line. For the status hook, which cannot ask that in shell."""
+    click.echo(procinfo.started_of(pid))
 
 
 @main.command("_watch", hidden=True)

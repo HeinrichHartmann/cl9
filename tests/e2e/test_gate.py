@@ -148,5 +148,6 @@ def test_plain_send_records_the_project_it_is_run_in(sandbox, tmux):
     msg = sandbox.cl9("-p", "two", "send", "Brief me", cwd=one).stdout.strip()
     assert "from: one\n" in (two / f".cl9/msgs/{msg}.sent").read_text()
     wait_for(lambda: (one / f".cl9/msgs/{msg}.reply.md").exists())
+    wait_for(lambda: "state=idle" in (two / ".cl9/master.pid").read_text())  # the reply is written during the turn, not after it
     msg = sandbox.cl9("-p", "two", "send", "Again", cwd=sandbox.root).stdout.strip()
     assert "from:" not in (two / f".cl9/msgs/{msg}.sent").read_text()

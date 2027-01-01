@@ -15,6 +15,12 @@ def no_sandbox_of_our_own(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def claude_keeps_its_folder_in_the_home(monkeypatch):
+    """The suite may be run by an agent whose Claude keeps its folder elsewhere: a test's home is where cl9 under test looks."""
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def names_who_makes_cl9s_home():
     """On a machine without ~/.cl9, such as CI's, the test at which it appears is named, with what is in it. (The e2e suite
     checks the same once at its end, which does not say who.)"""

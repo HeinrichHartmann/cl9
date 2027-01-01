@@ -24,6 +24,7 @@ from ..parts import (
     Running,
     ScreenError,
 )
+from ..procinfo import args_of, started_of
 from . import account
 from .process import Timeout, capture
 
@@ -133,26 +134,9 @@ def read_master_pid(root: Path) -> tuple[Running, str] | None:
         return None
 
 
-def started_of(pid: int) -> str:
-    """The process start time as `ps` prints it (same command as the hook); empty when ps cannot say."""
-    try:
-        r = capture(["ps", "-o", "lstart=", "-p", str(pid)], env={**os.environ, "LC_ALL": "C", "TZ": "UTC"},
-                    timeout=10)
-    except (OSError, Timeout):
-        return ""
-    return r.stdout.strip()
-
-
-def args_of(pid: int) -> str:
-    try:
-        return capture(["ps", "-ww", "-o", "args=", "-p", str(pid)], timeout=10).stdout.strip()
-    except (OSError, Timeout):
-        return ""
-
-
 def same_process(pid: int, started: str) -> bool:
-    """The pid is alive and is the process started at `started`. Without evidence (ps prints nothing,
-    or nothing was recorded) a live pid counts as the same process."""
+    """The pid is alive and is the process started at `started`. Without evidence (the start time cannot be
+    read, or nothing was recorded) a live pid counts as the same process."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

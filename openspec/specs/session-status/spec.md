@@ -104,6 +104,8 @@ and terminal.
 cl9 SHALL decide "master running, and where" only from `.cl9/master.pid`: running when its session
 equals the manifest's, its state is not `ended`, its pid is alive and that process's start time
 equals `started=`. When the pid is alive but its start time cannot be read, it counts as running.
+Neither cl9 nor the hook runs `ps`, which is setuid on macOS and refused by a sandbox: cl9 asks the
+kernel, and the hook asks cl9 (`cl9 _started PID`).
 `start`, `send`, `info` and `cl9 ui` MUST use this one check; the hook applies the same rule.
 
 #### Scenario: Pid reused
@@ -115,7 +117,7 @@ equals `started=`. When the pid is alive but its start time cannot be read, it c
 - **THEN** the master is reported not running and `send` refuses
 
 #### Scenario: Process start time unreadable
-- **WHEN** the hook runs in a sandbox where `ps` prints nothing and the file names another live pid
+- **WHEN** the hook cannot learn the start time of a process and the file names another live pid
 - **THEN** the file is left unchanged
 
 ### Requirement: A turn that breaks off ends

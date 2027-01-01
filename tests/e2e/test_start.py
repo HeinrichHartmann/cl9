@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from cl9 import procinfo
+
 pytestmark = pytest.mark.slow
 
 
@@ -53,7 +55,7 @@ def test_reboot_restore_via_broadcast(sandbox, tmux):
     pids = [read_pid_file(sandbox.projects / n)["pid"] for n in "ac"]
     tmux.kill()  # reboot
     assert sessions(tmux) == []
-    wait_for(lambda: not any(sandbox.run(["ps", "-p", pid], check=False).returncode == 0 for pid in pids))  # they take a moment to die
+    wait_for(lambda: not any(procinfo.started_of(int(pid)) for pid in pids))  # they take a moment to die
     sandbox.cl9("broadcast", "-l", "status=active", "--yes", "agent", "start")
     assert sessions(tmux) == both
 
@@ -114,8 +116,9 @@ def test_fresh_start_records_the_session_once(sandbox, tmux):
 
 def running(p):
     sid = json.loads((p / ".cl9/state.json").read_text())["agent"]["session"]
-    out = subprocess.run(["ps", "-Aww", "-o", "args="], capture_output=True, text=True, check=True).stdout.splitlines()
-    return [ln for ln in out if sid and sid in ln and "fake-claude" in ln and not ln.startswith("tmux")]
+    found = subprocess.run(["pgrep", "-f", sid], capture_output=True, text=True, check=False).stdout.split() if sid else []
+    out = [procinfo.args_of(int(pid)) for pid in found]  # not `ps`: setuid on macOS, a sandbox does not run it
+    return [ln for ln in out if "fake-claude" in ln and not ln.startswith("tmux")]
 
 
 def test_stop_and_restart_keep_the_conversation_and_the_flags(sandbox, tmux):

@@ -18,7 +18,7 @@ from cl9.cli import main
 from cl9.manifest import AgentSpec, Manifest
 from cl9.parts import ScreenError
 from cl9.project import Project
-from cl9.providers import claude, process, terminals
+from cl9.providers import process, terminals
 from cl9.providers.claude import ClaudeCode
 from cl9.providers.tmux import Tmux
 from cl9.state import State
@@ -290,8 +290,6 @@ def test_every_command_of_a_round_has_a_timeout(fleet, monkeypatch):
     monkeypatch.setattr(terminals, "capture", hang)
     rounds(BEFORE, DUE)
     assert fleet.result("morning", A) == "uncertain" and fleet.msgs("alpha") == [f"{MSG}.sent"]
-    monkeypatch.setattr(claude, "capture", hang)
-    assert claude.started_of(os.getpid()) == ""
 
 
 def test_launching_an_agent_has_no_timeout(fleet, monkeypatch):

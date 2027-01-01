@@ -31,8 +31,8 @@ file="$dir/master.pid"
 terminal=-
 if [ -n "$TMUX_PANE" ]; then terminal="tmux:$TMUX_PANE"
 elif [ -n "$HC_TERMINAL_ID" ]; then terminal="herdr:$HC_TERMINAL_ID"; fi
-# start time of a pid, trimmed; empty when ps cannot say (macOS sandbox) or the pid is gone
-started_of() { LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+# start time of a pid, as cl9 reads it itself (no ps: a macOS sandbox does not run it); empty when it cannot say or the pid is gone
+started_of() { cl9 _started "$1" 2>/dev/null; }
 oldpid="" oldterm="" oldstate="" oldsince="" oldstarted=""
 if [ -f "$file" ]; then
   while IFS='=' read -r k v; do
@@ -45,7 +45,7 @@ if [ -n "$oldpid" ] && [ "$oldpid" != "$PPID" ] && [ "$oldstate" != ended ]; the
   cur=$(started_of "$oldpid")
   live=0
   if kill -0 "$oldpid" 2>/dev/null || [ -n "$cur" ]; then  # kill -0 can fail with EPERM on a live pid
-    # same start time, or no evidence either way (ps prints nothing): running
+    # same start time, or no evidence either way (no start time): running
     if [ -z "$cur" ] || [ -z "$oldstarted" ] || [ "$cur" = "$oldstarted" ]; then live=1; fi
   fi
   if [ "$live" = 1 ]; then

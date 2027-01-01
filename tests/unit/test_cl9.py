@@ -924,8 +924,8 @@ def test_hook_second_live_master_leaves_the_file_and_warns(repo):
         write_rec(repo, sleeper.pid, "Thu Jan  1 00:00:00 2000")
         hook(repo, "Stop")
         assert read_pid(repo)["pid"] == str(os.getpid())
-        # no usable start time on record: a live pid still holds the file (the ps-prints-nothing case in
-        # Python is test_running_check_unreadable_start_time_counts_as_running; the hook cannot fake ps without PATH)
+        # no usable start time on record: a live pid still holds the file (the case of one that cannot be read is
+        # test_running_check_unreadable_start_time_counts_as_running)
         write_rec(repo, sleeper.pid, "")
         before = pid_file(repo).read_text()
         hook(repo, "Stop")
