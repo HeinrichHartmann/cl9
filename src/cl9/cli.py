@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import select
 import shlex
 import shutil
@@ -21,6 +22,7 @@ from . import (
     __version__,
     daemon,
     doctor,
+    env,
     global_doctor,
     index,
     listen,
@@ -71,7 +73,25 @@ from .project import Project, nesting
 from .providers import launchd
 
 
-@click.group(cls=Words, context_settings={"help_option_names": ["-h", "--help"]})
+class Main(Words):
+    """The top of `cl9`: the one place that tells an agent in a sandbox about the gate (ADR 0032 §7)."""
+
+    def invoke(self, ctx: click.Context) -> object:
+        try:
+            return super().invoke(ctx)
+        except (OSError, click.ClickException) as e:
+            said = e.format_message() if isinstance(e, click.ClickException) else str(e)
+            if not env.sandbox() or not (isinstance(e, PermissionError) or REFUSED.search(said)):
+                raise
+            raise click.ClickException(f"{said}\n{GATE_HINT}") from None
+
+
+REFUSED = re.compile("Permission denied|Operation not permitted")
+GATE_HINT = ("You are in the sandbox: what reaches other projects goes through `cl9-gate` (`cl9-gate send PROJECT TEXT`, "
+             "`cl9-gate reply ID`, `cl9-gate task PROJECT TITLE`).")
+
+
+@click.group(cls=Main, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(__version__, prog_name="cl9")
 @click.option("-p", "--project", "which", multiple=True, metavar="PROJECT",
               help="Run the command for this project, wherever it is: its name or the beginning of its uuid")
@@ -357,13 +377,13 @@ def _stop(project: Project, force: bool) -> None:
 @command(BOTH, "send", changes=True, once=lambda: {"msg_id": msgs.new_id()})
 @click.argument("text")
 @click.option("--force", is_flag=True, help="Send even when the master is working or blocked")
-def send(project: Project, text: str, force: bool, msg_id: str) -> None:
+def send(project: Project, text: str, force: bool, msg_id: str, sender: str = "") -> None:
     """Send TEXT to this project's master session, plus a reply instruction; prints the msg id."""
     text = text.rstrip()
     if not text:
         raise click.ClickException("empty text")
     try:
-        sending.send(project, text, msg_id, () if force else sending.BUSY)
+        sending.send(project, text, msg_id, () if force else sending.BUSY, sender=sender)
     except sending.AlreadySent:
         raise click.ClickException(f"message {msg_id} was already sent; nothing sent") from None
     except sending.NotRunning:
@@ -441,6 +461,14 @@ command(TASK, "list", changes=False)(
     click.option("--all", "closed", is_flag=True, help="Also closed tasks")(_json(lists.tasks)))
 
 
+def other(which: str) -> Project:
+    """Another project of this machine, by its name or the beginning of its uuid: where a task or a message is left."""
+    try:
+        return here(Path(projects.resolve(which, projects.registered()).path))
+    except LookupError as e:
+        raise click.ClickException(str(e.args[0])) from None
+
+
 @command(TASK, "create", changes=True)
 @click.argument("title")
 @click.option("-d", "--description", "text", default="", help="What it is about")
@@ -455,10 +483,7 @@ def task_create(project: Project, title: str, text: str, file: TextIO | None, to
         raise click.UsageError("either -d or -f")
     sender = ""
     if to is not None:
-        try:
-            target = here(Path(projects.resolve(to, projects.registered()).path))
-        except LookupError as e:
-            raise click.ClickException(str(e.args[0])) from None
+        target = other(to)
         project, sender = target, "" if target.path == project.path else project.spec.name
     try:
         where = project.tasks.create(title.strip(), file.read() if file else text, sender, public)

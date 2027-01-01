@@ -37,6 +37,12 @@ def pytest_collection_modifyitems(items):
 
 def snapshot(path: Path):
     """A comparable picture of a real path (for 'unchanged after the suite')."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    except PermissionError:  # the suite is run by an agent in nono: what it cannot read, it cannot write either
+        return ("closed",)
     if path.is_symlink():
         return ("link", os.readlink(path))
     if not path.exists():

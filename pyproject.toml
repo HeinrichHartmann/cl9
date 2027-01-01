@@ -18,6 +18,7 @@ dependencies = [
 
 [project.scripts]
 cl9 = "cl9.cli:main"
+cl9-gate = "cl9.gate:main"
 
 [project.urls]
 Repository = "https://github.com/HeinrichHartmann/cl9"

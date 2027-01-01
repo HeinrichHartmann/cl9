@@ -122,3 +122,19 @@ def ssh_timeout() -> float:
 def daemon_round() -> float:
     """Seconds between two rounds of the scheduler (CL9_DAEMON_ROUND, default 30). Only the tests set it."""
     return float(os.environ.get("CL9_DAEMON_ROUND") or 30)
+
+
+def sandbox() -> str:
+    """The isolation an agent was started in, as cl9's profile says it (CL9_SANDBOX=nono); empty outside."""
+    return os.environ.get("CL9_SANDBOX") or ""
+
+
+def gate_project() -> str:
+    """The folder of the project `cl9-gate` acts for (CL9_GATE_PROJECT), fixed in the profile cl9 writes (ADR 0032 §5)."""
+    return os.environ.get("CL9_GATE_PROJECT") or ""
+
+
+def gate_path() -> str:
+    """The PATH of `cl9-gate` and of what it starts (CL9_GATE_PATH), fixed in the profile: nono takes no PATH from a
+    profile, it passes on the caller's (ADR 0032 §4)."""
+    return os.environ.get("CL9_GATE_PATH") or ""

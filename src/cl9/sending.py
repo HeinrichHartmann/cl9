@@ -43,9 +43,10 @@ class Uncertain(SendError):
 
 
 def send(project: Project, text: str, msg_id: str, holds: tuple[str, ...] = BUSY,
-         record: Callable[[], None] = lambda: None) -> None:
+         record: Callable[[], None] = lambda: None, sender: str = "") -> None:
     """Type TEXT and the reply clause into the master's terminal, unless its state is one of `holds`. `record` is called when nothing speaks against sending,
-    just before anything is written: who must not send twice notes it there."""
+    just before anything is written: who must not send twice notes it there. `sender`: the project that sends it, named in
+    the message; empty for the owner."""
     sent = msgs.sent_path(project.path, msg_id)
     if sent.exists():
         raise AlreadySent(msg_id)
@@ -59,9 +60,11 @@ def send(project: Project, text: str, msg_id: str, holds: tuple[str, ...] = BUSY
     if rec.state in holds:
         raise Busy(rec.state)
     record()
-    msgs.write(sent, {"msg": msg_id, "date": msgs.now()}, text)  # before sending: the reply needs it
+    head = {"msg": msg_id, "date": msgs.now(), **({"from": sender} if sender else {})}
+    msgs.write(sent, head, text)  # before sending: the reply needs it
     try:
-        screen.send(terminal, f"{text} (reply with `cl9 msg reply {msg_id}`)")
+        said = f"from {' '.join(sender.split())}; " if sender else ""
+        screen.send(terminal, f"{text} ({said}reply with `cl9 msg reply {msg_id}`)")
     except ScreenError as e:
         if e.reached:
             raise Uncertain(str(e)) from None

@@ -8,7 +8,7 @@ from cl9 import cli
 from cl9.manifest import AgentSpec, Manifest
 from cl9.parts import PartError
 from cl9.project import Project
-from cl9.providers import nono
+from cl9.providers import nono, nono_gate
 from cl9.state import State
 
 
@@ -34,6 +34,10 @@ def make(tmp_path, monkeypatch):
 PRESET = {n: (nono.PRESETS / f"{n}.json").read_text() for n in ("project", "global-read")}
 
 
+def same(a: str, b: str) -> bool:
+    return json.loads(a) == json.loads(b)
+
+
 @pytest.mark.parametrize("preset", ["", "project", "global-read"])
 def test_the_preset_is_written_once_and_used(make, preset):
     p = make("nono", preset)
@@ -42,7 +46,8 @@ def test_the_preset_is_written_once_and_used(make, preset):
         p.agent.command()
     p.isolation.fix()
     rules, approved = p.path / nono.RULES, p.path / nono.AGREED
-    assert json.loads(rules.read_text()) and rules.read_text() == approved.read_text() == PRESET[preset or "project"]
+    assert rules.read_text() == PRESET[preset or "project"] and same(nono_gate.remove(approved.read_text()), PRESET[preset or "project"])
+    assert "cl9-gate" in json.loads(approved.read_text())["command_policies"]["commands"]
     line = p.agent.command()
     assert line[1:7] == ["-s", "run", "--profile", str(approved), "--allow-cwd", "--"]
     assert line[7:] == ["/x/claude", "--resume", "S", "--dangerously-skip-permissions"]
@@ -98,7 +103,7 @@ def test_another_preset_only_for_a_new_file(make):
     (p.path / nono.RULES).unlink()
     p.isolation.fix()
     assert (p.path / nono.RULES).read_text() == PRESET["global-read"] and p.isolation.pending()
-    assert (p.path / nono.AGREED).read_text() == PRESET["project"]
+    assert same(nono_gate.remove((p.path / nono.AGREED).read_text()), PRESET["project"])
     p = make("nono", "everything")
     (p.path / nono.RULES).unlink()
     with pytest.raises(PartError, match="unknown .* 'everything'; there are: global-read, project"):
@@ -139,7 +144,7 @@ def test_the_owner_gets_what_was_shown(make):
     assert p.isolation.pending()
     rules.write_text(shown.replace("more", "evil"))  # edited while the question is on the screen
     p.isolation.apply()
-    assert agreed.read_text() == shown
+    assert same(nono_gate.remove(agreed.read_text()), shown)
 
 
 def test_cl9_does_not_load_the_environment_of_an_isolated_project(make, monkeypatch):
@@ -169,3 +174,23 @@ def test_isolation_does_not_touch_the_profile(make, monkeypatch, isolation, agen
     assert p.spec.agent == agent
     monkeypatch.setattr(type(p.isolation), "argv", lambda self, command: [*command])
     assert ("--dangerously-skip-permissions" in p.agent.command()) is yolo
+
+
+def test_the_gates_rule_is_no_change_of_the_owners(make):
+    """ADR 0032: cl9 adds it to the agreed rules and keeps it; other command policies of the owner's stay and are asked about."""
+    p = make("nono")
+    p.isolation.fix()
+    rules, agreed = p.path / nono.RULES, p.path / nono.AGREED
+    assert not p.isolation.pending() and not p.isolation.diff()
+    old = json.loads(agreed.read_text())
+    old["command_policies"]["commands"]["cl9-gate"]["executable"] = "/elsewhere/cl9-gate"
+    agreed.write_text(json.dumps(old))
+    assert "out of date" in p.isolation.diff()[0].text
+    p.isolation.fix()
+    assert not p.isolation.diff()
+    own = json.loads(rules.read_text()) | {"command_policies": {"commands": {"gh": {"sandbox": {}}}}}
+    rules.write_text(json.dumps(own))
+    assert any("gh" in ln for ln in p.isolation.pending())
+    p.isolation.apply()
+    assert set(json.loads(agreed.read_text())["command_policies"]["commands"]) == {"gh", "cl9-gate"}
+    assert not p.isolation.pending()

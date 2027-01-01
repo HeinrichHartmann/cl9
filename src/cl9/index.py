@@ -88,6 +88,7 @@ class Index:
     numbers: dict[int, str] = field(default_factory=dict)  # of an old index: number -> uuid, also of removed entries
     remote: list[RemoteEntry] = field(default_factory=list)  # on other machines: no local command looks at these
     retired: dict[str, str] = field(default_factory=dict)  # node -> since when the owner says it is gone
+    denied: str = ""  # why it could not be read: then it only looks empty
 
     def entries(self) -> list[Entry | RemoteEntry]:
         return [*self.projects, *self.remote]
@@ -163,8 +164,10 @@ def _backed_up(path: Path) -> bool:
 def load() -> Index:
     try:
         data = tomllib.loads(file().read_text())
-    except (FileNotFoundError, PermissionError):  # the second: an isolated agent; the index is the operator's
+    except FileNotFoundError:
         return Index()
+    except PermissionError as e:  # an isolated agent: the index is the operator's
+        return Index(denied=f"{file()}: {e.strerror}")
     except tomllib.TOMLDecodeError as e:
         raise IndexCorrupt(f"invalid TOML in {file()}: {e}") from None
     rows = data.get("project", [])

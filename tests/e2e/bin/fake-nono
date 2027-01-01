@@ -1,7 +1,38 @@
-#!/bin/sh
-# Fake nono for the tests (selected via CL9_NONO): accepts every dry run, and runs what follows `--` without a sandbox.
-case " $* " in *" --dry-run "*) exit 0 ;; esac
-while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
-[ $# -gt 0 ] || { echo "fake-nono: no -- given" >&2; exit 2; }
-shift
-exec "$@"
+#!/usr/bin/env python3
+"""Fake nono for the tests (selected via CL9_NONO): accepts every dry run and isolates nothing. Of the profile it knows what cl9
+writes there as data: `environment.set_vars`, and `command_policies.commands`, each a stand-in on PATH that runs the pinned
+executable as nono's supervisor would: with an environment of its own, of `allow_vars`, `set_vars` and the caller's PATH.
+
+FAKE_NONO_KEEP (names, space-separated, `X*` for a beginning) also passes on the tests' own stand-ins, which nono would not."""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+if "--dry-run" in args:
+    sys.exit(0)
+if "--" not in args:
+    sys.exit("fake-nono: no -- given")
+command = args[args.index("--") + 1:]
+env = dict(os.environ)
+profile = Path(args[args.index("--profile") + 1])
+rules = json.loads(profile.read_text())
+env.update(rules.get("environment", {}).get("set_vars", {}))
+mediated = rules.get("command_policies", {}).get("commands", {})
+if mediated:
+    shims = profile.resolve().parent / "fake-shims"
+    shims.mkdir(exist_ok=True)
+    keep = os.environ.get("FAKE_NONO_KEEP", "").split()
+    for name, policy in mediated.items():
+        own = policy["sandbox"]["environment"]
+        wanted = ["PATH", *own["allow_vars"], *keep]
+        prefixes = "|".join(n[:-1] for n in wanted if n.endswith("*")) or "^$"
+        (shims / name).write_text("#!/usr/bin/env python3\nimport os, re, sys\n"
+                                  f"wanted, prefixes, fixed = {wanted!r}, {prefixes!r}, {own['set_vars']!r}\n"
+                                  "env = {k: v for k, v in os.environ.items() if k in wanted or re.match(prefixes, k)}\n"
+                                  f"os.execve({policy['executable']!r}, [{name!r}, *sys.argv[1:]], {{**env, **fixed}})\n")
+        (shims / name).chmod(0o755)
+    env["PATH"] = f"{shims}{os.pathsep}{env['PATH']}"
+os.execvpe(command[0], command, env)

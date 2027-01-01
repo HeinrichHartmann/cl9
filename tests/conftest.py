@@ -8,5 +8,12 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def no_sandbox_of_our_own(monkeypatch):
+    """The suite may be run by an agent in nono: cl9 under test is not inside it, unless a test says so."""
+    monkeypatch.delenv("NONO_CAP_FILE", raising=False)
+    monkeypatch.delenv("CL9_SANDBOX", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def encrypted_disk(monkeypatch):
     monkeypatch.setenv("PATH", f"{Path(__file__).parent / 'disk'}{os.pathsep}{os.environ['PATH']}")

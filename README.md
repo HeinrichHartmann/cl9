@@ -42,6 +42,7 @@ cl9 activate | deactivate                                      # set label statu
 cl9 agent start|stop|restart|pin|reset                         # the project's agent, see below
 cl9 send [--force] "<text>"                                    # type text + a reply instruction into the master session (refused while it is working/blocked); prints the msg id
 cl9 msg ls|show <id> [--json]                                  # messages sent to this project and their replies; `msg reply <id> [-f FILE] [--status done|partial|declined]` writes one
+cl9-gate send PROJECT TEXT | task PROJECT TITLE | reply ID     # the same from inside the sandbox, see "nono" below
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
 cl9 snapshot create | list                                   # the whole project, with restic and the password and key of whoever runs it; see Snapshots
 cl9 snapshot restore [ID] | drop SNAPSHOT-ID
@@ -161,6 +162,21 @@ It needs `nono pull nolabs-ai/claude`. Then
 `cl9 doctor --fix` writes `.cl9/nono.json`, a plain nono file that is yours to edit; after a change,
 `cl9 doctor --fix --yes` shows it and asks, and the next `cl9 agent start` uses it.
 `preset` only chooses the file to start from; for another one, delete `.cl9/nono.json` and run `cl9 doctor --fix` again.
+
+**The gate** ([`docs/adr/0032-the-gate.md`](docs/adr/0032-the-gate.md)). An agent in nono writes only its own project, so `cl9 send` and
+`cl9 task create --to` fail there. `cl9-gate`, installed beside `cl9`, is the one way out:
+
+```bash
+cl9-gate send PROJECT "TEXT"                    # as `cl9 -p PROJECT send`, named as coming from the agent's project
+cl9-gate task PROJECT "TITLE" [-d TEXT | -f -]  # as `cl9 task create --to PROJECT`
+cl9-gate reply ID [--status ...] < answer       # as `cl9 msg reply ID`
+```
+
+nono runs it outside the agent's sandbox, under one of its own that may write the projects of this machine, and reach the terminal
+manager and the network. `cl9 doctor --fix` writes that rule into the agreed copy of the rules (`.cl9/isolation.agreed.json`); it names
+the installed `cl9-gate`, the projects' folders and the `PATH` for what it starts, so after registering a project or updating tools
+`cl9 doctor` says the rule is out of date, and the next start uses the new one. There is no `--force` and no `--public` through the gate.
+Only projects of this machine, and no project with a Unix user of its own, for now.
 
 **A Unix user of its own.** With `provider = "unix-user"` under `[isolation]` in `cl9.toml`, a project runs as a Linux user of its own in
 `/home/cl9-NAME/FOLDER`. That user stays the same when you rename the project. The host needs `sudo`, `acl`, git, Claude Code for all users, and [mise](https://mise.jdx.dev).

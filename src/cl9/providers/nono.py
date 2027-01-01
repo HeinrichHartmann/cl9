@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .. import env
 from ..parts import AGREED, Difference, Isolation, PartError
+from . import nono_gate
 from .process import capture, found
 
 RULES = Path(".cl9/nono.json")
@@ -44,22 +45,32 @@ class Nono(Isolation):
         out = [Difference("error", why)] if (why := self._refused(rules)) else []
         if self.pending():
             out.append(Difference("warn", f"{RULES} has changed: `cl9 doctor --fix --yes` shows what, and asks; until then the rules from before apply"))
+        if self._outdated():
+            out.append(Difference("warn", f"the rule for `cl9-gate` in {AGREED} is out of date: `cl9 doctor --fix`"))
         return out
 
     def fix(self) -> None:
-        """Write the preset when there are no rules. What is there is never touched."""
+        """Write the preset when there are no rules; the owner's rules are never touched. The gate's rule in the agreed copy is
+        cl9's own and kept current (ADR 0032 §4)."""
         rules, agreed = self.project.path / RULES, self.project.path / AGREED
-        if self.inside() or rules.exists():
+        if self.inside():
+            return
+        if rules.exists():
+            if new := self._outdated():
+                print(f"  write {AGREED}: the rule for `cl9-gate`; it applies from the next start")
+                agreed.write_text(new)
             return
         text = self._preset()
         print(f"  write {RULES}: nono's rules for this project, yours to edit")
         rules.parent.mkdir(parents=True, exist_ok=True)
         rules.write_text(text)
         if not agreed.exists():
-            agreed.write_text(text)
+            agreed.write_text(nono_gate.add(text, self.project))
 
     def help(self) -> str:
-        return (f"- You run inside nono: you can write in this folder, not elsewhere. Your rules are in `{RULES}`. When something is refused, look "
+        return ("- To reach another project from the sandbox: `cl9-gate send PROJECT TEXT`, `cl9-gate task PROJECT TITLE [-d TEXT]`, "
+                "`cl9-gate reply ID` (`cl9-gate` lists them).\n"
+                f"- You run inside nono: you can write in this folder, not elsewhere. Your rules are in `{RULES}`. When something is refused, look "
                 "with `nono why`; for more access, agree on it with the owner, edit that file and ask the owner for `cl9 doctor --fix --yes` and a restart. Do not work around it.")
 
     def argv(self, command: Sequence[str]) -> list[str]:
@@ -82,8 +93,8 @@ class Nono(Isolation):
         if self.inside() or not rules.exists():
             return []
         self._shown = rules.read_text()
-        old = _lines(agreed.read_text()) if agreed.exists() else []
-        return [ln for ln in difflib.ndiff(old, _lines(self._shown)) if ln[0] in "+-" and ln[1:].strip()]
+        old = _lines(nono_gate.remove(agreed.read_text())) if agreed.exists() else []
+        return [ln for ln in difflib.ndiff(old, _lines(nono_gate.remove(self._shown))) if ln[0] in "+-" and ln[1:].strip()]
 
     def moves(self) -> bool:
         return False
@@ -93,11 +104,20 @@ class Nono(Isolation):
 
     def apply(self) -> Path:
         if self._shown:
-            (self.project.path / AGREED).write_text(self._shown)
+            (self.project.path / AGREED).write_text(nono_gate.add(self._shown, self.project))
         return self.project.path
 
     def trusts_env(self) -> bool:
         return self.inside()
+
+    def _outdated(self) -> str:
+        """What the agreed rules should say when the gate's rule in them is not current; else empty."""
+        agreed = self.project.path / AGREED
+        if not agreed.exists():
+            return ""
+        text = agreed.read_text()
+        new = nono_gate.add(text, self.project)
+        return "" if _lines(new) == _lines(text) else new
 
     def _preset(self) -> str:
         name = self.project.spec.isolation_preset or DEFAULT

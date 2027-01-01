@@ -69,7 +69,8 @@ def fitting(which: str, handles: list[tuple[str, str]]) -> list[int]:
 
 def unfit(which: str) -> str:
     hint = f"; of a uuid at least {SHORT} characters" if 0 < len(which) < SHORT else ""
-    return f"no project {which!r}: give its name or the beginning of its uuid (`cl9 list`){hint}"
+    why = f" ({denied})" if (denied := index.load().denied) else ""
+    return f"no project {which!r}: give its name or the beginning of its uuid (`cl9 list`){hint}{why}"
 
 
 def _handles(reg: Registered) -> list[tuple[str, str]]:
