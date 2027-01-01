@@ -29,3 +29,6 @@ provider = "none"      # none | envdir; envdir: one file each in secrets/
 
 [labels]
 "status" = "active"
+
+[isolation]
+provider = "nono"         # none | nono | unix-user; applied by `cl9 doctor --fix`, unix-user with --yes
