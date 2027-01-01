@@ -324,12 +324,12 @@ There is no login: whoever reaches a listed address can read all projects. `0.0.
 or whose port is taken, is tried again.
 On another system than macOS, run `cl9 daemon run` under your own supervisor.
 
-**Stop, start and restart from the UI** ([`docs/adr/0033-ui-agent-actions.md`](docs/adr/0033-ui-agent-actions.md)). The project selector ends in
-"All projects": every project by what its agent does (blocked, working, idle, stopped). The buttons need a PIN of 4 to 12 digits,
+**Stop, start and restart from the UI** ([`docs/adr/0033-ui-agent-actions.md`](docs/adr/0033-ui-agent-actions.md)). The project selector lists the
+running agents (and the open project); its first entry is "All projects": every project by what its agent does (blocked, working, idle, stopped). The buttons need a PIN of 4 to 12 digits,
 given as `cl9 daemon run --pin PIN`, as `CL9D_PIN`, or to `cl9 daemon install --pin PIN`, which writes it into the launchd agent's file
-(mode 600; a later `install` keeps it, `--pin ""` removes it; `daemon status` says whether one is set). Without a PIN there are no buttons.
+(mode 600; a later `install` keeps it, `--pin ""` removes it; `daemon status` says whether one is set). Without a PIN the buttons are greyed out.
 The browser asks for it once per device. Stop and restart wait for the turn to end and can be cancelled while they wait; they do what
-`cl9 agent stop --wait` and `restart --wait` do. Projects on other machines have no buttons. The PIN guards against accidents, not against
+`cl9 agent stop --wait` and `restart --wait` do. For projects on other machines they are greyed out too. The PIN guards against accidents, not against
 someone who can read your files; the UI speaks plain HTTP, so keep it to this machine and your private network.
 
 Types: development, project, domain, operations, research, publishing.

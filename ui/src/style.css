@@ -99,7 +99,7 @@ main { padding: 10px 10px calc(env(safe-area-inset-bottom) + 40px); max-width: 1
 .pick .ms-working { color: var(--green); }
 .pick .ms-blocked { color: var(--red); }
 .pick.off { opacity: .6; }
-.pick.all { border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; color: var(--acc); font-weight: 600; }
+.pick.all { border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; color: var(--acc); font-weight: 600; }
 .proj .line { display: flex; align-items: center; gap: 10px; }
 .proj .t { flex: 1; min-width: 0; color: var(--fg); }
 .proj .btns { display: flex; gap: 6px; }

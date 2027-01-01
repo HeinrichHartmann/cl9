@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { arrange, buttons, cancellable, freeze, keyOf, ordered, pending, question, run, stateOf } from './projects.js'
+import { arrange, buttons, cancellable, freeze, keyOf, ordered, pending, picker, question, run, stateOf } from './projects.js'
 
 const p = (name, master, more = {}) => ({ name, master, machine: '', action: null, ...more })
 const all = [p('a', null), p('b', 'idle'), p('c', 'working'), p('d', 'stopped'), p('e', 'blocked'), p('f', 'idle')]
@@ -32,23 +32,36 @@ test('a state change updates the row in place: same keys, same places, new state
   assert.deepEqual(after.map(stateOf), ['stopped', 'idle'])
 })
 
-test('buttons by state', () => {
-  assert.deepEqual(shown(p('a', 'stopped'), true), ['start'])
-  for (const s of ['idle', 'working', 'blocked']) assert.deepEqual(shown(p('a', s), true), ['stop', 'restart'])
-  assert.deepEqual(shown(p('a', 'idle'), false), [], 'no PIN, no actions')
-  assert.deepEqual(shown(p('a', 'idle', { machine: 'elsewhere' }), true), [])
+const ALL = (s, t, r) => ['start' + s, 'stop' + t, 'restart' + r]
+const OFF = ' (off)', NONE = ALL(OFF, OFF, OFF)
+
+test('the same three buttons on every row; what does not apply is disabled', () => {
+  assert.deepEqual(shown(p('a', 'stopped'), true), ALL('', OFF, OFF))
+  assert.deepEqual(shown(p('a', null), true), ALL('', OFF, OFF), 'never started')
+  for (const s of ['idle', 'working', 'blocked']) assert.deepEqual(shown(p('a', s), true), ALL(OFF, '', ''))
+  assert.deepEqual(shown(p('a', 'idle'), false), NONE, 'no PIN, no actions')
+  assert.deepEqual(shown(p('a', 'idle', { machine: 'elsewhere' }), true), NONE)
 })
 
-test('buttons are disabled while an action is pending', () => {
-  assert.deepEqual(shown(p('a', 'idle'), true, 'stop'), ['stop (off)', 'restart (off)'], 'pressed, not answered yet')
-  assert.deepEqual(shown(p('a', 'stopped'), true, 'start'), ['start (off)'])
+test('all buttons are disabled while an action is pending', () => {
+  assert.deepEqual(shown(p('a', 'idle'), true, 'stop'), NONE, 'pressed, not answered yet')
+  assert.deepEqual(shown(p('a', 'stopped'), true, 'start'), NONE)
   const working = p('a', 'working', { action: { name: 'stop', waiting: true } })
-  assert.deepEqual(shown(working, true), ['stop (off)', 'restart (off)'])
+  assert.deepEqual(shown(working, true), NONE)
   assert.ok(cancellable(working, true))
-  assert.deepEqual(shown(p('a', 'stopped', { action: { name: 'restart', waiting: false } }), true), ['stop (off)', 'restart (off)'],
-    'the buttons do not change half way through a restart')
+  assert.deepEqual(shown(p('a', 'stopped', { action: { name: 'restart', waiting: false } }), true), NONE, 'half way through a restart')
   assert.ok(!cancellable(p('a', 'idle', { action: { name: 'stop', waiting: false } }), true))
   assert.equal(pending(p('a', 'idle'), 'stop'), 'stopping…')
+})
+
+test('the dropdown lists running agents, and the open project also when stopped', () => {
+  const list = all.map((x) => ({ ...x, uuid: x.name }))
+  assert.deepEqual(names(picker(list, 'b')), ['e', 'c', 'b', 'f'])
+  assert.deepEqual(names(picker(list, 'd')), ['e', 'c', 'b', 'f', 'd'])
+  assert.deepEqual(names(picker(list, 'a')), ['e', 'c', 'b', 'f', 'a'], 'never started')
+  assert.deepEqual(names(picker(list, '')), ['e', 'c', 'b', 'f'])
+  const twice = [row('x', 'idle'), row('x', 'stopped', { machine: 'elsewhere' })]
+  assert.equal(picker(twice, 'u-x').length, 1, 'the stopped copy elsewhere is not added')
 })
 
 test('pending from the press until the answer, also when it fails; no second press', async () => {

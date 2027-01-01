@@ -10,6 +10,6 @@ mid-turn (ADR 0033, issue #215).
 
 ## Capabilities
 ### Modified Capabilities
-- `ui`: actions behind a PIN, projects page, order of the selector.
+- `ui`: actions behind a PIN, projects page, what the selector lists.
 - `agent`: `stop --wait`; stop takes the terminal away.
 - `daemon`: the PIN, and the actions it runs.
