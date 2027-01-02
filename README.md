@@ -66,35 +66,53 @@ A folder is a cl9 project if it has `cl9.toml`. Projects are not nested: `cl9 in
 
 ## Commands
 
+### Project environment
+
 ```bash
 cl9 init [LOCATION] -t <type> [--parent P] [--agent claude|opencode] [--agent-args ARGS] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates and repairs
-cl9 list [--all] [--json]                                      # the projects (--all: stopped ones too), also on other machines: name, uuid, what the agent is doing, folder
-cl9 -p PROJECT COMMAND                                         # run a command for that project from anywhere, wherever it is
-cl9 registry import LOCATION... | list | refresh | retire ssh://NODE | forget UUID
-                                                               # the projects this machine knows, see "Projects on other machines"
-cl9 task|wiki|presentation list [--json]                       # this project's tasks (--all: closed too), wiki pages, presentations
-cl9 task create TITLE [-d TEXT | -f FILE] [--to PROJECT] [--public]
-                                                               # add a task here, or leave one for another project (GitHub issues, beads); --public: where everybody can read it
 cl9 info [--json]                                              # this project: uuid, name, type, labels, standard, path, master state
 cl9 activate | deactivate                                      # set label status=active|inactive in this project
-cl9 agent start|stop|restart|pin|reset                         # the project's agent, see below
-cl9 send [--force] "<text>"                                    # type text + a reply instruction into the master session (refused while it is working/blocked); prints the msg id
-cl9 msg ls|show <id> [--json]                                  # messages sent to this project and their replies; `msg reply <id> [-f FILE] [--status done|partial|declined]` writes one
-cl9-gate send PROJECT TEXT | task PROJECT TITLE | reply ID | list  # the same from inside the sandbox, see "nono" below
+cl9 task|wiki|presentation list [--json]                       # this project's tasks (--all: closed too), wiki pages, presentations
+cl9 secrets set NAME | list | get NAME                         # the project's secrets, one file each in secrets/; see Secrets
 cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
 cl9 snapshot create | list                                   # the whole project, with restic and the password and key of whoever runs it; see Snapshots
 cl9 snapshot restore [ID] | drop SNAPSHOT-ID
 cl9 export [--to STORE] [--delete] [--force] [--yes]           # take the project off this machine, see "Moving a project"
 cl9 import STORE/UUID [ssh://NODE] [--to DIR] [--yes] [--force] | DIR    # open it here or there; or register a folder with cl9.toml, such as a clone
+cl9 migrate tasks github [--public] [--retry-for 30m]        # carry all beads tickets over to GitHub issues, closed ones too; asks first; waits out rate limits
+cl9 global doctor [--fix]                                       # registry health; removes nothing
+```
+
+### Agent management
+
+```bash
+cl9 agent start|stop|restart|pin|reset                         # the project's agent, see below
+cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
+```
+
+### Agent collaboration
+
+```bash
+cl9 list [--all] [--json]                                      # the projects (--all: stopped ones too), also on other machines: name, uuid, what the agent is doing, folder
+cl9 -p PROJECT COMMAND                                         # run a command for that project from anywhere, wherever it is
+cl9 registry import LOCATION... | list | refresh | retire ssh://NODE | forget UUID
+                                                               # the projects this machine knows, see "Projects on other machines"
 cl9 broadcast [-p PROJECTS] [-l key=value]... [--local] [--yes] [--keep-going] [--json] <cmd> [args]
                                                                # run `cl9 <cmd>` in each selected project (info, doctor: no prompt), see "Broadcast"
-cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
-cl9 migrate tasks github [--public] [--retry-for 30m]        # carry all beads tickets over to GitHub issues, closed ones too; asks first; waits out rate limits
+cl9 send [--force] "<text>"                                    # type text + a reply instruction into the master session (refused while it is working/blocked); prints the msg id
+cl9 msg ls|show <id> [--json]                                  # messages sent to this project and their replies; `msg reply <id> [-f FILE] [--status done|partial|declined]` writes one
+cl9 task create TITLE [-d TEXT | -f FILE] [--to PROJECT] [--public]
+                                                               # add a task here, or leave one for another project (GitHub issues, beads); --public: where everybody can read it
+cl9-gate send PROJECT TEXT | task PROJECT TITLE | reply ID | list  # the same from inside the sandbox, see "nono" below
+```
+
+### For you: the UI and the schedule
+
+```bash
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # mobile web UI: tasks, wiki, slides/, live via SSE; read-only; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every project of the registry, project selector on the logo
-cl9 global doctor [--fix]                                       # registry health; removes nothing
 cl9 daemon run [--pin PIN]                                     # cl9d: the UI for all projects (port 8790) and the scheduled prompts
 cl9 daemon install [--pin PIN] | uninstall | status            # the same as a launchd agent (macOS): at login, and again when it ends
 cl9 cron list [--json]                                         # each scheduled prompt's next time and last result per project
