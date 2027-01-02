@@ -2,6 +2,16 @@
 
 The reference for everything cl9 does; the pitch is in the [README](../README.md).
 
+## Global state and disk encryption
+
+`cl9 doctor` and `cl9 global doctor` warn when the project's folder, `$CL9_HOME` or the swap is not on an encrypted disk: on Linux a `crypt` device below the
+file system (LUKS), on macOS FileVault; what lies in memory only, such as zram swap, needs none. Where they cannot tell, such as in a container or on a network file system, they say so. It is
+a warning only: the exit code stays as it is, also with `--strict`, and `--fix` does not change it. Encrypting the disk is up to you; for a recommended setup see the
+appendix of [`adr/0029-trusted-disk-and-secret-files.md`](adr/0029-trusted-disk-and-secret-files.md).
+
+Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index.toml`). Skills install under
+`$CL9_SKILL_HOME` (default `HOME`).
+
 ## The standard
 
 | Part | Where |

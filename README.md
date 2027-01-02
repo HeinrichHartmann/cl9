@@ -39,8 +39,7 @@ it doing right now? cl9 answers with structure:
   for the invoices.
 - **In your pocket.** Each agent lives in Herdr (desktop and phone), and `cl9d` serves a mobile web UI for all projects: tasks, wiki,
   slides, what every agent is doing, start and stop.
-- **Nothing is lost.** Snapshots of the whole project, conversation included; `cl9 export` and `cl9 import` move a project and its
-  agent to another machine.
+- **Nothing is lost.** Backups of the whole project, conversation included, in a store you own.
 
 ## Principles
 
@@ -69,65 +68,77 @@ optionally Herdr, [nono](https://nono.sh), [restic](https://restic.net) and `gh`
 
 ## How it works
 
-cl9 works on three layers, the way an operating system does:
+cl9 works on four layers, the way an operating system does:
 
 | Layer | What cl9 does |
 |---|---|
-| **1. Project scaffolding** | `cl9.toml`, `AGENTS.md`, tasks, `wiki/`, `secrets/`, snapshots; `init` lays it out, `doctor --fix` keeps it so |
-| **2. Agent management** | a registry of all projects, here and on other machines; start, stop, restart; sandboxing (nono, Unix user) |
+| **1. Project scaffolding** | lays out a project (`cl9.toml`, `AGENTS.md`, its modules) and keeps it to the standard: `init`, `doctor --fix` |
+| **2. Agent management** | starts, stops and restarts each project's master agent, in Herdr or tmux; sandboxing (nono, a Unix user of its own) |
 | **3. Agent collaboration** | messages with replies (`cl9 send`), tasks for other projects (`task create --to`), and `cl9-gate` out of the sandbox |
+| **4. Fleet management** | all your projects at once: the list of them, their state, one command run in each (`broadcast`) |
 
 ## Commands
 
 ```bash
 # 1. Project scaffolding
-cl9 init [LOCATION] -t <type> [--parent P] [--agent claude|opencode] [--agent-args ARGS] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
-                                                               # create what is missing and register; refuses on a cl9 project
-cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates and repairs
-cl9 info [--json]                                              # this project: uuid, name, type, labels, standard, path, master state
-cl9 activate | deactivate                                      # set label status=active|inactive in this project
-cl9 task|wiki|presentation list [--json]                       # this project's tasks (--all: closed too), wiki pages, presentations
-cl9 secrets set NAME | list | get NAME                         # the project's secrets, one file each in secrets/; see Secrets
-cl9 run -- <cmd> [args]                                        # run a command in this project's folder and environment
-cl9 snapshot create | list                                   # the whole project, with restic and the password and key of whoever runs it; see Snapshots
-cl9 snapshot restore [ID] | drop SNAPSHOT-ID
-cl9 export [--to STORE] [--delete] [--force] [--yes]           # take the project off this machine, see "Moving a project"
-cl9 import STORE/UUID [ssh://NODE] [--to DIR] [--yes] [--force] | DIR    # open it here or there; or register a folder with cl9.toml, such as a clone
-cl9 migrate tasks github [--public] [--retry-for 30m]        # carry all beads tickets over to GitHub issues, closed ones too; asks first; waits out rate limits
-cl9 global doctor [--fix]                                       # registry health; removes nothing
+cl9 init [LOCATION] -t <type> [--agent claude|opencode] [--tasks github|beads|todoist|linear|none] [--screen-manager herdr|tmux|none]
+                                             # lay out a project and register it
+cl9 doctor [--fix] [-v] [--json]             # what differs from the standard; --fix repairs it
+cl9 info [--json]                            # this project: uuid, name, type, labels, path, agent
 
 # 2. Agent management
-cl9 agent start|stop|restart|pin|reset                         # the project's agent, see below
-cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
+cl9 agent start | stop | restart             # the project's master agent (stop/restart --wait: when its turn has ended)
+cl9 agent pin | reset                        # make this session the project's agent; forget the conversation
+cl9 run -- <cmd> [args]                      # a command in the project's folder and environment, sandbox included
 
-# 3. Agent-to-agent collaboration
-cl9 list [--all] [--json]                                      # the projects (--all: stopped ones too), also on other machines: name, uuid, what the agent is doing, folder
-cl9 -p PROJECT COMMAND                                         # run a command for that project from anywhere, wherever it is
-cl9 registry import LOCATION... | list | refresh | retire ssh://NODE | forget UUID
-                                                               # the projects this machine knows, see "Projects on other machines"
-cl9 broadcast [-p PROJECTS] [-l key=value]... [--local] [--yes] [--keep-going] [--json] <cmd> [args]
-                                                               # run `cl9 <cmd>` in each selected project (info, doctor: no prompt), see "Broadcast"
-cl9 send [--force] "<text>"                                    # type text + a reply instruction into the master session (refused while it is working/blocked); prints the msg id
-cl9 msg ls|show <id> [--json]                                  # messages sent to this project and their replies; `msg reply <id> [-f FILE] [--status done|partial|declined]` writes one
-cl9 task create TITLE [-d TEXT | -f FILE] [--to PROJECT] [--public]
-                                                               # add a task here, or leave one for another project (GitHub issues, beads); --public: where everybody can read it
-cl9-gate send PROJECT TEXT | task PROJECT TITLE | reply ID | list  # the same from inside the sandbox, see "nono" below
+# 3. Agent collaboration
+cl9 send [--force] "<text>"                  # type a message into the master session; the agent replies
+cl9 msg ls | show ID | reply ID              # messages to this project and their replies
+cl9 task create TITLE [-d TEXT] --to PROJECT # leave a task for another project
+cl9-gate send | task | reply | list          # the same from inside the sandbox
+
+# 4. Fleet management
+cl9 list [--all] [--json]                    # all projects: name, what the agent is doing, folder
+cl9 -p PROJECT COMMAND                       # any command for that project, from anywhere
+cl9 broadcast [-p PROJECTS] [-l key=value] CMD   # run `cl9 CMD` in each selected project
+cl9 activate | deactivate                    # mark a project active or inactive
+cl9 global doctor [--fix]                    # the registry of all projects: is it sound?
 
 # And for you: the web UI and scheduled prompts
-cl9 ui [--host HOST] [--port PORT] [--no-open]                # mobile web UI: tasks, wiki, slides/, live via SSE; read-only; no Node at runtime
-cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every project of the registry, project selector on the logo
-cl9 daemon run [--pin PIN]                                     # cl9d: the UI for all projects (port 8790) and the scheduled prompts
-cl9 daemon install [--pin PIN] | uninstall | status            # the same as a launchd agent (macOS): at login, and again when it ends
-cl9 cron list [--json]                                         # each scheduled prompt's next time and last result per project
+cl9 ui | global ui                           # the mobile web UI, for this project or all of them
+cl9 daemon run | install [--pin PIN]         # cl9d: the UI for all projects and the scheduled prompts (launchd on macOS)
+cl9 cron list                                # each scheduled prompt's next time and last result
 ```
 
-`cl9 doctor` and `cl9 global doctor` warn when the project's folder, `$CL9_HOME` or the swap is not on an encrypted disk: on Linux a `crypt` device below the
-file system (LUKS), on macOS FileVault; what lies in memory only, such as zram swap, needs none. Where they cannot tell, such as in a container or on a network file system, they say so. It is
-a warning only: the exit code stays as it is, also with `--strict`, and `--fix` does not change it. Encrypting the disk is up to you; for a recommended setup see the
-appendix of [`docs/adr/0029-trusted-disk-and-secret-files.md`](docs/adr/0029-trusted-disk-and-secret-files.md).
+Every flag is in `cl9 COMMAND --help` and the [guide](docs/guide.md).
 
-Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index.toml`). Skills install under
-`$CL9_SKILL_HOME` (default `HOME`).
+## Project modules
+
+A project is tended by cl9 through its modules. Every module can be active or inactive, and each has providers to choose from in
+`cl9.toml`: one interface, your tools.
+
+- **Tasks**: issue tracking for the project.
+  - Commands: `cl9 task list`, `cl9 task create`.
+  - Providers: GitHub issues, beads, Todoist, Linear.
+- **Wiki**: the project's knowledge, markdown pages with a header schema.
+  - Commands: `cl9 wiki list`.
+  - Providers: a `wiki/` folder.
+- **Slides**: presentations, shown in the web UI.
+  - Commands: `cl9 presentation list`.
+  - Providers: a `slides/` folder.
+- **Secrets**: credentials for the agent and its tools, set in its environment.
+  - Commands: `cl9 secrets set`, `list`, `get`.
+  - Providers: one file each in `secrets/` (envdir).
+- **Backup**: the whole project, conversation included, in a store you own.
+  - Commands: `cl9 snapshot create`, `list`, `restore`, `drop`.
+  - Providers: restic.
+- **Sandboxing**: where the agent may write and read.
+  - Commands: configured in `cl9.toml`, applied by `cl9 doctor --fix` and `cl9 agent start`.
+  - Providers: nono, a Unix user of its own, none.
+- **Screen**: where the agent's terminal lives.
+  - Providers: Herdr, tmux.
+- **Agent**: the harness of the master agent.
+  - Providers: Claude Code, OpenCode.
 
 ## Learn more
 
