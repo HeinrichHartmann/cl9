@@ -24,6 +24,8 @@ It works on three layers, the way an operating system does:
    tasks, a wiki, secrets, snapshots, the cl9 skill. An agent finds its things in the same place everywhere, and no project surprises you.
    `cl9 init` lays one out; `cl9 doctor` checks it against the standard and `cl9 doctor --fix` reconciles it, like a package
    manager's repair loop. cl9 has opinions, and supports several backends (GitHub issues, beads, Todoist, Linear for tasks).
+   Snapshots (restic) keep the whole project, conversation included, and `cl9 export` / `cl9 import` move a project and its agent
+   to another machine.
 2. **Agent management.** A registry of all your projects, here and on other machines. Start, stop and restart each master agent
    (Claude Code or OpenCode, stock) in Herdr or tmux, so they are on your desktop and in the Herdr app on your phone; cl9's
    spaces carry the 🐰. Best practice is a master agent with wide permissions (YOLO mode) inside a sandbox; cl9 sets that up:
@@ -35,8 +37,7 @@ It works on three layers, the way an operating system does:
    a sandbox, through the gate (`cl9-gate`).
 
 And for you, a rich surface to every project: `cl9d` serves a web UI, made for the phone, with each project's tasks, wiki,
-slides and scheduled prompts, what each agent is doing, and stop, start and restart behind a PIN. Snapshots (restic) keep the
-whole project, conversation included, and `cl9 export` / `cl9 import` move a project and its agent to another machine.
+slides and scheduled prompts, what each agent is doing, and stop, start and restart behind a PIN.
 
 ## Quick start
 
@@ -67,7 +68,7 @@ A folder is a cl9 project if it has `cl9.toml`. Projects are not nested: `cl9 in
 ## Commands
 
 ```bash
-# Project environment
+# 1. A standard environment for agents
 cl9 init [LOCATION] -t <type> [--parent P] [--agent claude|opencode] [--agent-args ARGS] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates and repairs
@@ -83,11 +84,11 @@ cl9 import STORE/UUID [ssh://NODE] [--to DIR] [--yes] [--force] | DIR    # open 
 cl9 migrate tasks github [--public] [--retry-for 30m]        # carry all beads tickets over to GitHub issues, closed ones too; asks first; waits out rate limits
 cl9 global doctor [--fix]                                       # registry health; removes nothing
 
-# Agent management
+# 2. Agent management
 cl9 agent start|stop|restart|pin|reset                         # the project's agent, see below
 cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
 
-# Agent collaboration
+# 3. Agent-to-agent collaboration
 cl9 list [--all] [--json]                                      # the projects (--all: stopped ones too), also on other machines: name, uuid, what the agent is doing, folder
 cl9 -p PROJECT COMMAND                                         # run a command for that project from anywhere, wherever it is
 cl9 registry import LOCATION... | list | refresh | retire ssh://NODE | forget UUID
@@ -100,7 +101,7 @@ cl9 task create TITLE [-d TEXT | -f FILE] [--to PROJECT] [--public]
                                                                # add a task here, or leave one for another project (GitHub issues, beads); --public: where everybody can read it
 cl9-gate send PROJECT TEXT | task PROJECT TITLE | reply ID | list  # the same from inside the sandbox, see "nono" below
 
-# For you: the UI and the schedule
+# And for you: the web UI and scheduled prompts
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # mobile web UI: tasks, wiki, slides/, live via SSE; read-only; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every project of the registry, project selector on the logo
 cl9 daemon run [--pin PIN]                                     # cl9d: the UI for all projects (port 8790) and the scheduled prompts
