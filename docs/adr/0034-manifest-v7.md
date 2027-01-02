@@ -159,5 +159,5 @@ cli = ["gh", "jq"]            # must be on PATH inside the sandbox
 
 ## Consequences
 - Every project is touched once by `doctor --fix`; commit `cl9.toml` afterwards.
-- A node with an older cl9 refuses a v7 manifest ("newer than this cl9"), as with every standard before.
+- An older cl9 does not know v7: it finds no `standard` and misreads the file (standard 0, no name), and its `import DIR` could write it back in the old format. So update cl9 on a machine before `doctor --fix` migrates its projects, and never run an older cl9 on a v7 project. Later formats carry `apiVersion`, which a cl9 from v7 on refuses when it is newer.
 - The README shows one annotated example, the second one above.
