@@ -15,6 +15,7 @@ from .manifest import ISOLATION_PROVIDERS, location_problem
 class Node:
     isolation: str = ""  # of a project that says none itself; empty: no default
     snapshot: str = ""  # the store of projects that name none
+    mark: str = "🐑"  # `[screen] mark`: leads the name of the Herdr spaces cl9 opens, so they stand out; "" for none
     problem: str = ""  # why the file cannot be read as it is meant; then nothing else here is set
     unseen: bool = False  # isolation keeps this process from reading the file: what the node says is not known, and no problem
 
@@ -29,6 +30,7 @@ def load(isolated: bool = False) -> Node:
         data = tomllib.loads(file().read_text())
         isolation = data.get("isolation", {}).get("default", "")
         snapshot = data.get("snapshot", {}).get("location", "")
+        mark = data.get("screen", {}).get("mark", Node.mark)
     except FileNotFoundError:
         return Node()
     except PermissionError as e:
@@ -41,4 +43,6 @@ def load(isolated: bool = False) -> Node:
         return Node(problem=f"{file()}: there is no `[projects] root`: remove `[projects]`; where a project lives is always explicit")
     if not isinstance(snapshot, str) or snapshot and location_problem(snapshot):
         return Node(problem=f"{file()}: {location_problem(str(snapshot)) or '`snapshot.location` must be a text'}")
-    return Node(isolation, snapshot)
+    if not isinstance(mark, str):
+        return Node(problem=f"{file()}: `screen.mark` must be a text")
+    return Node(isolation, snapshot, mark)

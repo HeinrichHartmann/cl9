@@ -32,6 +32,9 @@ home; nothing in `/etc`, nothing in the projects' homes.
 default = "unix-user"          # none | nono | unix-user; without it the node has no opinion
 [snapshot]
 location = "s3:https://ENDPOINT/BUCKET"   # optional: the store of projects that name none; `[snapshot] provider = "none"` opts out
+
+[screen]
+mark = "🐑"   # optional: leads the name of the Herdr spaces cl9 opens (the default); "" for none
 ```
 Without the file there is no default isolation: one laptop needs no file (principle 1). cl9 has no projects folder: where a project
 lives is always explicit.

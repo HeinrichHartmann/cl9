@@ -21,9 +21,11 @@ class Herdr(Terminals):
 
     def _run_argv(self, command: Sequence[str]) -> list[str]:
         spec, space = self.project.spec, self._space()
+        mark = self.project.node.mark
+        shown = f"{mark} {space}" if mark else space  # the space's name in Herdr; the tab keeps the plain slug
         return [env.hc(), "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", self._name(),
                 "--cwd", str(self.project.path), "--label", f"cl9.project={spec.uuid}",
-                "--label", f"herdr.space={space}", "--label", f"herdr.tab={space}-master", "--", *command]
+                "--label", f"herdr.space={shown}", "--label", f"herdr.tab={space}-master", "--", *command]
 
     def terminals(self) -> list[str]:
         """Live terminals on this machine that carry the project's label."""
