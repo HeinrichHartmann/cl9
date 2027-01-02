@@ -37,20 +37,30 @@ def launcher() -> Path:
     return env.home() / "bin" / COMMAND
 
 
-def _launch() -> Path:
-    """Write the launcher where its content would change, and only then: the same content keeps the file, and its inode."""
-    f, text = launcher(), f'#!/bin/sh\nexec "{_executable()}" "$@"\n'
+def _launcher_text() -> str:
+    return f'#!/bin/sh\nexec "{_executable()}" "$@"\n'
+
+
+def launcher_current() -> bool:
+    """The launcher says what it should, or there is no gate to launch."""
+    if not _executable().is_file():
+        return True
     try:
-        same = f.read_text() == text
+        return launcher().read_text() == _launcher_text()
     except OSError:
-        same = False
-    if not same:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        new = f.with_name(f".{COMMAND}.new")
-        new.write_text(text)
-        new.chmod(0o755)
-        new.replace(f)
-    return f
+        return False
+
+
+def write_launcher() -> None:
+    """Write the launcher where its content would change, and only then: the same content keeps the file, and its inode."""
+    if launcher_current():
+        return
+    f = launcher()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    new = f.with_name(f".{COMMAND}.new")
+    new.write_text(_launcher_text())
+    new.chmod(0o755)
+    new.replace(f)
 
 
 def _everything() -> list[str]:
@@ -83,7 +93,7 @@ def rule(project: Project) -> dict:
     everything = _everything()
     gitconfig = Path.home() / ".gitconfig"  # a file beside nono's state, which the folders do not cover
     files = [str(gitconfig)] if sys.platform != "darwin" and gitconfig.is_file() else []
-    return {"executable": str(_launch()), "sandbox": {
+    return {"executable": str(launcher()), "sandbox": {
         "fs_read": everything,
         "fs_write": everything,
         **({"fs_read_file": files} if files else {}),

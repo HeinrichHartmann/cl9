@@ -45,6 +45,8 @@ class Nono(Isolation):
         out = [Difference("error", why)] if (why := self._refused(rules)) else []
         if self.pending():
             out.append(Difference("warn", f"{RULES} has changed: `cl9 doctor --fix --yes` shows what, and asks; until then the rules from before apply"))
+        if not nono_gate.launcher_current():
+            out.append(Difference("warn", f"the launcher {nono_gate.launcher()} is out of date: `cl9 doctor --fix`"))
         if self._outdated():
             out.append(Difference("warn", f"the rule for `cl9-gate` in {AGREED} is out of date: `cl9 doctor --fix`"))
         return out
@@ -55,6 +57,7 @@ class Nono(Isolation):
         rules, agreed = self.project.path / RULES, self.project.path / AGREED
         if self.inside():
             return
+        nono_gate.write_launcher()
         if rules.exists():
             if new := self._outdated():
                 print(f"  write {AGREED}: the rule for `cl9-gate`; it applies from the next start")
@@ -85,6 +88,7 @@ class Nono(Isolation):
             raise PartError(f"no rules for nono were agreed to yet: `cl9 doctor --fix --yes` ({RULES})")
         if why := self._refused(agreed):
             raise PartError(why)
+        nono_gate.write_launcher()  # the rule pins it; unchanged, it is left alone
         return [*self._nono(agreed), "--", *command]
 
     def inside(self) -> bool:
@@ -105,6 +109,7 @@ class Nono(Isolation):
         return []
 
     def apply(self) -> Path:
+        nono_gate.write_launcher()
         if self._shown:
             (self.project.path / AGREED).write_text(nono_gate.add(self._shown, self.project))
         return self.project.path
