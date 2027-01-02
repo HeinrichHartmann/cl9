@@ -15,7 +15,7 @@ from .manifest import ISOLATION_PROVIDERS, location_problem
 class Node:
     isolation: str = ""  # of a project that says none itself; empty: no default
     snapshot: str = ""  # the store of projects that name none
-    mark: str = "🐑"  # `[screen] mark`: leads the name of the Herdr spaces cl9 opens, so they stand out; "" for none
+    mark: str = "🐰"  # `[screen] mark`: leads the name of the Herdr spaces cl9 opens, so they stand out; "" for none
     problem: str = ""  # why the file cannot be read as it is meant; then nothing else here is set
     unseen: bool = False  # isolation keeps this process from reading the file: what the node says is not known, and no problem
 

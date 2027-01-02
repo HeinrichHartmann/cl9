@@ -1,4 +1,4 @@
-# cl9 v2: project standard
+# 🐰 cl9 v2: project standard
 
 [![test](https://github.com/HeinrichHartmann/cl9/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/HeinrichHartmann/cl9/actions/workflows/test.yml)
 
