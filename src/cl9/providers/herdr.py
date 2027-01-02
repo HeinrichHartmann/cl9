@@ -8,7 +8,7 @@ import re
 from collections.abc import Sequence
 
 from .. import env
-from ..parts import ScreenError
+from ..parts import Difference, ScreenError
 from .process import Timeout, capture
 from .terminals import TIMEOUT, Terminals
 
@@ -19,10 +19,13 @@ class Herdr(Terminals):
         spec = self.project.spec
         return spec.screen_space or re.sub(r"[^a-z0-9]+", "-", spec.name.lower()).strip("-") or "cl9"
 
+    def _shown(self) -> str:
+        """The space's name in Herdr: the node's mark and the slug. The tab keeps the plain slug."""
+        mark, space = self.project.node.mark, self._space()
+        return f"{mark} {space}" if mark else space
+
     def _run_argv(self, command: Sequence[str]) -> list[str]:
-        spec, space = self.project.spec, self._space()
-        mark = self.project.node.mark
-        shown = f"{mark} {space}" if mark else space  # the space's name in Herdr; the tab keeps the plain slug
+        spec, space, shown = self.project.spec, self._space(), self._shown()
         return [env.hc(), "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name", self._name(),
                 "--cwd", str(self.project.path), "--label", f"cl9.project={spec.uuid}",
                 "--label", f"herdr.space={shown}", "--label", f"herdr.tab={space}-master", "--", *command]
@@ -44,6 +47,51 @@ class Herdr(Terminals):
 
     def run(self, command: Sequence[str]) -> None:
         self._launch("hc run", self._run_argv(command))
+        with contextlib.suppress(ScreenError):  # the name is kept right by the next start or `doctor --fix` too
+            self._rename()
+
+    def _misnamed(self) -> dict[str, str]:
+        """The project's spaces whose shown name is not what it should be: space id, the name shown now. Herdr keeps a space's
+        name once it has one, whatever label a new terminal brings, so cl9 renames it (#227)."""
+        shown, out = self._shown(), {}
+        for t in self.terminals():
+            r = capture([env.hc(), "get", t, "--json"], timeout=TIMEOUT)
+            if r.returncode != 0:
+                raise ScreenError(f"hc get failed: {r.stderr.strip()}")
+            try:
+                labels = json.loads(r.stdout)["labels"]
+                space, now = labels["herdr.space"], labels.get("where", "").split(" / ")[0]
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue  # not one cl9 placed in a space
+            if now != shown:
+                out[space] = now
+        return out
+
+    def _rename(self) -> None:
+        for space in self._misnamed():
+            ok, err = self._call([env.herdr_app(), "do", "space.rename", "--id", space, "--name", self._shown()], timeout=TIMEOUT)
+            if not ok:
+                raise ScreenError(f"herdr-app space.rename failed: {err}")
+
+    def diff(self) -> list[Difference]:
+        try:
+            wrong = self._misnamed()
+        except ScreenError:
+            return []  # Herdr is not running here: nothing to name
+        return [Difference("warn", f"the Herdr space shows {now!r}, not {self._shown()!r}: `cl9 doctor --fix`")
+                for now in wrong.values()]
+
+    def fix(self) -> None:
+        try:
+            wrong = self._misnamed()
+        except ScreenError:
+            return  # Herdr is not running here: nothing to name
+        if wrong:
+            print(f"  rename the Herdr space to {self._shown()!r}")
+            try:
+                self._rename()
+            except ScreenError as e:
+                print(f"  cannot name the Herdr space: {e}")
 
     def _send_argv(self, terminal: str, text: str) -> list[str]:
         return [env.hc(), "send", terminal, text]

@@ -69,6 +69,11 @@ def hc() -> str:
     return os.environ.get("CL9_HC") or "hc"
 
 
+def herdr_app() -> str:
+    """Herdr's app commands, such as renaming a space (CL9_HERDR_APP, default herdr-app)."""
+    return os.environ.get("CL9_HERDR_APP") or "herdr-app"
+
+
 def tmux_server() -> str:
     """tmux server socket name for `tmux -L` (CL9_TMUX); empty = the default server."""
     return os.environ.get("CL9_TMUX") or ""

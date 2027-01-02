@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import subprocess
+import types
 
 import click
 import pytest
@@ -13,7 +14,7 @@ from cl9.cli import main
 from cl9.manifest import STANDARD, AgentSpec, Manifest, find_root
 from cl9.parts import PartError, ScreenError
 from cl9.project import Project
-from cl9.providers import beads, claude, direnv, herdr, process, tmux
+from cl9.providers import beads, claude, direnv, herdr, process, terminals, tmux
 from cl9.state import State
 
 
@@ -1272,3 +1273,33 @@ def test_hook_tells_another_conversation_how_to_become_the_agent(repo):
     assert say("SessionStart", "s1") == "" and pid_file(repo).exists()
     State("").save(repo)
     assert "nobody yet" in say("SessionStart", "other")
+
+
+def test_herdr_names_its_space(tmp_path, monkeypatch, capsys):
+    """Herdr keeps a space's name; start and `doctor --fix` set the one cl9 wants (#227)."""
+    m = start_manifest("herdr")
+    p = Project(tmp_path, m)
+    h = herdr.Herdr(p)
+    calls = []
+    where = {"now": "🐰 p / 1"}
+
+    def capture(argv, input=None, timeout=None):
+        calls.append(argv)
+        if argv[1] == "ls":
+            out = {"terminals": [{"address": "t1", "name": "p-abcd"}]}
+        elif argv[1] == "get":
+            out = {"labels": {"herdr.space": "old p", "where": where["now"]}}
+        else:
+            where["now"] = f"{argv[-1]} / 1"
+            out = {"ok": True}
+        return types.SimpleNamespace(returncode=0, stdout=json.dumps(out), stderr="")
+
+    monkeypatch.setattr(herdr, "capture", capture)
+    monkeypatch.setattr(terminals, "capture", capture)
+    assert [d.text for d in h.diff()] == ["the Herdr space shows '🐰 p', not '🟦 p': `cl9 doctor --fix`"]
+    h.fix()
+    assert ["herdr-app", "do", "space.rename", "--id", "old p", "--name", "🟦 p"] in calls
+    assert h.diff() == []
+    calls.clear()
+    h.fix()
+    assert not [c for c in calls if c[0] == "herdr-app"]  # named right: left alone
