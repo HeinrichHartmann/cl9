@@ -77,6 +77,34 @@ cl9 works on four layers, the way an operating system does:
 | **3. Agent collaboration** | messages with replies (`cl9 send`), tasks for other projects (`task create --to`), and `cl9-gate` out of the sandbox |
 | **4. Fleet management** | all your projects at once: the list of them, their state, one command run in each (`broadcast`) |
 
+## Project modules
+
+A project is tended by cl9 through its modules. Every module can be active or inactive, and each has providers to choose from in
+`cl9.toml`: one interface, your tools.
+
+- **Tasks**: issue tracking for the project.
+  - Commands: `cl9 task list`, `cl9 task create`.
+  - Providers: GitHub issues, beads, Todoist, Linear.
+- **Wiki**: the project's knowledge, markdown pages with a header schema.
+  - Commands: `cl9 wiki list`.
+  - Providers: a `wiki/` folder.
+- **Slides**: presentations, shown in the web UI.
+  - Commands: `cl9 presentation list`.
+  - Providers: a `slides/` folder.
+- **Secrets**: credentials for the agent and its tools, set in its environment.
+  - Commands: `cl9 secrets set`, `list`, `get`.
+  - Providers: one file each in `secrets/` (envdir).
+- **Backup**: the whole project, conversation included, in a store you own.
+  - Commands: `cl9 snapshot create`, `list`, `restore`, `drop`.
+  - Providers: restic.
+- **Sandboxing**: where the agent may write and read.
+  - Commands: configured in `cl9.toml`, applied by `cl9 doctor --fix` and `cl9 agent start`.
+  - Providers: nono, a Unix user of its own, none.
+- **Screen**: where the agent's terminal lives.
+  - Providers: Herdr, tmux.
+- **Agent**: the harness of the master agent.
+  - Providers: Claude Code, OpenCode.
+
 ## Commands
 
 ```bash
@@ -111,34 +139,6 @@ cl9 cron list                                # each scheduled prompt's next time
 ```
 
 Every flag is in `cl9 COMMAND --help` and the [guide](docs/guide.md).
-
-## Project modules
-
-A project is tended by cl9 through its modules. Every module can be active or inactive, and each has providers to choose from in
-`cl9.toml`: one interface, your tools.
-
-- **Tasks**: issue tracking for the project.
-  - Commands: `cl9 task list`, `cl9 task create`.
-  - Providers: GitHub issues, beads, Todoist, Linear.
-- **Wiki**: the project's knowledge, markdown pages with a header schema.
-  - Commands: `cl9 wiki list`.
-  - Providers: a `wiki/` folder.
-- **Slides**: presentations, shown in the web UI.
-  - Commands: `cl9 presentation list`.
-  - Providers: a `slides/` folder.
-- **Secrets**: credentials for the agent and its tools, set in its environment.
-  - Commands: `cl9 secrets set`, `list`, `get`.
-  - Providers: one file each in `secrets/` (envdir).
-- **Backup**: the whole project, conversation included, in a store you own.
-  - Commands: `cl9 snapshot create`, `list`, `restore`, `drop`.
-  - Providers: restic.
-- **Sandboxing**: where the agent may write and read.
-  - Commands: configured in `cl9.toml`, applied by `cl9 doctor --fix` and `cl9 agent start`.
-  - Providers: nono, a Unix user of its own, none.
-- **Screen**: where the agent's terminal lives.
-  - Providers: Herdr, tmux.
-- **Agent**: the harness of the master agent.
-  - Providers: Claude Code, OpenCode.
 
 ## Learn more
 
