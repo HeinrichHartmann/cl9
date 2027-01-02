@@ -20,9 +20,10 @@ class Herdr(Terminals):
         return spec.screen_space or re.sub(r"[^a-z0-9]+", "-", spec.name.lower()).strip("-") or "cl9"
 
     def _shown(self) -> str:
-        """The space's name in Herdr: the node's mark and the slug. The tab keeps the plain slug."""
+        """The space's name in Herdr: the slug, then the node's mark. Not in front: Herdr's app draws a space's icon from the
+        first character, and would show the mark twice. The tab keeps the plain slug."""
         mark, space = self.project.node.mark, self._space()
-        return f"{mark} {space}" if mark else space
+        return f"{space} {mark}" if mark else space
 
     def _run_argv(self, command: Sequence[str]) -> list[str]:
         spec, space, shown = self.project.spec, self._space(), self._shown()
