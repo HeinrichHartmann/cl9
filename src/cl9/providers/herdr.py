@@ -22,7 +22,7 @@ class _NotPlaced(Exception):
 
 class Herdr(Terminals):
     def _space(self) -> str:
-        """`[screen] space`, else a slug of the project name (lowercase, [a-z0-9-])."""
+        """`[spec.screen] space`, else a slug of the project name (lowercase, [a-z0-9-])."""
         spec = self.project.spec
         return spec.screen_space or re.sub(r"[^a-z0-9]+", "-", spec.name.lower()).strip("-") or "cl9"
 

@@ -17,7 +17,7 @@ VALUE = "s3cret $HOME `id`\n  'two' \"lines\" = grüße"
 
 def label(project, text):
     f = project / "cl9.toml"
-    f.write_text(f.read_text() + "\n[labels]\n" + text)
+    f.write_text(f.read_text().replace("[metadata.labels]\n", "[metadata.labels]\n" + text))
 
 
 @pytest.fixture

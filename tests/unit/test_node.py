@@ -1,6 +1,7 @@
 """The node's default isolation, `$CL9_HOME/node.toml` (ADR 0031 §1, §2)."""
 
 import json
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -210,13 +211,13 @@ def test_the_store_of_projects_that_name_none(make):
     assert not p.snapshot.taken
     node.file().write_text('[snapshot]\nlocation = "/srv/store"\n')
     p = Project.load(p.path)
-    assert p.snapshot.taken and p.snapshot_location == "/srv/store" and "[snapshot]" not in p.spec.to_toml()
+    assert p.snapshot.taken and p.snapshot_location == "/srv/store" and "snapshot" not in tomllib.loads(p.spec.to_toml())["spec"]
     (p.path / "node_modules").mkdir()
     assert p.caches().unconsidered == ["node_modules"]
     text = (p.path / "cl9.toml").read_text()
-    (p.path / "cl9.toml").write_text(text + '\n[snapshot]\nlocation = "/srv/own"\n')
+    (p.path / "cl9.toml").write_text(text + '\n[spec.snapshot]\nlocation = "/srv/own"\n')
     assert Project.load(p.path).snapshot_location == "/srv/own"
-    (p.path / "cl9.toml").write_text(text + '\n[snapshot]\nprovider = "none"\n')
+    (p.path / "cl9.toml").write_text(text + '\n[spec.snapshot]\nprovider = "none"\n')
     out = Project.load(p.path)
     assert not out.snapshot.taken and not out.spec.problems() and 'provider = "none"' in out.spec.to_toml()
 

@@ -31,8 +31,8 @@ def test_agent_in_nono(sandbox, tmux, projects, preset):
     shutil.copy(FAKE_CLAUDE, p / "fake-claude")
     env = {"CL9_CLAUDE": str(p / "fake-claude")}
     f = p / "cl9.toml"
-    f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"') + f'\n[isolation]\nprovider = "nono"\npreset = "{preset}"\n'
-                 + '\n[labels]\nstatus = "active"\n')
+    f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"').replace("[metadata.labels]\n", '[metadata.labels]\nstatus = "active"\n')
+                 + f'\n[spec.isolation]\nprovider = "nono"\npreset = "{preset}"\n')
     assert "agreed" in sandbox.cl9("agent", "start", cwd=p, check=False, env=env).stderr
     sandbox.cl9("doctor", p, "--fix", check=False)
     r = sandbox.cl9("doctor", p, check=False)
@@ -66,9 +66,9 @@ def test_the_gate(sandbox, tmux, projects):
     p, other = sandbox.project("one"), sandbox.project("two", tasks_provider="beads")
     shutil.copy(FAKE_CLAUDE, other / "fake-claude")
     f = other / "cl9.toml"
-    f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"') + '\n[labels]\nstatus = "active"\n')
+    f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"').replace("[metadata.labels]\n", '[metadata.labels]\nstatus = "active"\n'))
     f = p / "cl9.toml"
-    f.write_text(f.read_text() + '\n[isolation]\nprovider = "nono"\n')
+    f.write_text(f.read_text() + '\n[spec.isolation]\nprovider = "nono"\n')
     env = {"CL9_CLAUDE": str(other / "fake-claude"), "PATH": f"{DEV_CL9.parent}{os.pathsep}{os.environ['PATH']}"}
     sandbox.cl9("agent", "start", cwd=other, env=env)  # first: the tmux server's socket folder is there then
     sandbox.cl9("doctor", p, "--fix", check=False, env=env)

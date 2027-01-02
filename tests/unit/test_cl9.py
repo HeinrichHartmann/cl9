@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 import types
 
 import click
@@ -11,7 +12,7 @@ from click.testing import CliRunner
 
 from cl9 import broadcast, env, index, projects, section
 from cl9.cli import main
-from cl9.manifest import STANDARD, AgentSpec, Manifest, find_root
+from cl9.manifest import STANDARD, AgentSpec, Manifest, ManifestError, find_root
 from cl9.parts import PartError, ScreenError
 from cl9.project import Project
 from cl9.providers import beads, claude, direnv, herdr, process, terminals, tmux
@@ -158,11 +159,9 @@ def test_migration_4_every_agent_starts_as_it_did(tmp_path, monkeypatch, resume,
 def test_migration_4_again_changes_nothing_but_the_number(tmp_path, monkeypatch):
     from cl9.migrations import m0004
     monkeypatch.setenv("CL9_HOME", str(tmp_path / "h"))
-    m = Manifest(name="d", type="research", agent=AgentSpec(args=["--x"]))
     (tmp_path / ".cl9").mkdir()
-    m.save(tmp_path)
+    (tmp_path / ".cl9/project.toml").write_text('standard = 6\nname = "d"\ntype = "research"\n\n[agent]\nprovider = "claude"\nargs = ["--x"]\n')
     State("S").save(tmp_path)
-    (tmp_path / "cl9.toml").rename(tmp_path / ".cl9/project.toml")
     before = (tmp_path / ".cl9/project.toml").read_text()
     m0004.run(tmp_path)
     assert (tmp_path / ".cl9/project.toml").read_text() == before.replace("standard = 6", "standard = 4") and State.load(tmp_path).session == "S"
@@ -347,7 +346,7 @@ def test_manifest_problems_and_standard(repo):
     good = p.read_text()
     p.write_text(good.replace('type = "research"', 'type = "nope"'))
     assert "error" in sev(repo, "project")
-    p.write_text(good.replace(f"standard = {STANDARD}", "standard = 0"))
+    p.write_text('standard = 0\nuuid = "u"\nname = "demo"\ntype = "research"\n')
     assert "migrations pending" in texts(repo)
 
 
@@ -534,12 +533,12 @@ def test_migrations_from_standard_1(tmp_path):
     assert (old / ".cl9/project.toml").read_text() == STANDARD1
     fix(old)
     m = Manifest.load(old)
-    assert (m.standard, State.load(old).parent_uuid) == (6, Manifest.load(boss).uuid) and m.uuid
+    assert (m.standard, State.load(old).parent_uuid) == (STANDARD, Manifest.load(boss).uuid) and m.uuid
     assert index.load().by_uuid(m.uuid) is None
-    text = (old / "cl9.toml").read_text()
-    assert text.replace(f'uuid = "{m.uuid}"\n', "") \
-        == STANDARD1.replace("standard = 1", "standard = 6").replace(
-            '[master]\nharness = "claude"\nsession = ""\nresume = []\nsandbox = ""\n', '[agent]\nprovider = "claude"\nargs = []\n') + '\n[storage]\nprovider = "none"\n'
+    data = tomllib.loads((old / "cl9.toml").read_text())
+    assert (data["apiVersion"], data["metadata"]["labels"]) == (f"cl9/v{STANDARD}", {"type": "research", "parent": "boss"})
+    assert data["spec"] == {"agent": {"provider": "claude"}, "screen": {"manager": "herdr"}, "tasks": {"provider": "beads"},
+                            "storage": {"provider": "none"}}
     assert not (old / ".cl9/project.toml").exists()
     assert (old / "wiki/x.md").read_text() == "mine\n"
     before = (old / "cl9.toml").read_text(), index.file().read_text()
@@ -561,7 +560,7 @@ def test_providers_none_round_trip(repo, monkeypatch):
     assert (m.tasks_provider, m.screen_manager) == ("none", "tmux")
     assert not (repo / ".beads").exists()
     assert not sev(repo, "tasks")
-    assert '[tasks]\nprovider = "none"' in (repo / "cl9.toml").read_text()
+    assert '[spec.tasks]\nprovider = "none"' in (repo / "cl9.toml").read_text()
     Project(repo, m).tasks.fix()  # bd does not run here either
 
 
@@ -598,12 +597,12 @@ def test_init_runs_cl9_bd(repo, monkeypatch):
 
 def set_labels(d, text):
     f = d / "cl9.toml"
-    f.write_text(f.read_text() + text)
+    f.write_text(f.read_text().replace("[metadata.labels]\n", "[metadata.labels]\n" + text))
 
 
 def test_labels_selector_and_doctor(repo):
     init(repo)
-    set_labels(repo, '\n[labels]\nstatus = "active"\narea = "home"\n')
+    set_labels(repo, 'status = "active"\narea = "home"\n')
     m = Manifest.load(repo)
     assert m.labels == {"status": "active", "area": "home"}
     assert m.selector_labels() == {"type": "research", "status": "active", "area": "home"}
@@ -615,7 +614,7 @@ def test_labels_selector_and_doctor(repo):
 
 def test_info_json_and_outside_project(repo, tmp_path, monkeypatch):
     init(repo)
-    set_labels(repo, '\n[labels]\nstatus = "active"\n')
+    set_labels(repo, 'status = "active"\n')
     (repo / "sub").mkdir()
     monkeypatch.chdir(repo / "sub")
     r = CliRunner().invoke(main, ["info", "--json"])
@@ -675,7 +674,8 @@ def test_which_commands_ask_and_which_have_json(tmp_path, isolated):
     old = make(tmp_path, "old")
     f = old / ".cl9/project.toml"
     (old / "cl9.toml").rename(f)
-    f.write_text(f.read_text().replace(f"standard = {STANDARD}", "standard = 2"))
+    uid = tomllib.loads(f.read_text())["metadata"]["uuid"]
+    f.write_text(OLD_MANIFEST.replace("11111111-1111-1111-1111-111111111111", uid))
     asks, has_json = set(), set()
     for path, c in commands(main.commands["broadcast"]):
         assert c.help, path
@@ -710,7 +710,7 @@ def test_broadcast_refuses_what_it_cannot_do_everywhere(tmp_path):
 def test_activate_deactivate_keep_other_labels(repo, monkeypatch):
     init(repo)
     f = repo / "cl9.toml"
-    f.write_text(f.read_text() + "\n[labels]\nteam = \"x\"\n")
+    set_labels(repo, 'team = "x"\n')
     monkeypatch.chdir(repo)
     assert CliRunner().invoke(main, ["activate"]).exit_code == 0
     assert Manifest.load(repo).labels == {"status": "active", "team": "x"}
@@ -749,60 +749,33 @@ team = "x"
 """
 
 
-def test_screen_defaults_round_trip_and_types(repo):
-    m, _ = init(repo, editor="nvim .")
-    m.screen_wrap = ["caffeinate", "-i"]
-    m.save(repo)
-    m2 = Manifest.load(repo)
-    assert (m2.screen_editor, m2.screen_wrap) == ("nvim .", ["caffeinate", "-i"])
-
-
-def test_old_manifest_without_editor_and_wrap(repo):
+def test_an_old_manifest_is_read_as_it_is_until_migrated(repo):
     init(repo)
     p = repo / "cl9.toml"
     p.write_text(OLD_MANIFEST)
     m = Manifest.load(repo)
-    assert (m.screen_editor, m.screen_wrap) == ("", [])
-    assert not m.problems()
-    assert "screen" not in texts(repo)
-    m.save(repo)
-    assert Manifest.load(repo).labels == {"team": "x"}
-
-
-def test_wrong_wrap_type_is_reported_and_never_splatted(repo):
-    init(repo)
-    p = repo / "cl9.toml"
-    p.write_text(re.sub(r"(?m)^wrap = .*$", 'wrap = "caffeinate"', p.read_text()))
-    m = Manifest.load(repo)
-    assert m.screen_wrap == []
-    assert any("screen.wrap" in x for x in m.problems())
-    assert "screen.wrap" in texts(repo)
-    assert "c" not in Project(repo, m).agent.command()
+    assert (m.standard, m.name, m.type, m.labels) == (2, "demo", "research", {"team": "x"})
+    assert "migrations pending" in texts(repo)
+    with pytest.raises(ManifestError, match="doctor --fix"):
+        m.save(repo)
+    assert p.read_text() == OLD_MANIFEST
 
 
 def test_launch_argv_scenarios(tmp_path, monkeypatch):
     monkeypatch.setenv("CL9_CLAUDE", "/x/claude")
     monkeypatch.setattr(direnv.shutil, "which", lambda name, path=None: "/bin/direnv")
-    m = Manifest(name="d", type="research", agent=AgentSpec(args=["--model", "S"]),
-                 screen_wrap=["caffeinate", "-i"])
+    m = Manifest(name="d", type="research", agent=AgentSpec(args=["--model", "S"]))
     State("abc").save(tmp_path)
     p = Project(tmp_path, m)
-    assert p.agent.command() == ["caffeinate", "-i", "/x/claude", "--resume", "abc", "--model", "S"]
+    assert p.agent.command() == ["/x/claude", "--resume", "abc", "--model", "S"]
     (tmp_path / ".envrc").write_text("")
-    assert p.agent.command() == ["caffeinate", "-i", "direnv", "exec", str(tmp_path),
-                                       "/x/claude", "--resume", "abc", "--model", "S"]
-    p.state.session, m.agent.args, m.screen_wrap = "", [], []
+    assert p.agent.command() == ["direnv", "exec", str(tmp_path), "/x/claude", "--resume", "abc", "--model", "S"]
+    p.state.session, m.agent.args = "", []
     assert p.agent.command() == ["direnv", "exec", str(tmp_path), "/x/claude"]
     monkeypatch.setattr(direnv.shutil, "which", lambda name, path=None: None)
     assert p.agent.command() == ["/x/claude"]
     monkeypatch.delenv("CL9_CLAUDE")
     assert p.agent.command() == ["claude"]
-    assert p.spec.screen_editor == ""
-    m.screen_editor = "nvim ."
-    editor = lambda: p.environment.argv(["sh", "-c", m.screen_editor])  # the same rule for the editor pane, once there is one
-    assert editor() == ["sh", "-c", "nvim ."]
-    monkeypatch.setattr(direnv.shutil, "which", lambda name, path=None: "/bin/direnv")
-    assert editor() == ["direnv", "exec", str(tmp_path), "sh", "-c", "nvim ."]
 
 
 def test_an_entry_that_is_removed_is_gone(tmp_path):

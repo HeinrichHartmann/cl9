@@ -47,8 +47,8 @@ def make(sandbox):
         users.append(f"cl9-{name}")
         p = sandbox.project(name)
         f = p / "cl9.toml"
-        text = f.read_text().replace('manager = "herdr"', 'manager = "tmux"') + '\n[isolation]\nprovider = "unix-user"\n'
-        f.write_text(text + '\n[labels]\nstatus = "active"\n')
+        text = f.read_text().replace('manager = "herdr"', 'manager = "tmux"') + '\n[spec.isolation]\nprovider = "unix-user"\n'
+        f.write_text(text.replace("[metadata.labels]\n", '[metadata.labels]\nstatus = "active"\n'))
         return p
 
     one.users = users
@@ -169,7 +169,7 @@ def test_there_and_back(sandbox, make):
     (old / "private.txt").chmod(0o600)
     os.symlink("/etc/passwd", old / "link")
     sandbox.cl9("secrets", "set", "BEFORE", cwd=old, input="from before")
-    uuid = tomllib.loads((old / "cl9.toml").read_text())["uuid"]
+    uuid = tomllib.loads((old / "cl9.toml").read_text())["metadata"]["uuid"]
     r = by_sudo(sandbox, old)
     new, user = Path("/home/cl9-cl9test-back/cl9test-back"), "cl9-cl9test-back"
     assert r.returncode == 0 and new.is_dir(), r.stdout + r.stderr
@@ -227,7 +227,7 @@ def test_snapshot_of_a_project_with_its_own_user(sandbox, make):
     assert r.returncode == 0 and new.is_dir(), r.stdout + r.stderr
     try:
         with (new / "cl9.toml").open("a") as f:
-            f.write('\n[snapshot]\nprovider = "restic"\nlocation = "/srv/nowhere"\n')
+            f.write('\n[spec.snapshot]\nprovider = "restic"\nlocation = "/srv/nowhere"\n')
         sandbox.cl9("secrets", "set", "SNAPSHOT_RESTIC_PASSWORD", cwd=new, input="the-password")
         sandbox.cl9("secrets", "set", "OTHER", cwd=new, input="for-work")
         assert as_user(user, f"mkdir -p ~/.claude/projects/{str(new).replace('/', '-')}/memory && "

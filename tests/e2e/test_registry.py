@@ -230,7 +230,7 @@ def test_init_makes_the_last_folder(sandbox):
     r = sandbox.cl9("init", new, "-t", "research", "--tasks", "none", "--dry-run")
     assert "would be made" in r.stdout and not new.exists()
     sandbox.cl9("init", new, "-t", "research", "--tasks", "none")
-    assert tomllib.loads((new / "cl9.toml").read_text())["name"] == "new"
+    assert tomllib.loads((new / "cl9.toml").read_text())["metadata"]["name"] == "new"
     assert sandbox.cl9("init", sandbox.projects / "no/such", "-t", "research", check=False).returncode == 2
 
 

@@ -110,7 +110,7 @@ class GitHub(Git):
 
     def help(self) -> str:
         text = """- Repository: on GitHub, managed with `gh` (repo settings, issues, pull requests). Visibility and Pages are set under
-  `[storage]` in `cl9.toml` and applied by `cl9 doctor --fix`; making anything public is the owner's decision."""
+  `[spec.storage]` in `cl9.toml` and applied by `cl9 doctor --fix`; making anything public is the owner's decision."""
         if self.project.spec.pages:
             text += """
 - Website: `site/` is public on GitHub Pages; each push to the default branch publishes it as committed (build locally,
@@ -130,7 +130,7 @@ class GitHub(Git):
             return None
         name = slug(url)
         if not name:
-            raise GhError(f"origin is {url}, not GitHub: git remote set-url origin <url>, or change [storage] provider")
+            raise GhError(f"origin is {url}, not GitHub: git remote set-url origin <url>, or change [spec.storage] provider")
         d = self._api(f"repos/{name}")
         if d is None:
             raise GhError(f"{name} does not exist or this login cannot see it: check origin")

@@ -10,7 +10,7 @@ def test_declared_portfolio_exists(sandbox):
     sandbox.project("loner")
     for p in (boss, kid, sandbox.projects / "loner"):
         assert (p / ".git").is_dir() and (p / "cl9.toml").is_file()
-    assert tomllib.loads((kid / "cl9.toml").read_text())["parent"] == "boss"
+    assert tomllib.loads((kid / "cl9.toml").read_text())["metadata"]["labels"]["parent"] == "boss"
     assert (boss / ".envrc").is_file()
     # the upstream accepts a push
     (boss / "x.txt").write_text("x\n")
@@ -47,7 +47,7 @@ def test_old_project_is_upgraded_by_doctor_fix(sandbox):
     assert "migrations pending" in out and "not registered" in out and "old cl9 section" in out
     sandbox.cl9("doctor", p, "--fix")
     m = tomllib.loads((p / "cl9.toml").read_text())
-    assert m["standard"] == 6 and m["uuid"] and "id" not in m
+    assert m["apiVersion"] == "cl9/v7" and m["metadata"]["uuid"] and "id" not in m
     assert json.loads(sandbox.cl9("list", "--json").stdout) == []  # `doctor` registers nothing
     sandbox.cl9("registry", "import", p, "--yes")
     assert "old" in sandbox.cl9("list").stdout

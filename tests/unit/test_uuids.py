@@ -119,7 +119,7 @@ def test_an_empty_text_names_no_project(fleet, monkeypatch):  # noqa: F811
     assert r.exit_code == 2 and "projects:" not in r.output
 
 
-@pytest.mark.parametrize("wrong", ["name = 7", "name = 2026-12-30", "standard = inf"])
+@pytest.mark.parametrize("wrong", ["name = 7", "name = 2026-12-30", "apiVersion = inf"])
 def test_one_broken_manifest_stops_nothing_for_the_others(fleet, wrong):  # noqa: F811
     f = fleet.root / "gamma/cl9.toml"
     key = wrong.split()[0]
@@ -288,14 +288,14 @@ def test_an_index_with_numbers_is_read_and_not_written(fleet, tmp_path):  # noqa
     new = tmp_path / "new"
     new.mkdir()
     (new / ".cl9").mkdir()
-    Manifest("new", "research", standard=4, tasks_provider="none", storage="none").save(new)
-    (new / "cl9.toml").rename(new / ".cl9/project.toml")  # where standard 4 had it
+    (new / ".cl9/project.toml").write_text('standard = 4\nname = "new"\ntype = "research"\n\n[tasks]\nprovider = "none"\n\n'
+                                           '[storage]\nprovider = "none"\n')  # where standard 4 had it
     (fleet.root / "beta").rename(tmp_path / "moved")
     for root in (fleet.root / "alpha", new, tmp_path / "moved"):
         r = CliRunner().invoke(main, ["doctor", str(root), "--fix"])
         assert r.exit_code == 0 and "failed" not in r.output, r.output
     assert "not registered here" not in r.output or "cl9 import ." in r.output
-    assert tomllib.loads((new / "cl9.toml").read_text())["uuid"]
+    assert tomllib.loads((new / "cl9.toml").read_text())["metadata"]["uuid"]
     other = tmp_path / "other"
     other.mkdir()
     r = CliRunner().invoke(main, ["init", str(other), "-t", "research"])

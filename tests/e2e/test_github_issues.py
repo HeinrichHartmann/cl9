@@ -27,7 +27,7 @@ def init(sandbox, name, *args):
 
 
 def provider(p):
-    return tomllib.loads((p / "cl9.toml").read_text())["tasks"]["provider"]
+    return tomllib.loads((p / "cl9.toml").read_text())["spec"]["tasks"]["provider"]
 
 
 def issue(n, state="OPEN", labels=(), blockers=(), **more):

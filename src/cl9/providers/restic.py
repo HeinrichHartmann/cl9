@@ -185,7 +185,7 @@ class Restic(Snapshot):
     def _missing(self) -> list[str]:
         """All that stands between this project and a snapshot, each with what to do. A location that is there and wrong is the
         manifest's own check."""
-        out = [] if self.project.snapshot_location else [f'there is no location: set `snapshot.location` in {MANIFEST}, or in ~/.cl9/node.toml for all projects']
+        out = [] if self.project.snapshot_location else [f'there is no location: set `spec.snapshot.location` in {MANIFEST}, or in ~/.cl9/node.toml for all projects']
         if not self.project.environment.has(env.restic()):
             out.append(f"the program `{env.restic()}` is not installed: restic 0.17 or newer")
         elif unfit := self._unfit():

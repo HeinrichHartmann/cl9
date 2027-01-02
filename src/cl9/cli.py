@@ -196,7 +196,7 @@ BOTH = (main, broadcast)
 @click.option("--strict", is_flag=True, help="Fail on warnings too")
 @click.option("--fix", is_flag=True, help="Fix what differs, then show what is left")
 @click.option("--yes", is_flag=True, help="With --fix: also what needs your OK, such as repairing the home of the project's user or new "
-              "rules for nono ([isolation]). Shows it and asks; does not ask when run with sudo")
+              "rules for nono ([spec.isolation]). Shows it and asks; does not ask when run with sudo")
 @click.option("--json", "as_json", is_flag=True, help="Print result and findings as JSON")
 def doctor_(project: Project, verbose: bool, strict: bool, fix: bool, yes: bool, as_json: bool) -> int:
     """Show what differs from the standard and the manifest. Exit 1 on errors (or warnings with --strict)."""
@@ -220,7 +220,6 @@ def info(project: Project, as_json: bool) -> None:
         click.echo(json.dumps({"uuid": m.uuid, "name": m.name, "type": m.type, "labels": m.selector_labels(),
                                "standard": m.standard, "path": str(project.path),
                                "screen": {"manager": m.screen_manager, "space": m.screen_space,
-                                          "editor": m.screen_editor, "wrap": m.screen_wrap,
                                           "launch": launch},
                                "agent": {"provider": m.agent.provider, "args": m.agent.args},
                                "master": {"session": sid or None, "state": state, "since": rec.since if rec else None,
@@ -551,7 +550,7 @@ def snapshot_drop(wanted: str) -> None:
 
 
 @main.command("export", cls=OneProject)
-@click.option("--to", "store", metavar="STORE", help="A restic repository location; default: `snapshot.location` in cl9.toml")
+@click.option("--to", "store", metavar="STORE", help="A restic repository location; default: `spec.snapshot.location` in cl9.toml")
 @click.option("--delete", is_flag=True, help="Remove the folder, once the snapshot is listed")
 @click.option("--force", is_flag=True, help="Also when the agent is working or waits, or cache folders are undecided")
 @click.option("--yes", is_flag=True, help="Do not ask: make the repository for the first snapshot, and remove the folder with --delete")
@@ -639,10 +638,9 @@ def list_(as_json: bool, stopped: bool) -> None:
 @click.option("--storage", type=click.Choice(STORAGE_PROVIDERS), default="git", show_default=True,
               help="github: git, plus a private GitHub repo as origin, created if there is none")
 @click.option("--screen-manager", type=click.Choice(SCREEN_MANAGERS), default="herdr", show_default=True)
-@click.option("--editor", default="", help="Command line for the editor pane (empty = no editor pane)")
 @click.option("--dry-run", is_flag=True, help="Show what is missing, write nothing")
 def init(where: str, name: str | None, ptype: str, parent: str, agent: str, agent_args: str, session: str,
-         tasks: str | None, storage: str, screen_manager: str, editor: str, dry_run: bool) -> None:
+         tasks: str | None, storage: str, screen_manager: str, dry_run: bool) -> None:
     """Make LOCATION a cl9 project: create what is missing and register it. Refuses on a cl9 project.
 
     LOCATION is a folder, or `ssh://[user@]server/path` on another machine, whose own cl9 then makes it. The folder is made
@@ -666,7 +664,7 @@ def init(where: str, name: str | None, ptype: str, parent: str, agent: str, agen
     spec = Manifest(
         name=name or root.name, type=ptype, parent=parent, uuid=str(uuid.uuid4()),
         agent=AgentSpec(agent, shlex.split(agent_args)),
-        screen_manager=screen_manager, screen_editor=editor, tasks_provider=tasks or TASKS_WITH.get(storage, "beads"), storage=storage, **DECLARED.get(storage, {}))
+        screen_manager=screen_manager, tasks_provider=tasks or TASKS_WITH.get(storage, "beads"), storage=storage, **DECLARED.get(storage, {}))
     project = Project(root, spec)
     project.state.session = session
     click.echo(str(root))

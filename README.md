@@ -105,6 +105,45 @@ A project is tended by cl9 through its modules. Every module can be active or in
 - **Agent**: the harness of the master agent.
   - Providers: Claude Code, OpenCode.
 
+### The manifest
+`cl9.toml` is laid out like a Kubernetes manifest: `metadata` says who the project is, and one `[spec.MODULE]` table configures
+each module. A value is a choice; a default is shown as a comment, so the file documents itself
+([ADR 0034](docs/adr/0034-manifest-v7.md)).
+
+```toml
+apiVersion = "cl9/v7"
+kind = "Project"
+
+[metadata]
+uuid = "9172f099-8cf6-4a5e-a7c8-35881f4bbe32"
+name = "cl9"
+purpose = """
+The project standard and the tooling every project of the federation runs on: the cl9 CLI, the skill and the web UI.
+"""
+
+[metadata.labels]
+type = "development"          # development | project | domain | operations | research | publishing
+status = "active"             # active | inactive: `cl9 activate`, `cl9 deactivate`
+
+[spec.agent]
+provider = "claude"           # claude | opencode
+# args = ["--model", "opus"]  # its flags at every start
+
+[spec.screen]
+manager = "herdr"             # herdr | tmux | none
+# space = "cl9"               # the Herdr space's name; default: the project's name
+
+[spec.tasks]
+provider = "github"           # github | beads | todoist | linear | none
+
+[spec.storage]
+provider = "github"           # github | git | none
+# visibility = "public"
+# pages = true                # publish site/ to GitHub Pages
+```
+
+It is like editor settings: committed while a repository has essentially one user.
+
 ## Commands
 
 ```bash

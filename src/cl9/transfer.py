@@ -22,6 +22,7 @@ from . import (
     doctor,
     index,
     migration,
+    migrations,
     node,
     privileges,
     projects,
@@ -33,6 +34,7 @@ from . import (
 from .location import Location
 from .manifest import (
     MANIFEST,
+    STANDARD,
     Manifest,
     ManifestError,
     find_root,
@@ -61,7 +63,7 @@ def export(project: Project, store: str | None, delete: bool, force: bool, yes: 
     if store:
         project = Project(path, replace(project.spec, snapshot="restic", snapshot_location=_store(store)))
     if not project.snapshot.taken:
-        raise click.ClickException(f"say where to: `--to STORE`, or set `[snapshot]` in {MANIFEST}")
+        raise click.ClickException(f"say where to: `--to STORE`, or set `[spec.snapshot]` in {MANIFEST}")
     store = project.snapshot_location
     if (folder := re.sub(r"^local:", "", store)).startswith("/") and Path(folder).resolve().is_relative_to(path.resolve()):
         raise click.ClickException(f"{store} is inside the project: the snapshot has to be elsewhere")
@@ -434,6 +436,9 @@ def _in_place(folder: Path, yes: bool, force: bool) -> None:
     except ManifestError as e:
         raise click.ClickException(str(e)) from None
     if not spec.uuid:
+        if spec.standard < STANDARD:  # a manifest is written only as of this standard
+            migrations.run(folder, spec.standard)
+            spec = Manifest.load(folder)
         spec.uuid = str(uuid.uuid4())
         click.echo(f"write {MANIFEST}: the project had no uuid")
         spec.save(folder)

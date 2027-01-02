@@ -101,7 +101,7 @@ class Envdir(Secrets):
             return [Difference("error", f"{NOT_A_FOLDER}: nothing in it is used")]
         if "foreign" in found:
             return [Difference("error", f"{FOREIGN}: nothing is changed or set. If these are secrets: `echo '*' > {FOLDER}/.gitignore`; "
-                                        "if not, move them elsewhere, or set [secrets] provider = \"none\"")]
+                                        "if not, move them elsewhere, or set [spec.secrets] provider = \"none\"")]
         out = [Difference("info", f"{FOLDER}/ missing")] if "absent" in found else []
         if "unignored" in found:
             out.append(Difference("error", f"{FOLDER}/.gitignore is missing: git could take a secret: `cl9 doctor --fix`"))

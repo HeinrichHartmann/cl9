@@ -26,7 +26,7 @@ from ..parts import (
 )
 from . import account
 
-NO_SNAPSHOT = ('this project has no snapshots: add [snapshot] with provider = "restic" and location = "..." to cl9.toml')
+NO_SNAPSHOT = ('this project has no snapshots: add [spec.snapshot] with provider = "restic" and location = "..." to cl9.toml')
 
 
 class NoSnapshot(Snapshot):
@@ -134,7 +134,7 @@ class NoIsolation(Isolation):
     def _foreign(self) -> str:
         user = account.other(self.project.path)
         return (f"the project belongs to the user {user}, but the manifest asks for no isolation: `cl9 migrate isolation none --to PATH` brings it "
-                "back to you, or set [isolation] provider = \"unix-user\"") if user else ""
+                "back to you, or set [spec.isolation] provider = \"unix-user\"") if user else ""
 
 
 class UnknownIsolation(NoIsolation):

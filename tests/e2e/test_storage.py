@@ -32,7 +32,7 @@ def test_init_on_github_then_visibility_and_pages_from_the_manifest(sandbox):
     assert not (p / "site").exists()
     assert sandbox.git(p, "status", "-sb").stdout.startswith("## ") and "origin/" in sandbox.git(p, "status", "-sb").stdout
     m = p / "cl9.toml"
-    assert tomllib.loads(m.read_text())["storage"] == {"provider": "github", "visibility": "private", "pages": False}
+    assert tomllib.loads(m.read_text())["spec"]["storage"] == {"provider": "github", "visibility": "private", "pages": False}
     assert "managed with `gh`" in (p / ".cl9/AGENTS.md").read_text()
     assert fixes_nothing(sandbox, p)
 
@@ -66,11 +66,12 @@ def test_migration_records_what_is_there_and_changes_nothing_on_github(sandbox):
     for p in (local, pub):
         m = p / ".cl9/project.toml"
         (p / "cl9.toml").rename(m)
-        m.write_text(m.read_text().split("\n[storage]")[0].replace("standard = 6", "standard = 2"))
+        d = tomllib.loads(m.read_text())["metadata"]
+        m.write_text(f'standard = 2\nuuid = "{d["uuid"]}"\nname = "{d["name"]}"\ntype = "{d["labels"]["type"]}"\n\n[tasks]\nprovider = "none"\n')
     before = len(calls(sandbox))
     sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix", check=False)
     found = [tomllib.loads((p / "cl9.toml").read_text()) for p in (local, pub)]
-    assert [(d["standard"], d["storage"]) for d in found] == [(6, {"provider": "git"}), (6, {"provider": "github"})]
+    assert [(d["apiVersion"], d["spec"]["storage"]) for d in found] == [("cl9/v7", {"provider": "git"}), ("cl9/v7", {"provider": "github"})]
     assert set(calls(sandbox)[before:]) == {"api repos/me/pub"}  # read only
     assert gh(sandbox, "pub")["visibility"] == "public"
 

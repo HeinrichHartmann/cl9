@@ -57,7 +57,7 @@ def server(tmp_path: Path, monkeypatch, agent):
     idx = index.Index()
     root = tmp_path / "alpha"
     (root / ".cl9").mkdir(parents=True)
-    (root / "cl9.toml").write_text('standard = 99\nuuid = "u-alpha"\nname = "alpha"\ntype = "research"\n[tasks]\nprovider = "none"\n')
+    (root / "cl9.toml").write_text('apiVersion = "cl9/v99"\nkind = "Project"\n[metadata]\nuuid = "u-alpha"\nname = "alpha"\nlabels = {type = "research"}\n[spec.tasks]\nprovider = "none"\n')
     idx.register("u-alpha", root)
     idx.save()
     monkeypatch.setattr(actions, "STANDARD", 1)

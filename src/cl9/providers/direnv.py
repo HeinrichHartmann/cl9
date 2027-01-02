@@ -28,7 +28,7 @@ class Direnv(Supplied):
         tools, env = self.project.spec.tools, self.vars()
         out = [Difference("warn", f"direnv did not load .envrc, so cl9's own environment is used: {self._refused}")] if self._refused else []
         if not tools:
-            out.append(Difference("info", f"no CLI tools declared: list them under [tools] cli in {MANIFEST}"))
+            out.append(Difference("info", f"no CLI tools declared: list them under [spec.tools] cli in {MANIFEST}"))
         elif missing := [t for t in tools if not found(t, env)]:
             out.append(Difference("error", f"not on PATH: {', '.join(missing)}: install or expose via .envrc"))
         return out + self._lacking()

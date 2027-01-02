@@ -16,14 +16,22 @@ Global state lives in `$CL9_HOME` (default `~/.cl9`; the project index is `index
 
 | Part | Where |
 |---|---|
-| Manifest: uuid, name, type, advisory parent, master session, screen manager, tools, tasks | `cl9.toml` at the root, committed (cl9's own state in `.cl9/`, gitignored) |
+| Manifest: uuid, name, purpose, labels (`type`, `status`, `parent`), and one table per module | `cl9.toml` at the root, committed (cl9's own state in `.cl9/`, gitignored) |
 | Day-one brief for the master agent | `AGENTS.md`, with `CLAUDE.md` → `AGENTS.md` |
 | Tasks | the issues of the GitHub repository (`gh` on PATH and logged in), beads (`.beads/`, `bd` on PATH), a Todoist project (`td` on PATH and logged in), or a Linear project (`linear` on PATH and logged in) |
 | Knowledge | `wiki/index.md`, `wiki/schemas/page.schema.json`, markdown pages with front matter |
-| Website | with `[storage] pages = true`: `site/`, published to GitHub Pages by `.github/workflows/cl9-pages.yml` (managed by `cl9 doctor --fix`) |
+| Website | with `[spec.storage] pages = true`: `site/`, published to GitHub Pages by `.github/workflows/cl9-pages.yml` (managed by `cl9 doctor --fix`) |
 | Git | observed: upstream sync, uncommitted changes, wiki and `cl9.toml` committed |
 
 A folder is a cl9 project if it has `cl9.toml`. Projects are not nested: `cl9 init` refuses inside a project and around one. A git worktree has the committed `cl9.toml` but is no project of its own: commands in it act on the project around it.
+
+## The manifest
+
+`cl9.toml` follows a Kubernetes manifest ([`adr/0034-manifest-v7.md`](adr/0034-manifest-v7.md)): `apiVersion`, `kind`, `[metadata]`
+(`uuid`, `name`, `purpose`), `[metadata.labels]` (`type`, `status`, `parent` and your own) and `[spec.MODULE]` for `agent`, `screen`,
+`tasks`, `storage`, `secrets`, `environment`, `isolation`, `snapshot` and `tools`. A default is not written as a value but shown as a
+comment. `purpose` is carried into the generated brief, which every agent reads. cl9 changes only the lines it has to, so your
+comments stay. `cl9 doctor --fix` moves an older manifest to this layout.
 
 ## Which project
 
@@ -44,7 +52,7 @@ Terminals are called after the name and the uuid, such as `math-b0a1`.
 A project's agent is a conversation; a process is brought up to work on it and ended again ([`adr/0024-agents.md`](adr/0024-agents.md)).
 
 ```toml
-[agent]
+[spec.agent]
 provider = "claude"                          # claude | opencode
 args = ["--model", "sonnet"]                 # its own flags, used at every start
 ```
@@ -59,7 +67,7 @@ cl9 agent reset                # forget the conversation; the next start begins 
 
 ## Isolation
 
-`provider` under `[isolation]` in `cl9.toml` ([`adr/0021-isolation.md`](adr/0021-isolation.md)):
+`provider` under `[spec.isolation]` in `cl9.toml` ([`adr/0021-isolation.md`](adr/0021-isolation.md)):
 
 | | Writes | Reads | On |
 |---|---|---|---|
@@ -73,18 +81,18 @@ all run one way, the operator writes `~/.cl9/node.toml`; cl9 only reads it, and 
 
 ```toml
 [isolation]
-default = "unix-user"      # none | nono | unix-user: for a project without [isolation] in cl9.toml
+default = "unix-user"      # none | nono | unix-user: for a project without [spec.isolation] in cl9.toml
 [snapshot]
 location = "s3:https://ENDPOINT/BUCKET"   # optional: where `cl9 snapshot` puts projects that name no location themselves
 ```
 
 With a `location` here, every project takes part: `cl9 doctor` reminds of the first snapshot and looks for cache folders. One that shall not says
-`[snapshot] provider = "none"`.
+`[spec.snapshot] provider = "none"`.
 
-A project says `[isolation]` only where it differs. When its `provider` is not the node's default, `cl9 agent start` (also `restart`) asks
+A project says `[spec.isolation]` only where it differs. When its `provider` is not the node's default, `cl9 agent start` (also `restart`) asks
 once, "NAME runs with none, this node's default is unix-user. Start it so?", and asks again only when either of the two changes. `--yes`
 answers, also the one of `cl9 broadcast`; without a terminal and without `--yes` nothing is started. `cl9 doctor` reports a `node.toml` it
-cannot read, and then nothing without its own `[isolation]` starts; a project that has one is only warned. Inside nono, which closes the
+cannot read, and then nothing without its own `[spec.isolation]` starts; a project that has one is only warned. Inside nono, which closes the
 operator's folder, the provider is nono and an unreadable file is no error.
 
 **nono** ([nono.sh](https://nono.sh)) prevents accidents, not sabotage. The host provides `nono` on PATH: cl9 does not install it, also not through mise, and nothing starts without it.
@@ -108,7 +116,7 @@ agreed copy of the rules (`.cl9/isolation.agreed.json`), and the next start uses
 project too, and its idle agent is told. There is no `--force` and no `--public` through the gate.
 Only projects of this machine, and no project with a Unix user of its own, for now.
 
-**A Unix user of its own.** With `provider = "unix-user"` under `[isolation]` in `cl9.toml`, a project runs as a Linux user of its own in
+**A Unix user of its own.** With `provider = "unix-user"` under `[spec.isolation]` in `cl9.toml`, a project runs as a Linux user of its own in
 `/home/cl9-NAME/FOLDER`. That user stays the same when you rename the project. The host needs `sudo`, `acl`, git, Claude Code for all users, and [mise](https://mise.jdx.dev).
 
 ```bash
@@ -136,13 +144,13 @@ The conversation does not move along; a new one begins.
 
 ## Secrets
 
-With `provider = "envdir"` under `[secrets]`, the default for new projects, there is one file for each secret, `secrets/NAME` in the project's
+With `provider = "envdir"` under `[spec.secrets]`, the default for new projects, there is one file for each secret, `secrets/NAME` in the project's
 folder: the file's name is the variable, its content the value
 ([`adr/0029-trusted-disk-and-secret-files.md`](adr/0029-trusted-disk-and-secret-files.md)). `cl9 agent start` and `cl9 run` set them all for
 what they start; one line end at the end of a file is left out. A file whose name cannot be a variable, such as `server.pem`, is not set, nor is one with NUL bytes or too large for one (about 128 KB), and
 hidden files are no secrets. `cl9 init` and `cl9 doctor --fix` make the folder, with a `.gitignore` of its own, so that git takes nothing of it.
 A folder `secrets` that has files and not that `.gitignore` is left alone, and `cl9 doctor` says so. With `provider = "none"`, which a manifest
-without `[secrets]` means, cl9 does none of this.
+without `[spec.secrets]` means, cl9 does none of this.
 
 ```bash
 cl9 doctor                                      # says which credentials are missing and where to get them
@@ -162,7 +170,7 @@ A snapshot is a copy of the whole project, taken with [restic](https://restic.ne
 ([`adr/0028-backup.md`](adr/0028-backup.md), [`adr/0031-node-and-project.md`](adr/0031-node-and-project.md)):
 
 ```toml
-[snapshot]
+[spec.snapshot]
 provider = "restic"                                   # none | restic (default none)
 location = "s3:https://s3.example.com/my-backups"     # full restic URL: s3:, rest:, sftp: or an absolute path
 ```
@@ -295,7 +303,7 @@ cl9 broadcast -l type=development -l node=server doctor     # several -l have to
 cl9 broadcast -p math,penny agent start                     # by name or beginning of the uuid
 cl9 broadcast -p math,penny secrets set API_KEY             # asks once, or reads stdin once
 ```
-- `-l` knows `type`, `status`, a project's own `[labels]`, and `node`: the server's name as in its location, for this machine its short host name. No project sets `node` itself. What a project elsewhere says of itself is asked from its machine each time.
+- `-l` knows `type`, `status`, `parent`, a project's own labels (`[metadata.labels]`), and `node`: the server's name as in its location, for this machine its short host name. No project sets `node` itself. What a project elsewhere says of itself is asked from its machine each time.
 - A changing command shows all projects with their node and asks once (`--yes` skips that). Every machine needed is asked first: if one is not reached, a project is not at its location, one uuid is in several places or the cl9 there is too old, nothing runs. `--keep-going` runs the others and names what was left out.
 - A reading command goes on without them and says so. In both cases the exit code is then 1.
 - On another machine the command runs as with `cl9 -p`, without a terminal: what needs a person there does not run. `-f FILE` names a file here, so it goes with local projects only.
@@ -313,7 +321,7 @@ cl9-store -p planets export --to s3:https://s3.example.com/my-backups   # ends t
 cl9-store import s3:https://s3.example.com/my-backups/UUID              # here, or on a node: add ssh://server, or run it there
 ```
 
-- **Export** stops the agent (`--force` when it is working or waits, or cache folders are undecided), takes a snapshot (`--to`, else the project's `snapshot.location`),
+- **Export** stops the agent (`--force` when it is working or waits, or cache folders are undecided), takes a snapshot (`--to`, else the project's `spec.snapshot.location`),
   notes the project as not there in the registry and marks the folder (`.cl9/exported.json`): cl9 starts nothing in it, and `cl9 doctor`
   says where it went. The snapshot is tagged `exported`. `--delete` removes the folder, once the snapshot is listed; what `.resticignore`
   excludes and `.cl9/local` are lost with it, and are printed. `--yes` answers the two questions: the first snapshot, and the removal. `cl9 import DIR` opens an exported folder again, after a yes; it refuses when

@@ -43,14 +43,14 @@ def cache(sandbox):
 
 def with_snapshot(sandbox, path, password=PASSWORD, more="", location=None):
     with (path / "cl9.toml").open("a") as f:
-        f.write(f'\n[snapshot]\nprovider = "restic"\nlocation = "{location or sandbox.root / "backups"}"\n{more}')
+        f.write(f'\n[spec.snapshot]\nprovider = "restic"\nlocation = "{location or sandbox.root / "backups"}"\n{more}')
     if password:
         sandbox.cl9("secrets", "set", "SNAPSHOT_RESTIC_PASSWORD", cwd=path, input=password)
     return path
 
 
 def uuid_of(path):
-    return tomllib.loads((path / "cl9.toml").read_text())["uuid"]
+    return tomllib.loads((path / "cl9.toml").read_text())["metadata"]["uuid"]
 
 
 def tty(sandbox, cwd, args, answer=None, env=None):
@@ -247,7 +247,7 @@ def test_tickets_written_during_the_snapshot(sandbox):
 def test_what_is_wrong_is_named(sandbox):
     p = sandbox.project("p")
     with (p / "cl9.toml").open("a") as f:
-        f.write('\n[snapshot]\nprovider = "restic"\nlocation = "b2:bucket"\n')
+        f.write('\n[spec.snapshot]\nprovider = "restic"\nlocation = "b2:bucket"\n')
     r = sandbox.cl9("snapshot", "create", cwd=p, check=False)
     assert r.returncode == 1 and "full restic URL" in r.stderr
     assert "full restic URL" in sandbox.cl9("doctor", cwd=p, check=False).stdout

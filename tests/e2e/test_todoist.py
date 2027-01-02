@@ -26,7 +26,7 @@ def recorded(p):
 
 
 def tasks_table(p):
-    return tomllib.loads((p / "cl9.toml").read_text())["tasks"]
+    return tomllib.loads((p / "cl9.toml").read_text())["spec"]["tasks"]
 
 
 def init(sandbox, name, tasks="todoist"):

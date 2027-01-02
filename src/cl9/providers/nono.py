@@ -130,7 +130,7 @@ class Nono(Isolation):
         name = self.project.spec.isolation_preset or DEFAULT
         there = {p.name.removesuffix(".json"): p for p in PRESETS.iterdir() if p.name.endswith(".json")}
         if name not in there:
-            raise PartError(f"unknown [isolation] preset {name!r}; there are: {', '.join(sorted(there))}")
+            raise PartError(f"unknown [spec.isolation] preset {name!r}; there are: {', '.join(sorted(there))}")
         return there[name].read_text()
 
     @staticmethod

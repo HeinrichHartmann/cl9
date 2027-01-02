@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 
 import pytest
 from conftest import HERE
@@ -250,12 +251,12 @@ def test_a_manifest_without_the_section(sandbox):
     p = sandbox.project("p")
     before = (p / "cl9.toml").read_text()
     said = sandbox.cl9("doctor", cwd=p, check=False).stdout
-    assert "[snapshot]" not in before and not [ln for ln in said.splitlines() if " snapshot " in ln]
+    assert "snapshot" not in tomllib.loads(before)["spec"] and not [ln for ln in said.splitlines() if " snapshot " in ln]
     assert "Snapshots:" not in (p / ".cl9/AGENTS.md").read_text()
     r = sandbox.cl9("snapshot", "list", cwd=p, check=False)
     assert r.returncode == 1 and "has no snapshots" in r.stderr
     sandbox.cl9("activate", cwd=p)
-    assert "[snapshot]" not in (p / "cl9.toml").read_text()
+    assert "snapshot" not in tomllib.loads((p / "cl9.toml").read_text())["spec"]
 
 
 def stored(sandbox):

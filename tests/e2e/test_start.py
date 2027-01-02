@@ -18,13 +18,13 @@ def make(sandbox, name, manager="tmux", status="active"):
     p = sandbox.project(name)
     f = p / "cl9.toml"
     text = f.read_text().replace('manager = "herdr"', f'manager = "{manager}"')
-    f.write_text(text + (f'\n[labels]\nstatus = "{status}"\n' if status else ""))
+    f.write_text(text.replace("[metadata.labels]\n", f'[metadata.labels]\nstatus = "{status}"\n') if status else text)
     return p
 
 
 def terminal(project):
     """What cl9 calls the project's terminal."""
-    uuid = tomllib.loads((project / "cl9.toml").read_text())["uuid"]
+    uuid = tomllib.loads((project / "cl9.toml").read_text())["metadata"]["uuid"]
     return f"{project.name}-{uuid[:4]}"
 
 
@@ -124,7 +124,7 @@ def running(p):
 def test_stop_and_restart_keep_the_conversation_and_the_flags(sandbox, tmux):
     p = make(sandbox, "p")
     f = p / "cl9.toml"
-    f.write_text(f.read_text().replace("args = []", 'args = ["--model", "sonnet"]'))
+    f.write_text(f.read_text().replace('# args = ["--model", "opus"]', 'args = ["--model", "sonnet"]'))
     sandbox.cl9("agent", "start", cwd=p)
     line = running(p)[0]
     assert "--session-id" in line and line.endswith("--model sonnet")
@@ -217,10 +217,10 @@ def test_start_sets_the_project_active(sandbox, tmux, status):
     p = make(sandbox, "p", status=status)
     r = sandbox.cl9("agent", "start", cwd=p)
     assert "p: status=active" in r.stdout and running(p)
-    assert tomllib.loads((p / "cl9.toml").read_text())["labels"]["status"] == "active"
+    assert tomllib.loads((p / "cl9.toml").read_text())["metadata"]["labels"]["status"] == "active"
     sandbox.cl9("deactivate", cwd=p)
     sandbox.cl9("agent", "start", cwd=p)  # it runs already
-    assert tomllib.loads((p / "cl9.toml").read_text())["labels"]["status"] == "active"
+    assert tomllib.loads((p / "cl9.toml").read_text())["metadata"]["labels"]["status"] == "active"
 
 
 def test_trust_prompt_left_alone(sandbox, tmux):
@@ -252,7 +252,7 @@ def test_a_project_that_differs_from_the_node_needs_a_yes(sandbox, tmux):
     a, b = make(sandbox, "a"), make(sandbox, "b")
     for p in (a, b):
         f = p / "cl9.toml"
-        f.write_text(f.read_text() + '\n[isolation]\nprovider = "none"\n')
+        f.write_text(f.read_text() + '\n[spec.isolation]\nprovider = "none"\n')
     sandbox.cl9_home.mkdir(exist_ok=True)
     (sandbox.cl9_home / "node.toml").write_text('[isolation]\ndefault = "nono"\n')
     r = sandbox.cl9("agent", "start", cwd=a, check=False)

@@ -46,7 +46,7 @@ provider = "envdir"      # none | envdir; envdir: one file each in secrets/
 def standard5(sandbox, **put):
     """A project as standard 5 left it: registered, its manifest in `.cl9/`, committed otherwise."""
     p = sandbox.project("old")
-    uuid = tomllib.loads((p / "cl9.toml").read_text())["uuid"]
+    uuid = tomllib.loads((p / "cl9.toml").read_text())["metadata"]["uuid"]
     (p / ".cl9/project.toml").write_text(manifest5(uuid, **put))
     (p / "cl9.toml").unlink()
     sandbox.git(p, "add", "-A")
@@ -82,7 +82,7 @@ def test_a_project_with_everything(sandbox):
     before = (p / ".cl9/project.toml").read_text()
 
     r = sandbox.cl9("doctor", cwd=p, check=False)
-    assert "standard 5 < 6" in r.stdout and "cl9.toml missing" not in r.stdout and "Todoist project" not in r.stdout
+    assert "standard 5 < 7" in r.stdout and "cl9.toml missing" not in r.stdout and "Todoist project" not in r.stdout
     r = sandbox.cl9("activate", cwd=p, check=False)
     assert r.returncode == 1 and "cl9 doctor --fix" in r.stderr
     assert (p / ".cl9/project.toml").read_text() == before
@@ -92,10 +92,10 @@ def test_a_project_with_everything(sandbox):
     assert "`trash` now leaves out more than trash in the project's folder, also: sub/trash; " in r.stderr, r.stderr
     text = (p / "cl9.toml").read_text()
     data = tomllib.loads(text)
-    assert not (p / ".cl9/project.toml").exists() and data["standard"] == 6 and "parent_uuid" not in data
-    assert data["snapshot"] == {"provider": "restic", "location": "/srv/backups"} and "backup" not in data
+    assert not (p / ".cl9/project.toml").exists() and data["apiVersion"] == "cl9/v7" and "parent_uuid" not in text
+    assert data["spec"]["snapshot"] == {"provider": "restic", "location": "/srv/backups"} and "backup" not in data
     assert (p / ".resticignore").read_text().splitlines()[1:] == ["trash"]
-    assert data["tasks"] == {"provider": "todoist"} and "# identity, never changes" in text
+    assert data["spec"]["tasks"] == {"provider": "todoist"} and "# identity, never changes" in text
     assert state(p) == {"agent": {"session": "S"}, "other": 1, "tasks": {"project": "123"}, "parent_uuid": PARENT}
     for name in SECRETS:
         f = p / "secrets" / f"SNAPSHOT_{name}"
@@ -114,7 +114,7 @@ def test_a_project_with_nothing_to_carry_and_the_commit(sandbox):
     p = standard5(sandbox)
     r = sandbox.cl9("doctor", "--fix", cwd=p)
     assert "cl9.toml is not committed" in r.stdout
-    assert tomllib.loads((p / "cl9.toml").read_text())["standard"] == 6 and "snapshot" not in (p / "cl9.toml").read_text()
+    assert (data := tomllib.loads((p / "cl9.toml").read_text()))["apiVersion"] == "cl9/v7" and "snapshot" not in data["spec"]
     assert "tasks" not in state(p) and "parent_uuid" not in state(p)
     sandbox.git(p, "add", "cl9.toml")
     sandbox.git(p, "commit", "-q", "-m", "manifest")
@@ -131,11 +131,11 @@ def test_the_migration_goes_on_after_a_failure(sandbox):
     give_secrets(p, "SNAPSHOT_")
     old = p / ".cl9/project.toml"
     old.write_text(old.read_text().replace("standard = 5", "standard = 6").replace("[backup]", "[snapshot]"))
-    assert "standard 5 < 6" in sandbox.cl9("doctor", cwd=p, check=False).stdout
+    assert "standard 5 < 7" in sandbox.cl9("doctor", cwd=p, check=False).stdout
     sandbox.cl9("doctor", "--fix", cwd=p, check=False)
-    assert not old.exists() and tomllib.loads((p / "cl9.toml").read_text())["snapshot"]["location"] == "/srv/backups"
+    assert not old.exists() and tomllib.loads((p / "cl9.toml").read_text())["spec"]["snapshot"]["location"] == "/srv/backups"
     text = (p / "cl9.toml").read_text()
-    m0006.run(p)
+    sandbox.cl9("doctor", "--fix", cwd=p, check=False)
     assert (p / "cl9.toml").read_text() == text and not old.exists()
 
 

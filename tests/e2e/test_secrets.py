@@ -170,18 +170,18 @@ def test_a_folder_that_is_somebody_elses_is_left_alone(sandbox, own_ignore):
     assert r.stdout == "-" and "no secret is set" in r.stderr and (folder / "TOKEN").read_text() == "theirs"
 
 
-@pytest.mark.parametrize(("section", "says"), [('[secrets]\nprovider = "none"\n', ""), ("", ""),
-                                               ('[secrets]\nprovider = "gopass"\n', "`secrets.provider` must be one of none, envdir")])
+@pytest.mark.parametrize(("section", "says"), [('[spec.secrets]\nprovider = "none"\n', ""), ("", ""),
+                                               ('[spec.secrets]\nprovider = "gopass"\n', "`spec.secrets.provider` must be one of none, envdir")])
 def test_a_project_without_secrets(sandbox, section, says):
     p = sandbox.project("p")
     manifest = p / "cl9.toml"
-    now = re.search(r"\[secrets\]\nprovider = .*\n", manifest.read_text()).group()
-    assert now.startswith('[secrets]\nprovider = "envdir"')  # a new project
+    now = re.search(r"\[spec\.secrets\]\nprovider = .*\n", manifest.read_text()).group()
+    assert now.startswith('[spec.secrets]\nprovider = "envdir"')  # a new project
     manifest.write_text(manifest.read_text().replace(now, section))
     shutil.rmtree(p / "secrets")
     r = sandbox.cl9("doctor", "--fix", cwd=p, check=False)
     assert not (p / "secrets").exists() and r.returncode == bool(says) and says in r.stdout, r.stdout + r.stderr
-    assert "envdir" not in manifest.read_text().split("[secrets]")[-1].split("#")[0]  # not chosen for the owner
+    assert "envdir" not in manifest.read_text().split("[spec.secrets]")[-1].split("#")[0]  # not chosen for the owner
     for args in (("set", "TOKEN"), ("get", "TOKEN"), ("list",)):
         r = sandbox.cl9("secrets", *args, cwd=p, input="v", check=False)
         assert r.returncode == 1 and 'provider = "envdir"' in r.stderr, (args, r.stderr)
@@ -196,7 +196,7 @@ def test_the_github_token_is_asked_for_by_its_name(sandbox):
     p = sandbox.project("p")
     sandbox.git(p, "remote", "add", "origin", "git@github.com:me/p.git")
     f = p / "cl9.toml"
-    f.write_text(f.read_text().replace('[storage]\nprovider = "git"', '[storage]\nprovider = "github"'))
+    f.write_text(f.read_text().replace('[spec.storage]\nprovider = "git"', '[spec.storage]\nprovider = "github"'))
     r = sandbox.cl9("doctor", cwd=p, check=False)
     assert "credential missing: github for me/p" in r.stdout and "cl9 secrets set GH_TOKEN" in r.stdout and "target_name=me" in r.stdout, r.stdout
     sandbox.cl9("secrets", "set", "GH_TOKEN", cwd=p, input="ghp_x\n")
@@ -207,7 +207,7 @@ def test_the_github_token_is_asked_for_by_its_name(sandbox):
 def test_the_agent_starts_with_them(sandbox, tmux):
     p = sandbox.project("p")
     f = p / "cl9.toml"
-    f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"') + '\n[labels]\nstatus = "active"\n')
+    f.write_text(f.read_text().replace('manager = "herdr"', 'manager = "tmux"').replace("[metadata.labels]\n", '[metadata.labels]\nstatus = "active"\n'))
     sandbox.cl9("secrets", "set", "TOKEN", cwd=p, input="s3cret\n")
     wrapper, out = sandbox.root / "claude-env", sandbox.root / "env"
     wrapper.write_text(f'#!/bin/sh\nprintf %s "$TOKEN" > {out}.tmp && mv {out}.tmp {out}\nexec {FAKE_CLAUDE} "$@"\n')
@@ -344,7 +344,7 @@ def with_claude(sandbox):
 def test_with_mise(sandbox):
     p = sandbox.project("p")
     f, log = p / "cl9.toml", sandbox.root / "order"
-    f.write_text(f.read_text() + '\n[environment]\nprovider = "mise"\n')
+    f.write_text(f.read_text() + '\n[spec.environment]\nprovider = "mise"\n')
     sandbox.cl9("secrets", "set", "TOKEN", cwd=p, input="s3cret")
     mise = stand_in(sandbox.root / "mise", f'[ "$1" = exec ] || exit 0\nshift 2\necho "mise ${{TOKEN-unset}}" >> {log}\n'
                     'export TOKEN=of-mise FROM_MISE=1\nexec "$@"\n')
@@ -355,8 +355,8 @@ def test_with_mise(sandbox):
 def test_with_nono(sandbox):
     p = sandbox.project("p")
     f, log = p / "cl9.toml", sandbox.root / "order"
-    f.write_text(f.read_text() + '\n[isolation]\nprovider = "nono"\n'
-                 + '\n[environment]\nprovider = "mise"\n')
+    f.write_text(f.read_text() + '\n[spec.isolation]\nprovider = "nono"\n'
+                 + '\n[spec.environment]\nprovider = "mise"\n')
     nono = stand_in(sandbox.root / "nono", f'case " $* " in *" --dry-run "*) exit 0 ;; esac\nwhile [ "$1" != -- ]; do shift; done; shift\n'
                     f'echo "nono ${{TOKEN-unset}}" >> {log}\nIN_NONO=1 exec "$@"\n')
     mise = stand_in(sandbox.root / "mise", f'[ "$1" = exec ] || exit 0\nshift 2\necho "mise ${{IN_NONO-outside}} ${{TOKEN-unset}}" >> {log}\nexec "$@"\n')

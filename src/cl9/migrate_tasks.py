@@ -30,7 +30,7 @@ class MoveTasks(Migration):
         return [f"{len(tickets) - closed} open and {closed} closed tickets, with {sum(len(c) for _, c in tickets)} comments, to {over.place}",
                 *([f"{len(tickets)} tickets become public: everybody can read them"] if over.public else []),
                 *over.changed,
-                f"the old tickets stay; [tasks] provider in {MANIFEST} becomes {self.target}"]
+                f"the old tickets stay; [spec.tasks] provider in {MANIFEST} becomes {self.target}"]
 
     def carry(self) -> None:
         if self._switched():

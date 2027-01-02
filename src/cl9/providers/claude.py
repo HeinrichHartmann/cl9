@@ -275,10 +275,10 @@ class ClaudeCode(Agent):
         return ["--resume", session]
 
     def _line(self, conversation: list[str]) -> list[str]:
-        """Isolated, then the screen's wrap, then the project's environment, then the agent with its flags (CL9_CLAUDE applied)."""
+        """Isolated, then the project's environment, then the agent with its flags (CL9_CLAUDE applied)."""
         spec = self.project.spec
         agent = env.claude_cmd([spec.agent.provider, *conversation, *spec.agent.args])
-        return self.project.isolation.argv([*spec.screen_wrap, *self.project.environment.supply(agent)])
+        return self.project.isolation.argv(self.project.environment.supply(agent))
 
     def start(self) -> None:
         """A new conversation gets its id here, and it is written down before the launch: the hook knows the agent by it."""

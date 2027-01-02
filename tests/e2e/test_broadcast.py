@@ -10,11 +10,11 @@ from conftest import playground
 
 def label(project, text):
     f = project / "cl9.toml"
-    f.write_text(f.read_text() + "\n[labels]\n" + text)
+    f.write_text(f.read_text().replace("[metadata.labels]\n", "[metadata.labels]\n" + text))
 
 
 def uuid(project):
-    return tomllib.loads((project / "cl9.toml").read_text())["uuid"]
+    return tomllib.loads((project / "cl9.toml").read_text())["metadata"]["uuid"]
 
 
 def portfolio(sandbox):
@@ -60,7 +60,7 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
     short = {p: uuid(p)[:4] for p in (boss, kid, play)}
     m = boss / ".cl9/project.toml"
     (boss / "cl9.toml").rename(m)
-    m.write_text(m.read_text().replace("standard = 6", "standard = 1"))
+    m.write_text(f'standard = 1\nuuid = "{tomllib.loads(m.read_text())["metadata"]["uuid"]}"\nname = "boss"\ntype = "domain"\n')
     assert f"{short[boss]} boss| skipped: needs `cl9 doctor --fix`" in sandbox.cl9("broadcast", "info", check=False).stdout
     r = sandbox.cl9("broadcast", "doctor", check=False)
     assert f"{short[boss]} boss| result:" in r.stdout  # doctor is never skipped
@@ -72,7 +72,7 @@ def test_doctor_keeps_going_and_skips_old_standard(sandbox):
         sandbox.git(p, "commit", "-q", "--allow-empty", "-m", "before doctor --fix")
     sandbox.cl9("broadcast", "--yes", "--keep-going", "doctor", "--fix")
     m = boss / "cl9.toml"
-    assert "standard = 6" in m.read_text()
+    assert 'apiVersion = "cl9/v7"' in m.read_text()
     kid_uuid = uuid(kid)
     kid_manifest = kid / "cl9.toml"
     kid_manifest.unlink()
@@ -93,12 +93,10 @@ def test_activate_selects_by_label(sandbox):
     assert active() == ["boss"]
 
 def test_info_shows_screen_launch_argv(sandbox):
-    p = sandbox.project("wrapped", envrc=True)
-    f = p / "cl9.toml"
-    f.write_text(f.read_text().replace('wrap = []', 'wrap = ["caffeinate"]').replace('editor = ""', 'editor = "true"'))
+    p = sandbox.project("shown", envrc=True)
     s = json.loads(sandbox.cl9("info", "--json", cwd=p).stdout)["screen"]
-    assert (s["wrap"], s["editor"]) == (["caffeinate"], "true")
-    assert s["launch"][0] == "caffeinate" and s["launch"][-1].endswith("fake-claude")  # direnv in between if installed
+    assert sorted(s) == ["launch", "manager", "space"]
+    assert s["launch"][-1].endswith("fake-claude")  # direnv in front if installed
 
 
 def test_global_doctor_keeps_stale_entries_and_refresh_stops_them(sandbox):

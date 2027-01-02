@@ -5,9 +5,10 @@ from __future__ import annotations
 import os
 import re
 import tomllib
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from . import textfile
 
 MARKER = "cl9.toml"  # a folder is a cl9 project iff it has this file
 MANIFEST = Path(MARKER)
@@ -25,7 +26,8 @@ STORAGE_PROVIDERS = ("github", "git", "none")
 VISIBILITIES = ("private", "public")
 DECLARED = {"github": {"visibility": "private", "pages": False}}  # what `init` writes down unasked, by storage provider
 TASKS_WITH = {"github": "github"}  # the task provider `init` takes unasked, by storage provider; else beads
-STANDARD = 6  # bump only together with a migration (ADR 0004)
+STANDARD = 7  # bump only together with a migration (ADR 0004)
+KIND = "Project"
 
 
 class ManifestError(Exception):
@@ -36,10 +38,10 @@ def location_problem(location: str) -> str:
     """Why this is no location for snapshots (ADR 0028): it has to say by itself where it points, and holds no password."""
     full = re.fullmatch(r"(local:)?/.+|(s3|rest):https?://[^/]+(/.*)?|sftp://[^/]+/.*|sftp:[^/:]+:.*", location)
     if re.search(r"://[^/]*:[^/]*@", location):
-        return "`snapshot.location` must hold no password"
+        return "`spec.snapshot.location` must hold no password"
     if re.match(r"s3:", location) and full and not re.fullmatch(r"s3:https?://[^/]+/[^/].*", location):
         full = None
-    return "" if full else ('`snapshot.location` must be a full restic URL, such as "s3:https://ENDPOINT/BUCKET" or an absolute path '
+    return "" if full else ('`spec.snapshot.location` must be a full restic URL, such as "s3:https://ENDPOINT/BUCKET" or an absolute path '
                             f"(got {location!r})")
 
 
@@ -58,9 +60,6 @@ class Manifest:
     agent: AgentSpec = field(default_factory=AgentSpec)
     screen_manager: str = "herdr"
     screen_space: str = ""
-    screen_editor: str = ""
-    screen_wrap: list[str] = field(default_factory=list)
-    screen_wrap_bad: bool = False  # `screen.wrap` was not an array of strings; reported by `problems`
     tools: list[str] = field(default_factory=list)
     tasks_provider: str = "beads"
     environment: str = ""  # empty: not declared, see `project.ENVIRONMENT_WITH`
@@ -72,14 +71,16 @@ class Manifest:
     storage: str = "git"
     visibility: str = ""  # GitHub; empty: not declared, left as it is
     pages: bool | None = None  # GitHub Pages; None: not declared, left as it is
-    standard: int = STANDARD
-    labels: dict = field(default_factory=dict)
+    standard: int = STANDARD  # of `apiVersion = "cl9/vN"`
+    labels: dict = field(default_factory=dict)  # the project's own, and `status`; `type` and `parent` are above
+    purpose: str = ""
+    stray: list[str] = field(default_factory=list, compare=False)  # tables the file has that are no part of it
 
     @classmethod
     def parse(cls, text: str) -> Manifest:
         """Of a manifest that is not in a folder here, as another machine sent it. ManifestError."""
         try:
-            return cls._from(tomllib.loads(text))
+            return cls._read(tomllib.loads(text))
         except (tomllib.TOMLDecodeError, AttributeError, TypeError, ValueError, OverflowError) as e:
             raise ManifestError(f"not a manifest: {e}") from None
 
@@ -101,137 +102,174 @@ class Manifest:
         except tomllib.TOMLDecodeError as e:
             raise ManifestError(f"invalid TOML in {path}: {e}") from None
         try:
-            spec = cls._from(data)
-        except (AttributeError, TypeError, ValueError, OverflowError) as e:  # valid TOML, wrong shape (`master = "x"`)
+            spec = cls._read(data)
+        except (AttributeError, TypeError, ValueError, OverflowError) as e:  # valid TOML, wrong shape (`spec = "x"`)
             raise ManifestError(f"unexpected value in {path}: {e}") from None
         if old:  # whatever it says: the migration is what is left to do
             spec.standard = min(spec.standard, m0006.FROM)
         return spec
 
     @classmethod
-    def _from(cls, data: dict) -> Manifest:
-        agent = data.get("agent") or {"provider": data.get("master", {}).get("harness", "claude")}  # of an older standard; migration 4 converts the rest
+    def _read(cls, data: dict) -> Manifest:
+        """There is one reader, of version 7. Of an older manifest, the migration says what it means (ADR 0034 §6)."""
+        if "apiVersion" in data:
+            found = re.fullmatch(r"cl9/v(\d+)", str(data["apiVersion"]))
+            if not found or int(found[1]) < STANDARD:
+                raise ValueError(f'`apiVersion` must be "cl9/v{STANDARD}" (got {data["apiVersion"]!r})')
+            if data.get("kind") != KIND:
+                raise ValueError(f'`kind` must be "{KIND}" (got {data.get("kind")!r})')
+            return cls._from(data, int(found[1]))
+        standard = int(data.get("standard", 0))
+        from .migrations import m0007  # it imports this module
+
+        return cls._from(m0007.convert(data), min(standard, STANDARD - 1))
+
+    @classmethod
+    def _from(cls, data: dict, standard: int) -> Manifest:
+        from .migrations import m0007
+
+        meta, spec = data.get("metadata", {}), data.get("spec", {})
+        agent = spec.get("agent", {})
         args = agent.get("args", [])
         if not isinstance(args, list) or not all(isinstance(x, str) for x in args):
-            raise ValueError("`agent.args` must be an array of strings")
+            raise ValueError("`spec.agent.args` must be an array of strings")
         # the name is sorted and compared across all projects: one manifest must not stop what is done for the others
-        if not isinstance(data.get("name", ""), str):
-            raise TypeError("`name` must be a text")
-        snapshot = data.get("snapshot", {})
-        screen = data.get("screen", {})
-        wrap = screen.get("wrap", [])
-        wrap_ok = isinstance(wrap, list) and all(isinstance(x, str) for x in wrap)
+        if not isinstance(meta.get("name", ""), str):
+            raise TypeError("`metadata.name` must be a text")
+        if not isinstance(meta.get("purpose", ""), str):
+            raise TypeError("`metadata.purpose` must be a text")
+        labels = dict(meta.get("labels", {}))
+        screen, snapshot, storage = spec.get("screen", {}), spec.get("snapshot", {}), spec.get("storage", {})
+        stray = [k for k in data if k not in ("apiVersion", "kind", "metadata", "spec")]
+        stray += [f"spec.{k}" for k in spec if k not in m0007.MODULES]
         return cls(
-            name=data.get("name", ""),
-            type=data.get("type", ""),
-            parent=data.get("parent", ""),
-            uuid=data.get("uuid", ""),
+            name=meta.get("name", ""),
+            type=labels.pop("type", ""),
+            parent=labels.pop("parent", ""),
+            uuid=meta.get("uuid", ""),
+            purpose=meta.get("purpose", "").strip(),
             agent=AgentSpec(str(agent.get("provider", "claude")), args),
             screen_manager=screen.get("manager", "herdr"),
             screen_space=screen.get("space", ""),
-            screen_editor=screen.get("editor", ""),
-            screen_wrap=wrap if wrap_ok else [],
-            screen_wrap_bad=not wrap_ok,
-            tools=list(data.get("tools", {}).get("cli", [])),
-            tasks_provider=str(data.get("tasks", {}).get("provider", "beads")),  # as texts: the UI lists them for all projects
-            environment=str(data.get("environment", {}).get("provider", "")),
-            secrets=str(data.get("secrets", {}).get("provider", "none")),
-            isolation=str(data.get("isolation", {}).get("provider", "")),
-            isolation_preset=str(data.get("isolation", {}).get("preset", "")),
+            tools=list(spec.get("tools", {}).get("cli", [])),
+            tasks_provider=str(spec.get("tasks", {}).get("provider", "beads")),  # as texts: the UI lists them for all projects
+            environment=str(spec.get("environment", {}).get("provider", "")),
+            secrets=str(spec.get("secrets", {}).get("provider", "none")),
+            isolation=str(spec.get("isolation", {}).get("provider", "")),
+            isolation_preset=str(spec.get("isolation", {}).get("preset", "")),
             snapshot=str(snapshot.get("provider", "")),
             snapshot_location=str(snapshot.get("location", "")),
-            storage=data.get("storage", {}).get("provider", ""),
-            visibility=data.get("storage", {}).get("visibility", ""),
-            pages=data.get("storage", {}).get("pages"),
-            standard=int(data.get("standard", 0)),
-            labels=dict(data.get("labels", {})),
+            storage=storage.get("provider", "none" if standard >= STANDARD else ""),
+            visibility=storage.get("visibility", ""),
+            pages=storage.get("pages"),
+            standard=standard,
+            labels=labels,
+            stray=stray,
         )
 
     def selector_labels(self) -> dict:
-        """Labels as selection sees them: `type` is a label unless [labels] sets it."""
-        return {"type": self.type, **self.labels}
+        """Labels as selection sees them: all of `[metadata.labels]`."""
+        return {"type": self.type, **({"parent": self.parent} if self.parent else {}), **self.labels}
 
     def problems(self) -> list[str]:
         out = []
         if not self.name:
-            out.append("`name` is missing")
+            out.append("`metadata.name` is missing")
         if self.type not in TYPES:
-            out.append(f"`type` must be one of {', '.join(TYPES)} (got {self.type!r})")
+            out.append(f"`metadata.labels.type` must be one of {', '.join(TYPES)} (got {self.type!r})")
         if self.agent.provider not in AGENT_PROVIDERS:
-            out.append(f"`agent.provider` must be one of {', '.join(AGENT_PROVIDERS)}")
+            out.append(f"`spec.agent.provider` must be one of {', '.join(AGENT_PROVIDERS)}")
         if self.screen_manager not in SCREEN_MANAGERS:
-            out.append(f"`screen.manager` must be one of {', '.join(SCREEN_MANAGERS)}")
-        if not isinstance(self.screen_editor, str):
-            out.append("`screen.editor` must be a string")
-        if self.screen_wrap_bad:
-            out.append("`screen.wrap` must be an array of strings")
+            out.append(f"`spec.screen.manager` must be one of {', '.join(SCREEN_MANAGERS)}")
         if self.tasks_provider not in TASK_PROVIDERS:
-            out.append(f"`tasks.provider` must be one of {', '.join(TASK_PROVIDERS)}")
+            out.append(f"`spec.tasks.provider` must be one of {', '.join(TASK_PROVIDERS)}")
         if self.environment not in ("", *ENVIRONMENT_PROVIDERS):
-            out.append(f"`environment.provider` must be one of {', '.join(ENVIRONMENT_PROVIDERS)}")
+            out.append(f"`spec.environment.provider` must be one of {', '.join(ENVIRONMENT_PROVIDERS)}")
         if self.secrets not in SECRETS_PROVIDERS:
-            out.append(f"`secrets.provider` must be one of {', '.join(SECRETS_PROVIDERS)}")
+            out.append(f"`spec.secrets.provider` must be one of {', '.join(SECRETS_PROVIDERS)}")
         if self.isolation not in ("", *ISOLATION_PROVIDERS):
-            out.append(f"`isolation.provider` must be one of {', '.join(ISOLATION_PROVIDERS)}")
+            out.append(f"`spec.isolation.provider` must be one of {', '.join(ISOLATION_PROVIDERS)}")
         if self.snapshot not in ("", *SNAPSHOT_PROVIDERS):
-            out.append(f"`snapshot.provider` must be one of {', '.join(SNAPSHOT_PROVIDERS)}")
+            out.append(f"`spec.snapshot.provider` must be one of {', '.join(SNAPSHOT_PROVIDERS)}")
         if self.snapshot_location and (problem := location_problem(self.snapshot_location)):
             out.append(problem)
         if self.standard >= 3 and self.storage not in STORAGE_PROVIDERS:
-            out.append(f"`storage.provider` must be one of {', '.join(STORAGE_PROVIDERS)}")
+            out.append(f"`spec.storage.provider` must be one of {', '.join(STORAGE_PROVIDERS)}")
         if self.visibility not in ("", *VISIBILITIES):
-            out.append(f"`storage.visibility` must be one of {', '.join(VISIBILITIES)}")
+            out.append(f"`spec.storage.visibility` must be one of {', '.join(VISIBILITIES)}")
         if self.pages not in (None, True, False):
-            out.append("`storage.pages` must be true or false")
+            out.append("`spec.storage.pages` must be true or false")
         if "node" in self.labels:
-            out.append("label `node` is cl9's own, the machine a project is on: remove it from [labels]")
-        out += [f"label `{k}` must be a string" for k, v in self.labels.items() if not isinstance(v, str)]
+            out.append("label `node` is cl9's own, the machine a project is on: remove it from [metadata.labels]")
+        out += [f"label `{k}` must be a string" for k, v in {"parent": self.parent, **self.labels}.items() if not isinstance(v, str)]
+        out += [f"`[{k}]` is no part of the manifest, so it counts for nothing: a module's table is [spec.NAME]" for k in self.stray]
         return out
 
     def save(self, root: Path) -> None:
-        (root / MANIFEST).write_text(self.to_toml())
+        """Into a manifest that is there, only what has changed, so that the owner's comments and order stay."""
+        if self.standard < STANDARD:
+            raise ManifestError(f"{root / MANIFEST} is of standard {self.standard}: `cl9 doctor --fix` first")
+        path = root / MANIFEST
+        raw, end = textfile.read(path) if path.exists() else ("", "\n")
+        text = raw.replace("\r\n", "\n")
+        new = self._edited(text) if text else None
+        new = self.to_toml() if new is None else new
+        if new != text:
+            textfile.write(path, new.replace("\n", end))
+
+    def _edited(self, text: str) -> str | None:
+        """`text`, changed where it says something else than this; None when that cannot be done."""
+        from .migrations import m0007
+
+        try:
+            there = Manifest.parse(text)
+        except ManifestError:
+            return None
+        if there.standard != self.standard:
+            return None
+        before, after = _flat(there._data()), _flat(self._data())
+        for table, k in [*before, *(x for x in after if x not in before)]:
+            if before.get((table, k)) != after.get((table, k)):
+                line = m0007.assignment(k, after[table, k]) if (table, k) in after else None
+                text = textfile.set_toml(text, table, k, line)
+        try:
+            return text if Manifest.parse(text) == self else None
+        except ManifestError:
+            return None
+
+    def _data(self) -> dict:
+        """As `cl9.toml` is laid out."""
+        storage = {"provider": self.storage, "visibility": self.visibility, "pages": self.pages}
+        spec = {"agent": {"provider": self.agent.provider, "args": self.agent.args},
+                "screen": {"manager": self.screen_manager, "space": self.screen_space},
+                "tasks": {"provider": self.tasks_provider},
+                "storage": storage,
+                "secrets": {"provider": self.secrets},
+                "environment": {"provider": self.environment},
+                "isolation": {"provider": self.isolation, "preset": self.isolation_preset},
+                "snapshot": {"provider": self.snapshot, "location": self.snapshot_location},
+                "tools": {"cli": self.tools}}
+        purpose = self.purpose.strip()
+        meta = {"uuid": self.uuid, "name": self.name, "purpose": purpose + "\n" if purpose else "",
+                "labels": {"type": self.type, "parent": self.parent, **self.labels}}
+        return {"apiVersion": f"cl9/v{self.standard}", "kind": KIND, "metadata": meta, "spec": spec}
 
     def to_toml(self) -> str:
-        q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-        arr = lambda xs: "[" + ", ".join(q(x) for x in xs) + "]"
-        return (
-            f"# cl9 project manifest (see `cl9 doctor`); commit it\n"
-            f"standard = {self.standard}\n"
-            f"uuid = {q(self.uuid)}             # identity, never changes\n"
-            f"name = {q(self.name)}\n"
-            f"type = {q(self.type)}            # {' | '.join(TYPES)}\n"
-            f"parent = {q(self.parent)}             # advisory: who this project reports to\n"
-            f"\n[agent]\n"
-            f"provider = {q(self.agent.provider)}          # {' | '.join(AGENT_PROVIDERS)}\n"
-            f"args = {arr(self.agent.args)}  # its own flags, e.g. [\"--model\", \"sonnet\"]\n"
-            f"\n[screen]\n"
-            f"manager = {q(self.screen_manager)}         # {' | '.join(SCREEN_MANAGERS)}\n"
-            f"space = {q(self.screen_space)}\n"
-            f"editor = {q(self.screen_editor)}  # command line for the editor pane, empty = none\n"
-            f"wrap = {arr(self.screen_wrap)}  # argv prefix for the master, e.g. [\"caffeinate\", \"-i\"]\n"
-            f"\n[tools]\n"
-            f"cli = {arr(self.tools)}              # must be on PATH inside the harness/sandbox\n"
-            f"\n[tasks]\n"
-            f"provider = {q(self.tasks_provider)}         # {' | '.join(TASK_PROVIDERS)}\n"
-            f"\n[storage]\n"
-            f"provider = {q(self.storage)}         # {' | '.join(STORAGE_PROVIDERS)}\n"
-            + (f"visibility = {q(self.visibility)}      # {' | '.join(VISIBILITIES)}; applied by `cl9 doctor --fix`\n" if self.visibility else "")
-            + (f"pages = {str(self.pages).lower()}              # GitHub Pages, public even for a private repo\n" if self.pages is not None else "")
-            + (f"\n[environment]\nprovider = {q(self.environment)}      # {' | '.join(ENVIRONMENT_PROVIDERS)}\n" if self.environment else "")
-            + f"\n[secrets]\nprovider = {q(self.secrets)}      # {' | '.join(SECRETS_PROVIDERS)}; envdir: one file each in secrets/\n"
-            + self._isolation_toml(q)
-            + ("\n[snapshot]\n" + (f"provider = {q(self.snapshot)}      # {' | '.join(SNAPSHOT_PROVIDERS)}; `cl9 snapshot`\n" if self.snapshot else "")
-               + (f"location = {q(self.snapshot_location)}\n" if self.snapshot_location else "") if self.snapshot or self.snapshot_location else "")
-            + ("\n[labels]\n" + "".join(f"{q(k)} = {q(str(v))}\n" for k, v in self.labels.items()) if self.labels else "")
-        )
+        from .migrations import m0007
 
-    def _isolation_toml(self, q: Callable[[str], str]) -> str:
-        """Nothing that was not declared is written: a project says its isolation only where it differs from its node."""
-        lines = (f"provider = {q(self.isolation)}         # {' | '.join(ISOLATION_PROVIDERS)}; applied by `cl9 doctor --fix`, unix-user by `cl9 migrate`\n"
-                 if self.isolation else "")
-        if self.isolation_preset:
-            lines += f"preset = {q(self.isolation_preset)}      # nono: project (default) | global-read; for the first .cl9/nono.json only\n"
-        return f"\n[isolation]\n{lines}" if lines else ""
+        return m0007.render(self._data())
+
+
+def _flat(data: dict) -> dict[tuple[str, str], object]:
+    """The values that are written, by table and key."""
+    from .migrations import m0007
+
+    data = m0007.prune(data)
+    tables = {"": {k: data[k] for k in ("apiVersion", "kind")},
+              "metadata": {k: v for k, v in data["metadata"].items() if k != "labels"},
+              "metadata.labels": data["metadata"]["labels"],
+              **{f"spec.{name}": table for name, table in data["spec"].items()}}
+    return {(table, k): v for table, values in tables.items() for k, v in values.items()}
 
 
 def worktree(folder: Path) -> bool:

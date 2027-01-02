@@ -34,7 +34,7 @@ def encoded(sandbox, folder):
 
 
 def uuid_of(path):
-    return tomllib.loads((path / "cl9.toml").read_text())["uuid"]
+    return tomllib.loads((path / "cl9.toml").read_text())["metadata"]["uuid"]
 
 
 def project(sandbox, name="penny", conversation=True, **kw):
@@ -202,7 +202,7 @@ def test_a_snapshot_that_is_no_export_needs_force(sandbox):
     address = f"{store(sandbox)}/{uuid_of(p)}"
     there = sandbox.root / "there"
     with (p / "cl9.toml").open("a") as f:
-        f.write(f'\n[snapshot]\nprovider = "restic"\nlocation = "{store(sandbox)}"\n')
+        f.write(f'\n[spec.snapshot]\nprovider = "restic"\nlocation = "{store(sandbox)}"\n')
     sandbox.cl9("snapshot", "create", "--yes", cwd=p)
     sandbox.cl9("registry", "forget", uuid_of(p))  # as on a machine that does not know where it is
     r = sandbox.cl9("import", address, "--to", there, "--yes", check=False)
@@ -293,7 +293,7 @@ def test_delete_says_what_is_lost(sandbox):
 def test_a_node_that_differs_asks_before_the_start(sandbox, tmux):
     p = project(sandbox)
     with (p / "cl9.toml").open("a") as f:
-        f.write('\n[isolation]\nprovider = "none"\n')
+        f.write('\n[spec.isolation]\nprovider = "none"\n')
     export(sandbox, p)
     (sandbox.cl9_home / "node.toml").write_text('[isolation]\ndefault = "nono"\n')
     there = sandbox.root / "there"

@@ -15,7 +15,7 @@ AGREED, RULES = ".cl9/isolation.agreed.json", ".cl9/nono.json"
 
 def nono(p: Path) -> Path:
     f = p / "cl9.toml"
-    f.write_text(f.read_text() + '\n[isolation]\nprovider = "nono"\n')
+    f.write_text(f.read_text() + '\n[spec.isolation]\nprovider = "nono"\n')
     return p
 
 
@@ -133,7 +133,7 @@ def test_a_reply_reaches_the_sender(sandbox, tmux):
     assert "reply received (done)" in sandbox.cl9("msg", "show", msg, cwd=one).stdout
 
     sandbox.cl9("agent", "stop", "--force", cwd=two)
-    uuid = tomllib.loads((two / "cl9.toml").read_text())["uuid"]
+    uuid = tomllib.loads((two / "cl9.toml").read_text())["metadata"]["uuid"]
     (one / ".cl9/msgs").mkdir(exist_ok=True)
     (one / ".cl9/msgs/m2.sent").write_text(f"---\nmsg: m2\nfrom: two\nfrom-uuid: {uuid}\n---\nhello\n")
     r = inside("cl9-gate", "reply", "m2", input="from the sandbox\n")

@@ -19,7 +19,7 @@ def test_what_is_refused(location):
 
 def test_the_manifest_keeps_the_section_and_writes_none_of_its_own():
     plain = Manifest(name="p", type="research")
-    assert "[snapshot]" not in plain.to_toml()
+    assert "\n[spec.snapshot]" not in plain.to_toml()
     with_one = Manifest(name="p", type="research", snapshot="restic", snapshot_location="/srv/b")
     again = Manifest.parse(with_one.to_toml())
     assert (again.snapshot, again.snapshot_location) == ("restic", "/srv/b")

@@ -147,8 +147,8 @@ def test_tracked_around_with_storage_none_and_in_doctor(sandbox):
     assert not (child / ".git").exists() and seen(sandbox, repo)[0] == before[0]
     manifest = child / "cl9.toml"
     text = manifest.read_text()
-    head, storage = text.split("[storage]")
-    manifest.write_text(head + "[storage]" + storage.replace('"none"', '"git"', 1))
+    head, storage = text.split("\n[spec.storage]")
+    manifest.write_text(head + "\n[spec.storage]" + storage.replace('"none"', '"git"', 1))
     before = seen(sandbox, repo), everything(repo)
     r = sandbox.cl9("doctor", cwd=child, check=False)
     assert r.returncode == 1 and "git rm -r --cached child" in r.stdout and "not a git repository" not in r.stdout
@@ -165,7 +165,7 @@ def test_dot_takes_the_folders_name(sandbox, bd):
     path = sandbox.projects / "dotted"
     path.mkdir()
     init(sandbox, path, where=".", cwd=path)
-    assert tomllib.loads((path / "cl9.toml").read_text())["name"] == "dotted"
+    assert tomllib.loads((path / "cl9.toml").read_text())["metadata"]["name"] == "dotted"
     own_tasks(sandbox, bd, path, "dotted")
 
 

@@ -106,7 +106,7 @@ class Git(Fs):
         top = around(root.parent, "rev-parse", "--show-toplevel") or str(root.parent)
         folder = shlex.quote(root.relative_to(Path(top).resolve()).as_posix())
         return (f"the repository {top} tracks files in this folder, which has to be a repository of its own: use `--storage none` "
-                f'(`cl9 init`) or [storage] provider = "none", or run `git rm -r --cached {folder}` in {top} and commit there')
+                f'(`cl9 init`) or [spec.storage] provider = "none", or run `git rm -r --cached {folder}` in {top} and commit there')
 
     def check(self) -> None:
         if shared := self._shared():
