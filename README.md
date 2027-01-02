@@ -4,7 +4,7 @@
 
 **An agent orchestration tool for personal productivity: federate your work across a fleet of agents.**
 
-The name is a nod to **Cl**aude Code and Plan **9**, the operating system; our mark is a navy square with a 9 (🟦 on cl9's Herdr spaces).
+The name is a nod to **Cl**aude Code and Plan **9**, the operating system.
 
 With more than a handful of agents running, you drown in context switching. cl9 structures your work into **projects**: bounded
 contexts you would tell apart in your own head and switch in and out of. Each is a folder (a git repository, or just files) with
@@ -27,8 +27,8 @@ It works on three layers, the way an operating system does:
    Snapshots (restic) keep the whole project, conversation included, and `cl9 export` / `cl9 import` move a project and its agent
    to another machine.
 2. **Agent management.** A registry of all your projects, here and on other machines. Start, stop and restart each master agent
-   (Claude Code or OpenCode, stock) in Herdr or tmux, so they are on your desktop and in the Herdr app on your phone; cl9's
-   spaces carry the 🟦. Best practice is a master agent with wide permissions (YOLO mode) inside a sandbox; cl9 sets that up:
+   (Claude Code or OpenCode, stock) in Herdr or tmux, so they are on your desktop and in the Herdr app on your phone.
+   Best practice is a master agent with wide permissions (YOLO mode) inside a sandbox; cl9 sets that up:
    unsandboxed, in nono, or as a Unix user of its own, with a way to grant exceptions when the agent needs them. Sandboxes
    guard against accidents; they do not take away the agent's agency.
 3. **Agent-to-agent collaboration**, like IPC between processes. Master agents are the domain experts of their projects, and the
