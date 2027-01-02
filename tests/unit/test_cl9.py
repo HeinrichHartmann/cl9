@@ -1099,13 +1099,13 @@ def test_herdr_argv(tmp_path, monkeypatch):
     h = herdr.Herdr(p)
     assert h._run_argv(launch()) == ["/x/hc", "run", "--bg", "--no-parent", "--outlive-parent", "--keep", "--name",
                                          "p-abcd", "--cwd", str(tmp_path), "--label", "cl9.project=abcd-1", "--label",
-                                         "herdr.space=🐰 p", "--label", "herdr.tab=p-master", "--",
+                                         "herdr.space=🟦 p", "--label", "herdr.tab=p-master", "--",
                                          "/x/fake", "--resume", "S"]
     assert h._run_argv(["/x/fake", "--session-id", "N"])[-3:] == ["/x/fake", "--session-id", "N"]
     m.screen_space = "work"
-    assert h._run_argv(launch())[12:16] == ["--label", "herdr.space=🐰 work", "--label", "herdr.tab=work-master"]
+    assert h._run_argv(launch())[12:16] == ["--label", "herdr.space=🟦 work", "--label", "herdr.tab=work-master"]
     m.screen_space, m.name = "", "HeinrichHartmann.com"
-    assert h._run_argv(launch())[12:16] == ["--label", "herdr.space=🐰 heinrichhartmann-com", "--label",
+    assert h._run_argv(launch())[12:16] == ["--label", "herdr.space=🟦 heinrichhartmann-com", "--label",
                                                 "herdr.tab=heinrichhartmann-com-master"]
     (tmp_path / "home").mkdir()
     monkeypatch.setenv("CL9_HOME", str(tmp_path / "home"))
