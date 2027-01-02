@@ -26,13 +26,18 @@ def test_the_rule_is_cl9s_and_doctor_keeps_it(sandbox):
     rules = lambda: json.loads((p / AGREED).read_text())
     gate = rules()["command_policies"]["commands"]["cl9-gate"]
     own = gate["sandbox"]["environment"]
-    assert gate["executable"] == str(GATE) and rules()["environment"]["set_vars"]["CL9_SANDBOX"] == "nono"
+    launcher = sandbox.cl9_home / "bin" / "cl9-gate"
+    assert gate["executable"] == str(launcher) and str(GATE) in launcher.read_text() and rules()["environment"]["set_vars"]["CL9_SANDBOX"] == "nono"
     assert own["set_vars"]["CL9_GATE_PROJECT"] == str(p.resolve()) and own["set_vars"]["CL9_HOME"] == str(sandbox.cl9_home)
     assert not [v for v in own["allow_vars"] if v == "PATH" or v.startswith("CL9")]
     writable = gate["sandbox"]["fs_write"]
     assert all(any(d.resolve().is_relative_to(q) for q in writable) for d in (p, other))
     assert "cl9-gate" not in (p / RULES).read_text()  # the owner's file stays the owner's
     assert "isolation" not in sandbox.cl9("doctor", p, check=False, env=env).stdout
+
+    inode = launcher.stat().st_ino
+    sandbox.cl9("doctor", p, "--fix", check=False, env=env)
+    assert launcher.stat().st_ino == inode  # the same content keeps the file: a running session's gate still works (#226)
 
     sandbox.project("three")  # the rule does not depend on what is registered
     assert "isolation" not in sandbox.cl9("doctor", p, check=False, env=env).stdout

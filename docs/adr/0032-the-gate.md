@@ -34,7 +34,7 @@ named executable under a sandbox of its own, when the arguments match the profil
 3. **What may pass**: an operation on behalf of the calling project, with arguments the command checks itself, that the agent may
    always do. What needs the owner's yes (snapshot drop, export, restore, `--force`) never goes into the gate.
 4. **The gate runs unrestricted.** The nono profile cl9 writes for a project (`.cl9/isolation.agreed.json`) mediates `cl9-gate`,
-   pinned to the installed executable by path, and grants it all files, the network and the keychain: it is a tool with a clear purpose,
+   pinned to a launcher, `$CL9_HOME/bin/cl9-gate`, that execs the installed one (#226: nono pins the inode at the session's start, and every `uv tool install` replaces the installed file; the launcher is rewritten only when its content changes, and `$CL9_HOME/bin` is the one place for such launchers), and grants it all files, the network and the keychain: it is a tool with a clear purpose,
    guarded against accidents by its own small grammar, not by a second sandbox. So the rule does not depend on what is registered or
    on anyone's `PATH`; the gate and what it starts (`bd`, `hc`, `git`) run with the agent's `PATH`. nono 0.83 has no word for
    "unrestricted" and keeps its own state closed: on macOS the grant is `/` (with `allow_parent_of_protected`), on Linux, which cannot

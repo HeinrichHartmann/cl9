@@ -30,6 +30,29 @@ def _executable() -> Path:
     return Path(sysconfig.get_path("scripts")) / COMMAND
 
 
+def launcher() -> Path:
+    """`$CL9_HOME/bin/cl9-gate`, the file the rule pins (#226). nono pins its inode at the session's start, and every
+    `uv tool install` replaces the installed file; this one only changes when what it says changes, so a reinstall leaves
+    running sessions their gate. `$CL9_HOME/bin` is the one place for such launchers; no sandbox may write it."""
+    return env.home() / "bin" / COMMAND
+
+
+def _launch() -> Path:
+    """Write the launcher where its content would change, and only then: the same content keeps the file, and its inode."""
+    f, text = launcher(), f'#!/bin/sh\nexec "{_executable()}" "$@"\n'
+    try:
+        same = f.read_text() == text
+    except OSError:
+        same = False
+    if not same:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        new = f.with_name(f".{COMMAND}.new")
+        new.write_text(text)
+        new.chmod(0o755)
+        new.replace(f)
+    return f
+
+
 def _everything() -> list[str]:
     """All folders. nono refuses a grant that holds its own state; only macOS can leave that out of `/`, so elsewhere the
     folders on the way to it are listed by what else is in them."""
@@ -60,7 +83,7 @@ def rule(project: Project) -> dict:
     everything = _everything()
     gitconfig = Path.home() / ".gitconfig"  # a file beside nono's state, which the folders do not cover
     files = [str(gitconfig)] if sys.platform != "darwin" and gitconfig.is_file() else []
-    return {"executable": str(_executable()), "sandbox": {
+    return {"executable": str(_launch()), "sandbox": {
         "fs_read": everything,
         "fs_write": everything,
         **({"fs_read_file": files} if files else {}),
