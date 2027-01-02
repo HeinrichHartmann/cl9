@@ -2,26 +2,41 @@
 
 [![test](https://github.com/HeinrichHartmann/cl9/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/HeinrichHartmann/cl9/actions/workflows/test.yml)
 
-**A home for your coding agents.** cl9 turns every folder you work in into a project with an agent of its own, and keeps a whole
-fleet of them, on one laptop or across machines, running, tidy and in reach.
+**An agent orchestration tool for personal productivity: federate your work across a fleet of agents.**
 
-Each project gets the same shape: a manifest, a brief for its agent, tasks, a wiki, secrets and snapshots. Its agent is a long-lived
-conversation with Claude Code or OpenCode, running stock in a screen manager (Herdr or tmux), optionally in a sandbox (nono, or a
-Unix user of its own). cl9 starts, stops and messages those agents, checks every project against the standard, and shows them all
-in one web UI you can use from your phone.
+The name is a nod to **Cl**aude Code and Plan **9**, the operating system; Plan 9's bunny is our mark.
 
-## Why
+With more than a handful of agents running, you drown in context switching. cl9 structures your work into **projects**: bounded
+contexts you would tell apart in your own head and switch in and out of. Each is a folder (a git repository, or just files) with
+**one master agent** that owns it: it has full agency in its scope and collaborates with you there. More work than one session can
+do? The master agent spawns subagents in its own harness; cl9 tends the one session.
 
-- **One standard, many projects.** `cl9 doctor` tells you what a project is missing; `--fix` repairs it. Every agent finds tasks,
-  knowledge and rules in the same place.
-- **Agents as a fleet.** Start, stop, restart and message any project's agent from anywhere: `cl9 -p NAME agent start`,
-  `cl9 send`, `cl9 broadcast`. Projects on other machines are one SSH hop away.
-- **Safe by default, not in the way.** Sandboxes guard against accidents, not against your agents doing their job; the gate
-  (`cl9-gate`) lets a sandboxed agent message and hand tasks to the others.
-- **Nothing is lost.** Snapshots of the whole project, conversation included, with restic; `cl9 export` and `cl9 import` move a
-  project and its agent to another machine.
-- **In your pocket.** `cl9d` serves a mobile UI for all projects: tasks, wiki, slides, what each agent is doing, and stop, start,
-  restart behind a PIN. It also sends scheduled prompts.
+Projects can be anything:
+- a personal assistant, with invoices, files, mail, calendars and notes;
+- a community effort, a gathering or a workshop to organize;
+- software, backed by a git repository.
+
+## What cl9 does
+
+It works on three layers, the way an operating system does:
+
+1. **A standard environment for agents.** Every project has the same shape: a manifest (`cl9.toml`), a brief for its agent,
+   tasks, a wiki, secrets, snapshots, the cl9 skill. An agent finds its things in the same place everywhere, and no project surprises you.
+   `cl9 init` lays one out; `cl9 doctor` checks it against the standard and `cl9 doctor --fix` reconciles it, like a package
+   manager's repair loop. cl9 has opinions, and supports several backends (GitHub issues, beads, Todoist, Linear for tasks).
+2. **Agent management.** A registry of all your projects, here and on other machines. Start, stop and restart each master agent
+   (Claude Code or OpenCode, stock) in Herdr or tmux, so they are on your desktop and in the Herdr app on your phone; cl9's
+   spaces carry the 🐰. Best practice is a master agent with wide permissions (YOLO mode) inside a sandbox; cl9 sets that up:
+   unsandboxed, in nono, or as a Unix user of its own, with a way to grant exceptions when the agent needs them. Sandboxes
+   guard against accidents; they do not take away the agent's agency.
+3. **Agent-to-agent collaboration**, like IPC between processes. Master agents are the domain experts of their projects, and the
+   others consult them: your tax project asks your bookkeeping project for the invoices; a survey asks every project for input.
+   cl9 gives them a messaging primitive (`cl9 send`, with replies) and tasks across projects (`cl9 task create --to`); from inside
+   a sandbox, through the gate (`cl9-gate`).
+
+And for you, a rich surface to every project: `cl9d` serves a web UI, made for the phone, with each project's tasks, wiki,
+slides and scheduled prompts, what each agent is doing, and stop, start and restart behind a PIN. Snapshots (restic) keep the
+whole project, conversation included, and `cl9 export` / `cl9 import` move a project and its agent to another machine.
 
 ## Quick start
 
