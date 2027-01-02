@@ -1303,3 +1303,26 @@ def test_herdr_names_its_space(tmp_path, monkeypatch, capsys):
     calls.clear()
     h.fix()
     assert not [c for c in calls if c[0] == "herdr-app"]  # named right: left alone
+
+
+def test_herdr_names_a_new_space_once_it_is_placed(tmp_path, monkeypatch):
+    """A terminal just started has no space for a moment, then Herdr names it after the folder: start waits and renames."""
+    h = herdr.Herdr(Project(tmp_path, start_manifest("herdr")))
+    calls, gets = [], []
+
+    def capture(argv, input=None, timeout=None):
+        calls.append(argv)
+        if argv[1] == "ls":
+            out = {"terminals": [{"address": "t1", "name": "p-abcd"}]}
+        elif argv[1] == "get":
+            gets.append(1)
+            out = {"labels": {"herdr.space": "cl9 · p", **({"where": "folder / 1"} if len(gets) > 2 else {})}}
+        else:
+            out = {"ok": True}
+        return types.SimpleNamespace(returncode=0, stdout=json.dumps(out), stderr="")
+
+    monkeypatch.setattr(herdr, "capture", capture)
+    monkeypatch.setattr(terminals, "capture", capture)
+    monkeypatch.setattr(herdr.time, "sleep", lambda s: None)
+    h._rename(wait=herdr.PLACED)
+    assert ["herdr-app", "do", "space.rename", "--id", "cl9 · p", "--name", "cl9 · p"] in calls

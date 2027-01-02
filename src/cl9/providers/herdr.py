@@ -5,12 +5,19 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import time
 from collections.abc import Sequence
 
 from .. import env
 from ..parts import Difference, ScreenError
 from .process import Timeout, capture
 from .terminals import TIMEOUT, Terminals
+
+PLACED = 10  # seconds a new terminal has to show up in its space, so that it can be named
+
+
+class _NotPlaced(Exception):
+    """The terminal has no space yet."""
 
 
 class Herdr(Terminals):
@@ -49,9 +56,9 @@ class Herdr(Terminals):
     def run(self, command: Sequence[str]) -> None:
         self._launch("hc run", self._run_argv(command))
         with contextlib.suppress(ScreenError):  # the name is kept right by the next start or `doctor --fix` too
-            self._rename()
+            self._rename(wait=PLACED)
 
-    def _misnamed(self) -> dict[str, str]:
+    def _misnamed(self, placed: bool = False) -> dict[str, str]:
         """The project's spaces whose shown name is not what it should be: space id, the name shown now. Herdr keeps a space's
         name once it has one, whatever label a new terminal brings, so cl9 renames it (#227)."""
         shown, out = self._shown(), {}
@@ -64,12 +71,27 @@ class Herdr(Terminals):
                 space, now = labels["herdr.space"], labels.get("where", "").split(" / ")[0]
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue  # not one cl9 placed in a space
+            if placed and not now:
+                raise _NotPlaced
             if now != shown:
                 out[space] = now
         return out
 
-    def _rename(self) -> None:
-        for space in self._misnamed():
+    def _rename(self, wait: float = 0) -> None:
+        """`wait`: seconds to give a terminal just started to be placed in its space. Renamed before that, Herdr names the
+        new space after the folder."""
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                wrong = self._misnamed(placed=wait > 0)
+                if wait and not self.terminals():
+                    raise _NotPlaced
+                break
+            except _NotPlaced:
+                if time.monotonic() >= deadline:
+                    return
+                time.sleep(0.25)
+        for space in wrong:
             ok, err = self._call([env.herdr_app(), "do", "space.rename", "--id", space, "--name", self._shown()], timeout=TIMEOUT)
             if not ok:
                 raise ScreenError(f"herdr-app space.rename failed: {err}")
