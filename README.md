@@ -73,14 +73,14 @@ cl9 works on three layers, the way an operating system does:
 
 | Layer | What cl9 does |
 |---|---|
-| **1. A standard environment** | `cl9.toml`, `AGENTS.md`, tasks, `wiki/`, `secrets/`, snapshots; `init` lays it out, `doctor --fix` keeps it so |
+| **1. Project scaffolding** | `cl9.toml`, `AGENTS.md`, tasks, `wiki/`, `secrets/`, snapshots; `init` lays it out, `doctor --fix` keeps it so |
 | **2. Agent management** | a registry of all projects, here and on other machines; start, stop, restart; sandboxing (nono, Unix user) |
 | **3. Agent collaboration** | messages with replies (`cl9 send`), tasks for other projects (`task create --to`), and `cl9-gate` out of the sandbox |
 
 ## Commands
 
 ```bash
-# 1. A standard environment for agents
+# 1. Project scaffolding
 cl9 init [LOCATION] -t <type> [--parent P] [--agent claude|opencode] [--agent-args ARGS] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates and repairs
