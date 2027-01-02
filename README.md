@@ -140,6 +140,13 @@ cl9 cron list                                # each scheduled prompt's next time
 
 Every flag is in `cl9 COMMAND --help` and the [guide](docs/guide.md).
 
+## The web UI
+
+`cl9d` serves every project to your phone: tasks, wiki, slides, scheduled prompts, what each agent is doing, and start, stop and
+restart behind a PIN.
+
+<p align="center"><img src="docs/img/ui-tasks.png" width="300" alt="The cl9 web UI on a phone: a project's tasks"></p>
+
 ## Learn more
 
 - [Guide](docs/guide.md): the full reference: the standard, agents, isolation, secrets, snapshots, scheduled prompts, other
