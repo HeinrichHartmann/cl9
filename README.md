@@ -66,9 +66,8 @@ A folder is a cl9 project if it has `cl9.toml`. Projects are not nested: `cl9 in
 
 ## Commands
 
-### Project environment
-
 ```bash
+# Project environment
 cl9 init [LOCATION] -t <type> [--parent P] [--agent claude|opencode] [--agent-args ARGS] [--tasks github|beads|todoist|linear|none] [--storage git|github|none] [--screen-manager herdr|tmux|none] [--dry-run]
                                                                # create what is missing and register; refuses on a cl9 project
 cl9 doctor [PATH] [-v] [--strict] [--fix] [--json]             # what differs from the standard and the manifest (alias: cl9 lint); --fix migrates and repairs
@@ -83,18 +82,12 @@ cl9 export [--to STORE] [--delete] [--force] [--yes]           # take the projec
 cl9 import STORE/UUID [ssh://NODE] [--to DIR] [--yes] [--force] | DIR    # open it here or there; or register a folder with cl9.toml, such as a clone
 cl9 migrate tasks github [--public] [--retry-for 30m]        # carry all beads tickets over to GitHub issues, closed ones too; asks first; waits out rate limits
 cl9 global doctor [--fix]                                       # registry health; removes nothing
-```
 
-### Agent management
-
-```bash
+# Agent management
 cl9 agent start|stop|restart|pin|reset                         # the project's agent, see below
 cl9 migrate isolation unix-user | none --to PATH            # give the project a Linux user of its own, or bring it back; asks first
-```
 
-### Agent collaboration
-
-```bash
+# Agent collaboration
 cl9 list [--all] [--json]                                      # the projects (--all: stopped ones too), also on other machines: name, uuid, what the agent is doing, folder
 cl9 -p PROJECT COMMAND                                         # run a command for that project from anywhere, wherever it is
 cl9 registry import LOCATION... | list | refresh | retire ssh://NODE | forget UUID
@@ -106,11 +99,8 @@ cl9 msg ls|show <id> [--json]                                  # messages sent t
 cl9 task create TITLE [-d TEXT | -f FILE] [--to PROJECT] [--public]
                                                                # add a task here, or leave one for another project (GitHub issues, beads); --public: where everybody can read it
 cl9-gate send PROJECT TEXT | task PROJECT TITLE | reply ID | list  # the same from inside the sandbox, see "nono" below
-```
 
-### For you: the UI and the schedule
-
-```bash
+# For you: the UI and the schedule
 cl9 ui [--host HOST] [--port PORT] [--no-open]                # mobile web UI: tasks, wiki, slides/, live via SSE; read-only; no Node at runtime
 cl9 global ui [--host HOST] [--port PORT] [--no-open]         # the same UI for every project of the registry, project selector on the logo
 cl9 daemon run [--pin PIN]                                     # cl9d: the UI for all projects (port 8790) and the scheduled prompts
