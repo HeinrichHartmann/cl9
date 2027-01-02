@@ -1,7 +1,7 @@
 # ADR 0034: The layout of `cl9.toml` (version 7), after Kubernetes manifests
 
 **Date**: 2027-01-02
-**Status**: Proposed (owner's direction 2027-01-02; waits for the owner's go)
+**Status**: Accepted 2027-01-02
 **Changes**: the format of `cl9.toml` (standard 6), ADR 0003 (the brief)
 **Related**: `docs/principles.md` 3, 6, 11; ADR 0016 (parts and providers), ADR 0026 (uuids and names); issue #229
 
