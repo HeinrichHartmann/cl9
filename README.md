@@ -1,12 +1,40 @@
-# 🐰 cl9 v2: project standard
+# 🐰 cl9
 
 [![test](https://github.com/HeinrichHartmann/cl9/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/HeinrichHartmann/cl9/actions/workflows/test.yml)
 
-`cl9` scaffolds and lints projects so a federation of agent-run workspaces looks and
-works the same way. It does **not** start, configure or track agent sessions; harnesses
-(Claude Code, OpenCode) run stock, inside a screen manager (Herdr) and optionally a
-sandbox (nono). Design: [`docs/adr/0001-v2-project-standard.md`](docs/adr/0001-v2-project-standard.md).
-v1 (the session manager) lives on the `v1` branch.
+**A home for your coding agents.** cl9 turns every folder you work in into a project with an agent of its own, and keeps a whole
+fleet of them, on one laptop or across machines, running, tidy and in reach.
+
+Each project gets the same shape: a manifest, a brief for its agent, tasks, a wiki, secrets and snapshots. Its agent is a long-lived
+conversation with Claude Code or OpenCode, running stock in a screen manager (Herdr or tmux), optionally in a sandbox (nono, or a
+Unix user of its own). cl9 starts, stops and messages those agents, checks every project against the standard, and shows them all
+in one web UI you can use from your phone.
+
+## Why
+
+- **One standard, many projects.** `cl9 doctor` tells you what a project is missing; `--fix` repairs it. Every agent finds tasks,
+  knowledge and rules in the same place.
+- **Agents as a fleet.** Start, stop, restart and message any project's agent from anywhere: `cl9 -p NAME agent start`,
+  `cl9 send`, `cl9 broadcast`. Projects on other machines are one SSH hop away.
+- **Safe by default, not in the way.** Sandboxes guard against accidents, not against your agents doing their job; the gate
+  (`cl9-gate`) lets a sandboxed agent message and hand tasks to the others.
+- **Nothing is lost.** Snapshots of the whole project, conversation included, with restic; `cl9 export` and `cl9 import` move a
+  project and its agent to another machine.
+- **In your pocket.** `cl9d` serves a mobile UI for all projects: tasks, wiki, slides, what each agent is doing, and stop, start,
+  restart behind a PIN. It also sends scheduled prompts.
+
+## Quick start
+
+```bash
+uv tool install git+https://github.com/HeinrichHartmann/cl9    # installs cl9 and cl9-gate
+cl9 skill install                                             # teaches your agents the cl9 skill
+cl9 init ~/work/myproject -t development                      # a new project, with its brief, tasks and wiki
+cd ~/work/myproject && cl9 agent start                        # its agent, in your screen manager
+cl9 doctor                                                    # what differs from the standard
+cl9 daemon install                                            # the web UI on http://127.0.0.1:8790
+```
+
+Design: the [principles](docs/principles.md) and the ADRs in [`docs/adr/`](docs/adr/).
 
 ## The standard
 
@@ -20,9 +48,6 @@ v1 (the session manager) lives on the `v1` branch.
 | Git | observed: upstream sync, uncommitted changes, wiki and `cl9.toml` committed |
 
 A folder is a cl9 project if it has `cl9.toml`. Projects are not nested: `cl9 init` refuses inside a project and around one. A git worktree has the committed `cl9.toml` but is no project of its own: commands in it act on the project around it.
-
-**To standard 6**, `cl9 doctor --fix` in each project moves `.cl9/project.toml` to `cl9.toml`, renames `[backup]` to `[snapshot]` and the
-secrets `BACKUP_…` to `SNAPSHOT_…`, moves what `[backup] exclude` named to `.resticignore` (it prints each line, and warns where one now also matches deeper in the tree), and moves `tasks.project` and `parent_uuid` to `.cl9/state.json`. Commit `cl9.toml` afterwards.
 
 ## Commands
 
@@ -81,32 +106,6 @@ cl9 task create "Fix the export" --to 77c2
 ```
 
 Terminals are called after the name and the uuid, such as `math-b0a1`.
-
-**From project numbers (before standard 5), once per machine**, in this order:
-
-```bash
-cl9 daemon uninstall               # stop cl9d (or end `cl9 daemon run`)
-make install && cl9 skill install  # the new cl9
-cl9 global doctor --fix            # backs up, converts cl9d's records and the index; prints which uuid each number was
-cl9 broadcast --yes --keep-going doctor --fix   # each project: removes `id` from its manifest; check the summary
-# in ~/.cl9/cron.toml, replace numbers in `to` by whole uuids
-cl9 daemon install                 # cl9d does not start on records with numbers
-```
-
-- Do not leave cl9d off for more than 3 hours: prompts that wait expire. They also wait until their project is on standard 5.
-- With systemd, stop and start cl9d with `systemctl --user stop cl9d` and `start cl9d`. A cl9 installed from a tag is not moved by
-  `uv tool upgrade`: `uv tool install --force git+https://github.com/HeinrichHartmann/cl9@TAG`.
-- **Projects with a Unix user of their own** have a cl9 there too, from the release with this version's tag, which has to be published first.
-  In each: `cl9 doctor --fix --yes` writes the new version into the user's tools, and `cl9 run -- cl9 --version` installs it.
-  Until then, `cl9 doctor` run by the agent fails with "standard 5 is newer than this cl9".
-
-**Going back:**
-1. `cl9 daemon uninstall`, then install the version from before: check out its commit, `make install && cl9 skill install`.
-2. From one and the same folder in `~/.cl9/backups/`, the one that has both: `index.toml` to `~/.cl9/index.toml`, and
-   `cron.json` to `~/.cl9/state/cron.json`. In `cron.toml`, put the numbers back.
-3. If the projects were upgraded already: in each, copy the newest `.cl9/local/backups/<time>/.cl9/project.toml` that says
-   `standard = 4` back to `.cl9/project.toml`.
-4. `cl9 daemon install`. A project made since the conversion is registered again with `cl9 doctor --fix` in it.
 
 ### The agent
 
@@ -321,7 +320,7 @@ port = 8790
 listen = ["127.0.0.1", "100.64.0.1"]    # e.g. this machine and its address in your private network
 ```
 
-There is no login: whoever reaches a listed address can read all projects. `0.0.0.0` is refused. An address that is not there yet,
+Reading needs no login: whoever reaches a listed address can read all projects (the actions need the PIN, below). `0.0.0.0` is refused. An address that is not there yet,
 or whose port is taken, is tried again.
 On another system than macOS, run `cl9 daemon run` under your own supervisor.
 
